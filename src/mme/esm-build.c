@@ -173,9 +173,16 @@ ogs_pkbuf_t *esm_build_activate_default_bearer_context_request(
             bearer->qos.mbr.downlink, bearer->qos.mbr.uplink,
             bearer->qos.gbr.downlink, bearer->qos.gbr.uplink);
 
-    access_point_name->length = strlen(session->name);
+    /*
+     * The APN is sent with a length octet in front of each label, so the
+     * encoded form is one octet longer than the string and only
+     * OGS_MAX_APN_LEN-1 characters fit in the IE. The APN comes from the
+     * HSS Service-Selection AVP, which is not length limited.
+     */
+    access_point_name->length =
+        ogs_min((int)strlen(session->name), OGS_MAX_APN_LEN - 1);
     ogs_cpystrn(access_point_name->apn, session->name,
-            ogs_min(access_point_name->length, OGS_MAX_APN_LEN) + 1);
+            access_point_name->length + 1);
     ogs_debug("    APN[%s]", session->name);
 
     /*

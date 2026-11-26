@@ -480,6 +480,50 @@ static void ipv6prefix_format(abts_case *tc, void *data)
     ogs_log_set_domain_level(id, level);
 }
 
+static void fqdn_build_bounds(abts_case *tc, void *data)
+{
+    /* One octet more than the IE value holds, so an overflow is visible */
+    char dst[OGS_MAX_DNN_LEN+2];
+    char name[OGS_MAX_DNN_LEN+2];
+    int id = ogs_log_get_domain_id("core");
+    ogs_log_level_e level = ogs_log_get_domain_level(id);
+
+    memset(dst, 0x5a, sizeof(dst));
+    ABTS_INT_EQUAL(tc, 9,
+            ogs_fqdn_build(dst, OGS_MAX_DNN_LEN+1, "internet", 8));
+    ABTS_INT_EQUAL(tc, 8, dst[0]);
+    ABTS_TRUE(tc, memcmp(dst + 1, "internet", 8) == 0);
+
+    memset(dst, 0x5a, sizeof(dst));
+    ABTS_INT_EQUAL(tc, 23, ogs_fqdn_build(dst, OGS_MAX_DNN_LEN+1,
+                "ims.mnc001.mcc001.gprs", 22));
+    ABTS_INT_EQUAL(tc, 3, dst[0]);
+    ABTS_INT_EQUAL(tc, 6, dst[4]);
+    ABTS_INT_EQUAL(tc, 6, dst[11]);
+    ABTS_INT_EQUAL(tc, 4, dst[18]);
+
+    /* The longest name that fits: the label length octet takes the last one */
+    memset(name, 'a', sizeof(name) - 1);
+    name[sizeof(name) - 1] = 0;
+    memset(dst, 0x5a, sizeof(dst));
+    ABTS_INT_EQUAL(tc, OGS_MAX_DNN_LEN+1,
+            ogs_fqdn_build(dst, OGS_MAX_DNN_LEN+1, name, OGS_MAX_DNN_LEN));
+    ABTS_INT_EQUAL(tc, OGS_MAX_DNN_LEN, dst[0]);
+    ABTS_INT_EQUAL(tc, 0x5a, (unsigned char)dst[OGS_MAX_DNN_LEN+1]);
+
+    /*
+     * One character more does not fit. It used to be encoded anyway, one
+     * octet past the end of dst.
+     */
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+    memset(dst, 0x5a, sizeof(dst));
+    ABTS_INT_EQUAL(tc, OGS_ERROR,
+            ogs_fqdn_build(dst, OGS_MAX_DNN_LEN+1, name, OGS_MAX_DNN_LEN+1));
+    ABTS_INT_EQUAL(tc, 0x5a, (unsigned char)dst[OGS_MAX_DNN_LEN+1]);
+    ogs_log_set_domain_level(id, level);
+}
+
 abts_suite *test_proto_message(abts_suite *suite)
 {
     size_t i;
@@ -500,6 +544,7 @@ abts_suite *test_proto_message(abts_suite *suite)
     abts_run_test(suite, framed_route_invalid, NULL);
     abts_run_test(suite, framed_route_bounds, NULL);
     abts_run_test(suite, ipv6prefix_format, NULL);
+    abts_run_test(suite, fqdn_build_bounds, NULL);
 
     return suite;
 }

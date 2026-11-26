@@ -232,7 +232,15 @@ int ogs_nas_5gs_encode_dnn(ogs_pkbuf_t *pkbuf, ogs_nas_dnn_t *dnn)
     }
 
     memcpy(&target, dnn, sizeof(ogs_nas_dnn_t));
-    target.length = ogs_fqdn_build(target.value, dnn->value, dnn->length);
+    {
+        int encoded = ogs_fqdn_build(target.value, sizeof(target.value),
+                dnn->value, dnn->length);
+        if (encoded < 0) {
+            ogs_error("DNN too long [length:%d]", dnn->length);
+            return -1;
+        }
+        target.length = encoded;
+    }
     size = target.length + sizeof(target.length);
 
     ogs_assert(ogs_pkbuf_pull(pkbuf, size));

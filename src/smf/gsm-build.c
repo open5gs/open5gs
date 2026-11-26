@@ -293,9 +293,16 @@ ogs_pkbuf_t *gsm_build_pdu_session_establishment_accept(smf_sess_t *sess)
     pdu_session_establishment_accept->presencemask |=
         OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_ACCEPT_DNN_PRESENT;
     ogs_assert(sess->session.name);
-    dnn->length = strlen(sess->session.name);
-    ogs_cpystrn(dnn->value, sess->session.name,
-            ogs_min(dnn->length, OGS_MAX_DNN_LEN) + 1);
+    /*
+     * The DNN is sent with a length octet in front of each label, so the
+     * encoded form is one octet longer than the string and only
+     * OGS_MAX_DNN_LEN-1 characters fit in the IE. The DNN comes from
+     * SmContextCreateData/PduSessionCreateData or from the UDR
+     * subscription, none of which is length limited.
+     */
+    dnn->length =
+        ogs_min((int)strlen(sess->session.name), OGS_MAX_DNN_LEN - 1);
+    ogs_cpystrn(dnn->value, sess->session.name, dnn->length + 1);
 
     pkbuf = ogs_nas_5gs_plain_encode(&message);
     ogs_assert(pkbuf);

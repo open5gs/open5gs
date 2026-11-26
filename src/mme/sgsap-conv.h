@@ -26,7 +26,7 @@
 extern "C" {
 #endif
 
-int mme_name_build(char *buf, 
+int mme_name_build(char *buf, int buf_len,
         uint32_t mme_code, uint16_t mme_gid, ogs_plmn_id_t *plmn_id);
 
 #ifdef __cplusplus

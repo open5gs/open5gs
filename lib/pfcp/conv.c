@@ -37,9 +37,14 @@ int ogs_pfcp_sockaddr_to_node_id(ogs_pfcp_node_id_t *node_id, int *len)
     if (advertise || advertise6) {
         hostname = ogs_gethostname(advertise ? advertise : advertise6);
         if (hostname) {
+            int fqdn_len = ogs_fqdn_build(node_id->fqdn,
+                    sizeof(node_id->fqdn), hostname, strlen(hostname));
+            if (fqdn_len < 0) {
+                ogs_error("Hostname too long [%s]", hostname);
+                return OGS_ERROR;
+            }
             node_id->type = OGS_PFCP_NODE_ID_FQDN;
-            *len = ogs_fqdn_build(node_id->fqdn,
-                        hostname, strlen(hostname)) + hdr_len;
+            *len = fqdn_len + hdr_len;
 
             return OGS_OK;
         }
@@ -61,9 +66,14 @@ int ogs_pfcp_sockaddr_to_node_id(ogs_pfcp_node_id_t *node_id, int *len)
     if (addr) {
         hostname = ogs_gethostname(addr);
         if (hostname) {
+            int fqdn_len = ogs_fqdn_build(node_id->fqdn,
+                    sizeof(node_id->fqdn), hostname, strlen(hostname));
+            if (fqdn_len < 0) {
+                ogs_error("Hostname too long [%s]", hostname);
+                return OGS_ERROR;
+            }
             node_id->type = OGS_PFCP_NODE_ID_FQDN;
-            *len = ogs_fqdn_build(node_id->fqdn,
-                        hostname, strlen(hostname)) + hdr_len;
+            *len = fqdn_len + hdr_len;
 
             return OGS_OK;
         }
@@ -72,9 +82,14 @@ int ogs_pfcp_sockaddr_to_node_id(ogs_pfcp_node_id_t *node_id, int *len)
     if (addr6) {
         hostname = ogs_gethostname(addr6);
         if (hostname) {
+            int fqdn_len = ogs_fqdn_build(node_id->fqdn,
+                    sizeof(node_id->fqdn), hostname, strlen(hostname));
+            if (fqdn_len < 0) {
+                ogs_error("Hostname too long [%s]", hostname);
+                return OGS_ERROR;
+            }
             node_id->type = OGS_PFCP_NODE_ID_FQDN;
-            *len = ogs_fqdn_build(node_id->fqdn,
-                        hostname, strlen(hostname)) + hdr_len;
+            *len = fqdn_len + hdr_len;
 
             return OGS_OK;
         }

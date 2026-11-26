@@ -695,9 +695,28 @@ char *ogs_framed_route_parse(const char *value, int length)
     return cidr;
 }
 
-int ogs_fqdn_build(char *dst, const char *src, int length)
+/*
+ * TS 23.003 9.1 : the labels of an APN/DNN are sent with a length octet in
+ * front of each one, so the encoded form is one octet longer than the dotted
+ * string and a name as long as the destination does not fit.
+ *
+ * The name reaches this function straight from a peer (Service-Selection
+ * over S6a, dnn over N11/N16, the DNN key of the UDR subscription), none of
+ * which is length limited, so refuse to encode what does not fit instead of
+ * running past the end of dst.
+ */
+int ogs_fqdn_build(char *dst, int dst_len, const char *src, int length)
 {
     int i = 0, j = 0;
+
+    ogs_assert(dst);
+    ogs_assert(src);
+
+    if (length < 0 || length + 1 > dst_len) {
+        ogs_error("FQDN does not fit [length:%d, dst_len:%d]",
+                length, dst_len);
+        return OGS_ERROR;
+    }
 
     for (i = 0, j = 0; i < length; i++, j++) {
         if (src[i] == '.') {
