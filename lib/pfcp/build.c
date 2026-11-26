@@ -323,10 +323,15 @@ void ogs_pfcp_build_create_pdr(
     }
 
     if (pdr->dnn) {
-        message->pdi.network_instance.presence = 1;
-        message->pdi.network_instance.len = ogs_fqdn_build(
-            pdrbuf[i].dnn, pdr->dnn, strlen(pdr->dnn));
-        message->pdi.network_instance.data = pdrbuf[i].dnn;
+        int dnn_len = ogs_fqdn_build(pdrbuf[i].dnn, sizeof(pdrbuf[i].dnn),
+                pdr->dnn, strlen(pdr->dnn));
+        if (dnn_len < 0) {
+            ogs_error("DNN too long [%s]", pdr->dnn);
+        } else {
+            message->pdi.network_instance.presence = 1;
+            message->pdi.network_instance.len = dnn_len;
+            message->pdi.network_instance.data = pdrbuf[i].dnn;
+        }
     }
 
     memset(pfcp_sdf_filter, 0, sizeof(pfcp_sdf_filter));
@@ -556,11 +561,16 @@ void ogs_pfcp_build_create_far(
         }
 
         if (far->dnn) {
-            message->forwarding_parameters.network_instance.presence = 1;
-            message->forwarding_parameters.network_instance.len =
-                ogs_fqdn_build(farbuf[i].dnn, far->dnn, strlen(far->dnn));
-            message->forwarding_parameters.network_instance.data =
-                farbuf[i].dnn;
+            int dnn_len = ogs_fqdn_build(farbuf[i].dnn, sizeof(farbuf[i].dnn),
+                    far->dnn, strlen(far->dnn));
+            if (dnn_len < 0) {
+                ogs_error("DNN too long [%s]", far->dnn);
+            } else {
+                message->forwarding_parameters.network_instance.presence = 1;
+                message->forwarding_parameters.network_instance.len = dnn_len;
+                message->forwarding_parameters.network_instance.data =
+                    farbuf[i].dnn;
+            }
         }
 
         if (far->outer_header_creation_len) {
@@ -634,11 +644,18 @@ void ogs_pfcp_build_update_far_activate(
     }
 
     if (far->dnn) {
-        message->update_forwarding_parameters.network_instance.presence = 1;
-        message->update_forwarding_parameters.network_instance.len =
-            ogs_fqdn_build(farbuf[i].dnn, far->dnn, strlen(far->dnn));
-        message->update_forwarding_parameters.network_instance.data =
-            farbuf[i].dnn;
+        int dnn_len = ogs_fqdn_build(farbuf[i].dnn, sizeof(farbuf[i].dnn),
+                far->dnn, strlen(far->dnn));
+        if (dnn_len < 0) {
+            ogs_error("DNN too long [%s]", far->dnn);
+        } else {
+            message->update_forwarding_parameters.network_instance.
+                presence = 1;
+            message->update_forwarding_parameters.network_instance.len =
+                dnn_len;
+            message->update_forwarding_parameters.network_instance.data =
+                farbuf[i].dnn;
+        }
     }
 
     if (far->outer_header_creation_len || far->smreq_flags.value) {

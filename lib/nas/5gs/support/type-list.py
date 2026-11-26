@@ -39,7 +39,15 @@ type_list["DNN"]["decode"] = \
 "    }\n\n"
 
 type_list["DNN"]["encode"] = \
-"    target.length = ogs_fqdn_build(target.value, dnn->value, dnn->length);\n" \
+"    {\n" \
+"        int encoded = ogs_fqdn_build(target.value, sizeof(target.value),\n" \
+"                dnn->value, dnn->length);\n" \
+"        if (encoded < 0) {\n" \
+"            ogs_error(\"DNN too long [length:%d]\", dnn->length);\n" \
+"            return -1;\n" \
+"        }\n" \
+"        target.length = encoded;\n" \
+"    }\n" \
 "    size = target.length + sizeof(target.length);\n\n"
 
 type_list["Session-AMBR"]["decode"] = \

@@ -168,9 +168,14 @@ ogs_pkbuf_t *mme_s11_build_create_session_request(
         req->pgw_s5_s8_address_for_control_plane_or_pmip.len = len;
     }
 
+    len = ogs_fqdn_build(apn, sizeof(apn),
+            session->name, strlen(session->name));
+    if (len < 0) {
+        ogs_error("APN too long [%s]", session->name);
+        return NULL;
+    }
     req->access_point_name.presence = 1;
-    req->access_point_name.len = ogs_fqdn_build(
-            apn, session->name, strlen(session->name));
+    req->access_point_name.len = len;
     req->access_point_name.data = apn;
 
     req->selection_mode.presence = 1;

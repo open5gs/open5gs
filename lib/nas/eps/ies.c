@@ -4233,7 +4233,16 @@ int ogs_nas_eps_encode_access_point_name(ogs_pkbuf_t *pkbuf, ogs_nas_access_poin
     }
 
     memcpy(&target, access_point_name, sizeof(ogs_nas_access_point_name_t));
-    target.length = ogs_fqdn_build(target.apn, access_point_name->apn, access_point_name->length);
+    {
+        int encoded = ogs_fqdn_build(target.apn, sizeof(target.apn),
+                access_point_name->apn, access_point_name->length);
+        if (encoded < 0) {
+            ogs_error("ACCESS_POINT_NAME too long [length:%d]",
+                    access_point_name->length);
+            return -1;
+        }
+        target.length = encoded;
+    }
     size = target.length + sizeof(target.length);
 
     ogs_assert(ogs_pkbuf_pull(pkbuf, size));

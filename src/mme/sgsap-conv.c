@@ -20,10 +20,10 @@
 #include "sgsap-types.h"
 #include "sgsap-conv.h"
 
-int mme_name_build(char *buf, 
+int mme_name_build(char *buf, int buf_len,
         uint32_t mme_code, uint16_t mme_gid, ogs_plmn_id_t *plmn_id)
 {
-    int len;
+    int len, rv;
     char temp[SGSAP_IE_MME_NAME_LEN];
     ogs_assert(buf);
     ogs_assert(plmn_id);
@@ -35,5 +35,8 @@ int mme_name_build(char *buf,
         ogs_assert_if_reached();
     }
 
-    return ogs_fqdn_build(buf, temp, len);
+    rv = ogs_fqdn_build(buf, buf_len, temp, len);
+    ogs_assert(rv > 0);
+
+    return rv;
 }

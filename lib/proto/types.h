@@ -764,7 +764,7 @@ typedef struct ogs_session_s {
 char *ogs_framed_route_build(const char *cidr);
 char *ogs_framed_route_parse(const char *value, int length);
 
-int ogs_fqdn_build(char *dst, const char *src, int len);
+int ogs_fqdn_build(char *dst, int dst_len, const char *src, int len);
 int ogs_fqdn_parse(char *dst, const char *src, int len);
 
 /**************************************************

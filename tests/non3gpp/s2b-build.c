@@ -43,6 +43,7 @@ ogs_pkbuf_t *test_s2b_build_create_session_request(
     ogs_gtp2_bearer_qos_t bearer_qos;
     char bearer_qos_buf[OGS_BEARER_PER_UE][GTP2_BEARER_QOS_LEN];
     char apn[OGS_MAX_APN_LEN+1];
+    int apn_len;
 
     ogs_gtp2_indication_t indication;
 
@@ -109,9 +110,10 @@ ogs_pkbuf_t *test_s2b_build_create_session_request(
     req->sender_f_teid_for_control_plane.data = &test_s2b_c_teid;
     req->sender_f_teid_for_control_plane.len = len;
 
+    apn_len = ogs_fqdn_build(apn, sizeof(apn), sess->apn, strlen(sess->apn));
+    ogs_assert(apn_len > 0);
     req->access_point_name.presence = 1;
-    req->access_point_name.len = ogs_fqdn_build(
-            apn, sess->apn, strlen(sess->apn));
+    req->access_point_name.len = apn_len;
     req->access_point_name.data = apn;
 
     req->selection_mode.presence = 1;

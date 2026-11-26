@@ -1112,8 +1112,11 @@ int ogs_gtp1_build_pdp_context(ogs_tlv_octet_t *octet,
     /* APN */
     rv = strlen(decoded->apn);
     CHECK_SPACE_ERR(1 + rv + 1);
-    *ptr = ogs_fqdn_build(
-            (char *)ptr + 1, decoded->apn, rv);
+    rv = ogs_fqdn_build((char *)ptr + 1, (data + data_len) - (ptr + 1),
+            decoded->apn, rv);
+    if (rv < 0)
+        return rv;
+    *ptr = rv;
     ptr += 1 + *ptr;
 
     CHECK_SPACE_ERR(2);

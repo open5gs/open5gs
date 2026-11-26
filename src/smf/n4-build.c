@@ -148,7 +148,14 @@ ogs_pkbuf_t *smf_n4_build_session_establishment_request(
     }
 
     /* APN/DNN */
-    len = ogs_fqdn_build(apn_dnn, sess->session.name, strlen(sess->session.name));
+    len = ogs_fqdn_build(apn_dnn, sizeof(apn_dnn),
+            sess->session.name, strlen(sess->session.name));
+    if (len < 0) {
+        ogs_error("DNN too long [%s]", sess->session.name);
+        ogs_pfcp_pdrbuf_clear();
+        ogs_free(pfcp_message);
+        return NULL;
+    }
     req->apn_dnn.presence = 1;
     req->apn_dnn.len = len;
     req->apn_dnn.data = apn_dnn;
