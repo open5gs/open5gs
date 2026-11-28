@@ -21,7 +21,7 @@
 #include "gtp-path.h"
 #include "sxa-handler.h"
 
-void sgwu_sxa_handle_session_establishment_request(
+int sgwu_sxa_handle_session_establishment_request(
         sgwu_sess_t *sess, ogs_pfcp_xact_t *xact, 
         ogs_pfcp_session_establishment_request_t *req)
 {
@@ -48,7 +48,7 @@ void sgwu_sxa_handle_session_establishment_request(
         ogs_pfcp_send_error_message(xact, 0,
                 OGS_PFCP_SESSION_ESTABLISHMENT_RESPONSE_TYPE,
                 OGS_PFCP_CAUSE_MANDATORY_IE_MISSING, 0);
-        return;
+        return OGS_ERROR;
     }
 
     /* PFCPSEReq-Flags */
@@ -155,13 +155,15 @@ void sgwu_sxa_handle_session_establishment_request(
         ogs_assert(OGS_OK ==
             sgwu_pfcp_send_session_establishment_response(
                 xact, sess, created_pdr, num_of_created_pdr));
-    return;
+    return OGS_OK;
 
 cleanup:
     ogs_pfcp_sess_clear(&sess->pfcp);
     ogs_pfcp_send_error_message(xact, sess ? sess->sgwc_sxa_f_seid.seid : 0,
             OGS_PFCP_SESSION_ESTABLISHMENT_RESPONSE_TYPE,
             cause_value, offending_ie_value);
+
+    return OGS_ERROR;
 }
 
 void sgwu_sxa_handle_session_modification_request(

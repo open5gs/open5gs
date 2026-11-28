@@ -66,7 +66,8 @@ sgwu_context_t *sgwu_self(void);
 
 int sgwu_context_parse_config(void);
 
-sgwu_sess_t *sgwu_sess_add_by_message(ogs_pfcp_message_t *message);
+sgwu_sess_t *sgwu_sess_add_by_message(
+        ogs_pfcp_message_t *message, bool *created);
 
 sgwu_sess_t *sgwu_sess_add(ogs_pfcp_f_seid_t *f_seid);
 int sgwu_sess_remove(sgwu_sess_t *sess);
