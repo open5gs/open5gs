@@ -93,6 +93,76 @@ static void test_ue_ip_takeover(abts_case *tc, void *data)
     ogs_free(b);
 }
 
+static void set_cp_f_seid(ogs_pfcp_message_t *message,
+        ogs_pfcp_f_seid_t *f_seid, uint64_t seid)
+{
+    ogs_pfcp_session_establishment_request_t *req =
+        &message->pfcp_session_establishment_request;
+
+    memset(f_seid, 0, sizeof(*f_seid));
+    f_seid->ipv4 = 1;
+    f_seid->seid = htobe64(seid);
+    f_seid->addr = htobe32(0x7f000005);
+
+    req->cp_f_seid.presence = 1;
+    req->cp_f_seid.data = f_seid;
+    req->cp_f_seid.len = 1 + sizeof(f_seid->seid) + OGS_IPV4_LEN;
+}
+
+static int num_of_sess(void)
+{
+    return ogs_list_count(&upf_self()->sess_list);
+}
+
+/*
+ * upf_sess_add_by_message() reports whether it created the session. The
+ * caller removes a session it created for a rejected Session
+ * Establishment Request, so rejected requests do not fill the pool, and
+ * keeps a session that already existed for the CP F-SEID (#5120).
+ */
+static void test_sess_add_by_message(abts_case *tc, void *data)
+{
+    ogs_pfcp_message_t message;
+    ogs_pfcp_f_seid_t f_seid;
+    upf_sess_t *known = NULL, *sess = NULL;
+    bool created = false;
+    int i;
+
+    memset(&message, 0, sizeof(message));
+
+    set_cp_f_seid(&message, &f_seid, 1);
+    known = upf_sess_add_by_message(&message, &created);
+    ABTS_PTR_NOTNULL(tc, known);
+    ABTS_TRUE(tc, created == true);
+
+    /* The same CP F-SEID finds the session: not created */
+    sess = upf_sess_add_by_message(&message, &created);
+    ABTS_PTR_EQUAL(tc, known, sess);
+    ABTS_TRUE(tc, created == false);
+
+    /* More rejected requests than the pool holds */
+    for (i = 0; i < 2 * (int)ogs_app()->pool.sess; i++) {
+        set_cp_f_seid(&message, &f_seid, 100 + i);
+        sess = upf_sess_add_by_message(&message, &created);
+        ABTS_PTR_NOTNULL(tc, sess);
+        if (!sess)
+            break;
+        ABTS_TRUE(tc, created == true);
+        ABTS_INT_EQUAL(tc, 2, num_of_sess());
+        upf_sess_remove(sess);
+        ABTS_INT_EQUAL(tc, 1, num_of_sess());
+    }
+
+    /* The session that already existed is still found */
+    set_cp_f_seid(&message, &f_seid, 1);
+    sess = upf_sess_add_by_message(&message, &created);
+    ABTS_PTR_EQUAL(tc, known, sess);
+    ABTS_TRUE(tc, created == false);
+
+    upf_sess_remove(known);
+    ABTS_INT_EQUAL(tc, 0, num_of_sess());
+}
+
 abts_suite *test_upf_context(abts_suite *suite)
 {
     ogs_log_level_e pfcp_level = ogs_log_get_domain_level(__ogs_pfcp_domain);
@@ -101,10 +171,12 @@ abts_suite *test_upf_context(abts_suite *suite)
     ogs_app_context_init();
     ogs_app()->pool.nf = 8;
     ogs_app()->pool.sess = 8;
+    ogs_app()->metrics.max_specs = 512;
     ogs_app()->timer_mgr = ogs_timer_mgr_create(16);
     ogs_pfcp_context_init();
     ogs_log_set_domain_level(__ogs_pfcp_domain, pfcp_level);
     upf_context_init();
+    upf_metrics_init();
     ogs_log_set_domain_level(__upf_log_domain, upf_level);
     ogs_assert(ogs_pfcp_subnet_add(
                 "10.45.0.0", "16", "10.45.0.1", NULL, "ogstun"));
@@ -113,8 +185,10 @@ abts_suite *test_upf_context(abts_suite *suite)
     suite = ADD_SUITE(suite)
 
     abts_run_test(suite, test_ue_ip_takeover, NULL);
+    abts_run_test(suite, test_sess_add_by_message, NULL);
 
     upf_context_final();
+    upf_metrics_final();
     ogs_pfcp_context_final();
     ogs_timer_mgr_destroy(ogs_app()->timer_mgr);
     ogs_app()->timer_mgr = NULL;

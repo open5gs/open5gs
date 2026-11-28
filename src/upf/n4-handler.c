@@ -81,7 +81,7 @@ static void upf_n4_update_qer_metrics(upf_sess_t *sess, int old_count)
     }
 }
 
-void upf_n4_handle_session_establishment_request(
+int upf_n4_handle_session_establishment_request(
         upf_sess_t *sess, ogs_pfcp_xact_t *xact,
         ogs_pfcp_session_establishment_request_t *req)
 {
@@ -112,7 +112,7 @@ void upf_n4_handle_session_establishment_request(
                 OGS_PFCP_CAUSE_MANDATORY_IE_MISSING, 0);
         upf_metrics_inst_by_cause_add(OGS_PFCP_CAUSE_MANDATORY_IE_MISSING,
                 UPF_METR_CTR_SM_N4SESSIONESTABFAIL, 1);
-        return;
+        return OGS_ERROR;
     }
 
     memset(&sereq_flags, 0, sizeof(sereq_flags));
@@ -270,7 +270,7 @@ void upf_n4_handle_session_establishment_request(
             upf_pfcp_send_session_establishment_response(
                 xact, sess, created_pdr, num_of_created_pdr));
 
-    return;
+    return OGS_OK;
 
 cleanup:
     upf_metrics_inst_by_cause_add(cause_value,
@@ -281,6 +281,8 @@ cleanup:
     ogs_pfcp_send_error_message(xact, sess ? sess->smf_n4_f_seid.seid : 0,
             OGS_PFCP_SESSION_ESTABLISHMENT_RESPONSE_TYPE,
             cause_value, offending_ie_value);
+
+    return OGS_ERROR;
 }
 
 void upf_n4_handle_session_modification_request(

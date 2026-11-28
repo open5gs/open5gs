@@ -134,7 +134,8 @@ upf_context_t *upf_self(void);
 
 int upf_context_parse_config(void);
 
-upf_sess_t *upf_sess_add_by_message(ogs_pfcp_message_t *message);
+upf_sess_t *upf_sess_add_by_message(
+        ogs_pfcp_message_t *message, bool *created);
 
 upf_sess_t *upf_sess_add(ogs_pfcp_f_seid_t *f_seid);
 int upf_sess_remove(upf_sess_t *sess);

@@ -26,7 +26,7 @@
 extern "C" {
 #endif
 
-void upf_n4_handle_session_establishment_request(
+int upf_n4_handle_session_establishment_request(
         upf_sess_t *sess, ogs_pfcp_xact_t *xact,
         ogs_pfcp_session_establishment_request_t *req);
 void upf_n4_handle_session_modification_request(
