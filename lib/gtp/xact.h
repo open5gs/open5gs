@@ -122,6 +122,10 @@ typedef struct ogs_gtp_xact_s {
     ogs_pool_id_t   assoc_xact_id;  /**< Associated GTP transaction ID */
     void            *pfcp_xact;     /**< Associated PFCP transaction */
 
+    /* Bearer Resource Command IEs, echoed in Bearer Resource Failure Indication */
+    ogs_gtp2_tlv_ebi_t linked_eps_bearer_id;
+    ogs_gtp2_tlv_pti_t procedure_transaction_id;
+
     ogs_pool_id_t   enb_ue_id;
 
 #define OGS_GTP_MODIFY_TFT_UPDATE ((uint64_t)1<<0)

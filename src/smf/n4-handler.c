@@ -1293,6 +1293,59 @@ static void clear_ei_deactivation(
     }
 }
 
+/*
+ * The PFCP Session Modification was rejected. If it was triggered by a
+ * GTP-C request from the peer (Modify Bearer Request, Bearer Resource
+ * Command or Update PDP Context Request), answer that request with an
+ * error so the peer does not wait until its own timer expires.
+ *
+ * A missing Cause or an invalid Created PDR is a fault in the UPF's
+ * response, not in the peer's request, so it is reported as System Failure.
+ */
+static void send_gtp_error_response(
+        smf_sess_t *sess, ogs_gtp_xact_t *gtp_xact, uint8_t pfcp_cause)
+{
+    uint8_t response_type = 0;
+    uint8_t gtp_cause = 0;
+
+    ogs_assert(sess);
+
+    /* SMF-initiated modification : no GTP-C request is waiting */
+    if (!gtp_xact)
+        return;
+
+    switch (gtp_xact->gtp_version) {
+    case 1:
+        switch (gtp_xact->seq[0].type) {
+        case OGS_GTP1_UPDATE_PDP_CONTEXT_REQUEST_TYPE:
+            response_type = OGS_GTP1_UPDATE_PDP_CONTEXT_RESPONSE_TYPE;
+            break;
+        }
+        break;
+    case 2:
+        switch (gtp_xact->seq[0].type) {
+        case OGS_GTP2_MODIFY_BEARER_REQUEST_TYPE:
+            response_type = OGS_GTP2_MODIFY_BEARER_RESPONSE_TYPE;
+            break;
+        case OGS_GTP2_BEARER_RESOURCE_COMMAND_TYPE:
+            response_type = OGS_GTP2_BEARER_RESOURCE_FAILURE_INDICATION_TYPE;
+            break;
+        }
+        break;
+    }
+
+    if (!response_type) {
+        ogs_fatal("Unsupported GTP request [version:%u,type:%u]",
+                gtp_xact->gtp_version, gtp_xact->seq[0].type);
+        ogs_assert_if_reached();
+        return;
+    }
+
+    gtp_cause = gtp_cause_from_pfcp(pfcp_cause, gtp_xact->gtp_version);
+    ogs_gtp_send_error_message(
+            gtp_xact, sess->sgw_s5c_teid, response_type, gtp_cause);
+}
+
 void smf_epc_n4_handle_session_modification_response(
         smf_sess_t *sess, ogs_pfcp_xact_t *xact,
         ogs_gtp2_message_t *recv_message,
@@ -1351,11 +1404,13 @@ void smf_epc_n4_handle_session_modification_response(
         if (rsp->cause.u8 != OGS_PFCP_CAUSE_REQUEST_ACCEPTED) {
             ogs_error("PFCP Cause [%d] : Not Accepted", rsp->cause.u8);
             clear_ei_deactivation(sess, bearer, flags);
+            send_gtp_error_response(sess, gtp_xact, rsp->cause.u8);
             return;
         }
     } else {
         ogs_error("No Cause");
         clear_ei_deactivation(sess, bearer, flags);
+        send_gtp_error_response(sess, gtp_xact, OGS_PFCP_CAUSE_SYSTEM_FAILURE);
         return;
     }
 
@@ -1407,6 +1462,7 @@ void smf_epc_n4_handle_session_modification_response(
     if (pfcp_cause_value != OGS_PFCP_CAUSE_REQUEST_ACCEPTED) {
         ogs_error("PFCP Cause [%d] : Not Accepted", pfcp_cause_value);
         clear_ei_deactivation(sess, bearer, flags);
+        send_gtp_error_response(sess, gtp_xact, OGS_PFCP_CAUSE_SYSTEM_FAILURE);
         return;
     }
 

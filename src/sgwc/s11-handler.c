@@ -2012,6 +2012,9 @@ void sgwc_s11_handle_bearer_resource_command(
 
     ogs_info("Bearer Resource Command");
 
+    s11_xact->linked_eps_bearer_id = cmd->linked_eps_bearer_id;
+    s11_xact->procedure_transaction_id = cmd->procedure_transaction_id;
+
     /************************
      * Check SGWC-UE Context
      ************************/

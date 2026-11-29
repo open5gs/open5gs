@@ -1351,6 +1351,9 @@ void smf_s5c_handle_bearer_resource_command(
 
     ogs_debug("Bearer Resource Command");
 
+    xact->linked_eps_bearer_id = cmd->linked_eps_bearer_id;
+    xact->procedure_transaction_id = cmd->procedure_transaction_id;
+
     /************************
      * Check Session Context
      ************************/

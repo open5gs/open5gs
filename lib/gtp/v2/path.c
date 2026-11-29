@@ -145,6 +145,10 @@ void ogs_gtp2_send_error_message(
         tlv = &errmsg.delete_bearer_failure_indication.cause;
         break;
     case OGS_GTP2_BEARER_RESOURCE_FAILURE_INDICATION_TYPE:
+        errmsg.bearer_resource_failure_indication.linked_eps_bearer_id =
+            xact->linked_eps_bearer_id;
+        errmsg.bearer_resource_failure_indication.procedure_transaction_id =
+            xact->procedure_transaction_id;
         tlv = &errmsg.bearer_resource_failure_indication.cause;
         break;
     default:
