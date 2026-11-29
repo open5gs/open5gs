@@ -1236,15 +1236,19 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
     case SMF_EVT_GY_MESSAGE:
         gy_message = e->gy_message;
         ogs_assert(gy_message);
-        pfcp_xact = ogs_pfcp_xact_find_by_id(e->pfcp_xact_id);
 
         switch(gy_message->cmd_code) {
         case OGS_DIAM_GY_CMD_CODE_CREDIT_CONTROL:
             switch (gy_message->cc_request_type) {
             case OGS_DIAM_GY_CC_REQUEST_TYPE_UPDATE_REQUEST:
-                ogs_assert(pfcp_xact);
+                /*
+                 * The CCR-Update was sent while handling a PFCP Session
+                 * Report Request whose response has already been sent, so
+                 * that transaction may have been deleted by the time the
+                 * CCA arrives. Handling the CCA does not need it.
+                 */
                 diam_err = smf_gy_handle_cca_update_request(
-                        sess, gy_message, pfcp_xact);
+                        sess, gy_message);
                 if (diam_err != ER_DIAMETER_SUCCESS)
                     OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion);
                 break;

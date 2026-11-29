@@ -168,8 +168,7 @@ uint32_t smf_gy_handle_cca_initial_request(
 }
 
 uint32_t smf_gy_handle_cca_update_request(
-        smf_sess_t *sess, ogs_diam_gy_message_t *gy_message,
-        ogs_pfcp_xact_t *pfcp_xact)
+        smf_sess_t *sess, ogs_diam_gy_message_t *gy_message)
 {
     ogs_pfcp_urr_t *urr = NULL;
     smf_bearer_t *bearer;
@@ -184,7 +183,6 @@ uint32_t smf_gy_handle_cca_update_request(
 
     ogs_assert(sess);
     ogs_assert(gy_message);
-    ogs_assert(pfcp_xact);
 
     ogs_debug("[Gy CCA Update]");
     ogs_debug("    SGW_S5C_TEID[0x%x] PGW_S5C_TEID[0x%x]",
