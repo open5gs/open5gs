@@ -1001,9 +1001,12 @@ void smf_gsm_state_wait_pfcp_establishment(ogs_fsm_t *s, smf_event_t *e)
                      * PGW-C shall indicate PGW-U to stop counting and stop
                      * forwarding downlink packets for the affected bearer(s).
                      */
-                    ogs_assert(OGS_OK ==
-                        smf_epc_pfcp_send_deactivation(sess,
-                            OGS_GTP2_CAUSE_RAT_CHANGED_FROM_3GPP_TO_NON_3GPP));
+                    /* The response has been sent; do not abort the SMF */
+                    if (smf_epc_pfcp_send_deactivation(sess,
+                            OGS_GTP2_CAUSE_RAT_CHANGED_FROM_3GPP_TO_NON_3GPP)
+                            != OGS_OK)
+                        ogs_error("smf_epc_pfcp_send_deactivation() failed "
+                                "[cause:RAT_CHANGED_FROM_3GPP_TO_NON_3GPP]");
                 }
                 smf_bearer_binding(sess);
             } else {

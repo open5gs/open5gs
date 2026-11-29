@@ -1619,8 +1619,12 @@ void smf_epc_n4_handle_session_modification_response(
                 }
 
                 if (indication && indication->handover_indication) {
-                    ogs_assert(OGS_OK == smf_epc_pfcp_send_deactivation(sess,
-                        OGS_GTP2_CAUSE_ACCESS_CHANGED_FROM_NON_3GPP_TO_3GPP));
+                    /* The response has been sent; do not abort the SMF */
+                    if (smf_epc_pfcp_send_deactivation(sess,
+                            OGS_GTP2_CAUSE_ACCESS_CHANGED_FROM_NON_3GPP_TO_3GPP)
+                            != OGS_OK)
+                        ogs_error("smf_epc_pfcp_send_deactivation() failed "
+                                "[cause:ACCESS_CHANGED_FROM_NON_3GPP_TO_3GPP]");
                 }
             }
         } else {
