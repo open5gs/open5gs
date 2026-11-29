@@ -8,7 +8,7 @@ This page explains how Open5GS builds PCC rules: where they come from, which key
 
 The PCF and PCRF look for a subscriber's policy in two places, and use only one of them:
 
-1. **The `policy:` section in `pcf.yaml` / `pcrf.yaml`.** The first `policy:` entry that matches the subscriber is used, and the session and its PCC rules come from the YAML. The PCF matches on `supi_range`, `plmn_id`, or both (an entry with both must match both). The PCRF matches on `supi_range` only.
+1. **The `policy:` section in `pcf.yaml` / `pcrf.yaml`.** The first `policy:` entry that matches the subscriber is used, and the session and its PCC rules come from the YAML. The PCF matches on `supi_range`, `plmn_id`, or both (an entry with both must match both). The PCRF matches on `supi_range` only, and every PCRF entry needs one: an entry without it stops the PCRF from starting (`No SUPI Range`).
 2. **The subscriber database (WebUI / MongoDB).** Used only when no `policy:` entry matches.
 
 So if you add PCC rules to a subscriber in the WebUI but a `policy:` entry in the YAML also covers that subscriber, the WebUI rules are not used. There is no fallback either: if the matching entry has no session for the requested DNN/APN (or, on the PCF, no matching slice), the request fails with `No SESSION` (or `No SLICE`) in the log instead of using the WebUI data.
@@ -17,74 +17,78 @@ So if you add PCC rules to a subscriber in the WebUI but a `policy:` entry in th
 
 Rules sit under a session (DNN/APN) in `pcc_rule`. Each rule accepts two keys, `qos` and `flow`. The layout above the session differs between the two functions.
 
+`policy:` goes inside the function's own section, `pcf:` in `pcf.yaml` and `pcrf:` in `pcrf.yaml`. A `policy:` at the top level of the file is ignored without any message, and the subscribers are then looked up in the database.
+
 **PCF (`pcf.yaml`)**: sessions sit under a `slice:`.
 
 ```yaml
-policy:
-  - supi_range:
-      - 999700000000001-999709999999999
-    slice:
-      - sst: 1
-        default_indicator: true
-        session:
-          - name: internet
-            type: 3
-            ambr:
-              downlink: { value: 1, unit: 3 }
-              uplink: { value: 1, unit: 3 }
-            qos:
-              index: 9
-              arp: { priority_level: 8, pre_emption_vulnerability: 1, pre_emption_capability: 1 }
-            pcc_rule:
-              - qos:
-                  index: 1
-                  arp: { priority_level: 1, pre_emption_vulnerability: 1, pre_emption_capability: 1 }
-                  mbr:
-                    downlink: { value: 82, unit: 1 }
-                    uplink: { value: 82, unit: 1 }
-                  gbr:
-                    downlink: { value: 82, unit: 1 }
-                    uplink: { value: 82, unit: 1 }
-                flow:
-                  - direction: 2
-                    description: "permit out udp from 10.200.136.98/32 23455 to assigned 1-65535"
-                  - direction: 1
-                    description: "permit out udp from 10.200.136.98/32 1-65535 to assigned 50021"
+pcf:
+  policy:
+    - supi_range:
+        - 999700000000001-999709999999999
+      slice:
+        - sst: 1
+          default_indicator: true
+          session:
+            - name: internet
+              type: 3
+              ambr:
+                downlink: { value: 1, unit: 3 }
+                uplink: { value: 1, unit: 3 }
+              qos:
+                index: 9
+                arp: { priority_level: 8, pre_emption_vulnerability: 1, pre_emption_capability: 1 }
+              pcc_rule:
+                - qos:
+                    index: 1
+                    arp: { priority_level: 1, pre_emption_vulnerability: 1, pre_emption_capability: 1 }
+                    mbr:
+                      downlink: { value: 82, unit: 1 }
+                      uplink: { value: 82, unit: 1 }
+                    gbr:
+                      downlink: { value: 82, unit: 1 }
+                      uplink: { value: 82, unit: 1 }
+                  flow:
+                    - direction: 2
+                      description: "permit out udp from 10.200.136.98/32 23455 to assigned 1-65535"
+                    - direction: 1
+                      description: "permit out udp from 10.200.136.98/32 1-65535 to assigned 50021"
 ```
 
 **PCRF (`pcrf.yaml`)**: there is no `slice:` level. `session:` sits directly under the policy entry (the PCRF creates one default slice itself). The same session written for the PCRF:
 
 ```yaml
-policy:
-  - supi_range:
-      - 999700000000001-999709999999999
-    session:
-      - name: internet
-        type: 3
-        ambr:
-          downlink: { value: 1, unit: 3 }
-          uplink: { value: 1, unit: 3 }
-        qos:
-          index: 9
-          arp: { priority_level: 8, pre_emption_vulnerability: 1, pre_emption_capability: 1 }
-        pcc_rule:
-          - qos:
-              index: 1
-              arp: { priority_level: 1, pre_emption_vulnerability: 1, pre_emption_capability: 1 }
-              mbr:
-                downlink: { value: 82, unit: 1 }
-                uplink: { value: 82, unit: 1 }
-              gbr:
-                downlink: { value: 82, unit: 1 }
-                uplink: { value: 82, unit: 1 }
-            flow:
-              - direction: 2
-                description: "permit out udp from 10.200.136.98/32 23455 to assigned 1-65535"
-              - direction: 1
-                description: "permit out udp from 10.200.136.98/32 1-65535 to assigned 50021"
+pcrf:
+  policy:
+    - supi_range:
+        - 999700000000001-999709999999999
+      session:
+        - name: internet
+          type: 3
+          ambr:
+            downlink: { value: 1, unit: 3 }
+            uplink: { value: 1, unit: 3 }
+          qos:
+            index: 9
+            arp: { priority_level: 8, pre_emption_vulnerability: 1, pre_emption_capability: 1 }
+          pcc_rule:
+            - qos:
+                index: 1
+                arp: { priority_level: 1, pre_emption_vulnerability: 1, pre_emption_capability: 1 }
+                mbr:
+                  downlink: { value: 82, unit: 1 }
+                  uplink: { value: 82, unit: 1 }
+                gbr:
+                  downlink: { value: 82, unit: 1 }
+                  uplink: { value: 82, unit: 1 }
+              flow:
+                - direction: 2
+                  description: "permit out udp from 10.200.136.98/32 23455 to assigned 1-65535"
+                - direction: 1
+                  description: "permit out udp from 10.200.136.98/32 1-65535 to assigned 50021"
 ```
 
-If you copy the PCF layout into `pcrf.yaml`, the `slice:` key is ignored, the policy entry still matches but has no sessions, and every Gx request for those subscribers fails with `No SESSION`.
+If you copy the PCF layout into `pcrf.yaml`, the PCRF ignores the `slice:` key, so the policy entry has no session, and the PCRF does not start: the log shows `At least 1 Session is required`.
 
 Things to know:
 
