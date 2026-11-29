@@ -129,6 +129,7 @@ bool bsf_nbsf_management_handle_pcf_binding(
                     if (sess->pcf_ip[i].addr6)
                         ogs_free(sess->pcf_ip[i].addr6);
                 }
+                memset(sess->pcf_ip, 0, sizeof(sess->pcf_ip));
                 sess->num_of_pcf_ip = 0;
 
                 OpenAPI_list_for_each(PcfIpEndPointList, node) {
