@@ -295,8 +295,9 @@ ogs_pkbuf_t *gsm_build_pdu_session_establishment_accept(smf_sess_t *sess)
     ogs_assert(sess->session.name);
     /*
      * The DNN is sent with a length octet in front of each label, so the
-     * encoded form is one octet longer than the string and only
-     * OGS_MAX_DNN_LEN-1 characters fit in the IE. The DNN comes from
+     * encoded form is one octet longer than the string. TS 23.003 9.1
+     * limits it to OGS_MAX_DNN_LEN octets, so only OGS_MAX_DNN_LEN-1
+     * characters are sent. The DNN comes from
      * SmContextCreateData/PduSessionCreateData or from the UDR
      * subscription, none of which is length limited.
      */

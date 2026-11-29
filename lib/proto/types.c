@@ -712,7 +712,7 @@ int ogs_fqdn_build(char *dst, int dst_len, const char *src, int length)
     ogs_assert(dst);
     ogs_assert(src);
 
-    if (length < 0 || length + 1 > dst_len) {
+    if (length < 0 || length >= dst_len) {
         ogs_error("FQDN does not fit [length:%d, dst_len:%d]",
                 length, dst_len);
         return OGS_ERROR;

@@ -29,7 +29,7 @@ int mme_name_build(char *buf, int buf_len,
     ogs_assert(plmn_id);
 
     len = ogs_snprintf(temp, SGSAP_IE_MME_NAME_LEN,
-        "mmec%02d.mmegi%04d.mme.epc.mnc%03d.mcc%03d.3gppnetwork.org",
+        "mmec%02x.mmegi%04x.mme.epc.mnc%03d.mcc%03d.3gppnetwork.org",
         mme_code, mme_gid, ogs_plmn_id_mnc(plmn_id), ogs_plmn_id_mcc(plmn_id));
     if (len < 0) {
         ogs_assert_if_reached();
