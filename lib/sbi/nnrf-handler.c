@@ -129,7 +129,7 @@ bool ogs_nnrf_nfm_handle_nf_profile(
         if (nf_instance->num_of_ipv4 < OGS_SBI_MAX_NUM_OF_IP_ADDRESS) {
 
             rv = ogs_getaddrinfo(
-                    &addr, AF_UNSPEC,
+                    &addr, AF_INET,
                     node->data,
                     ogs_sbi_default_client_port(OpenAPI_uri_scheme_NULL), 0);
             if (rv != OGS_OK) {
@@ -152,7 +152,7 @@ bool ogs_nnrf_nfm_handle_nf_profile(
         if (nf_instance->num_of_ipv6 < OGS_SBI_MAX_NUM_OF_IP_ADDRESS) {
 
             rv = ogs_getaddrinfo(
-                    &addr, AF_UNSPEC,
+                    &addr, AF_INET6,
                     node->data,
                     ogs_sbi_default_client_port(OpenAPI_uri_scheme_NULL), 0);
             if (rv != OGS_OK) {
