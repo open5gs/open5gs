@@ -101,6 +101,13 @@ void sgsap_handle_location_update_accept(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
         goto error;
     }
 
+    /* TS 29.118 5.2.2.2.1: Ignore a response from the previous VLR. */
+    if (!mme_ue->csmap || mme_ue->csmap->vlr != vlr) {
+        ogs_warn("[%s] Ignoring Location Update Accept from VLR[%s]",
+                mme_ue->imsi_bcd, ogs_sockaddr_to_string_static(vlr->sa_list));
+        return;
+    }
+
     enb_ue = enb_ue_find_by_id(mme_ue->enb_ue_id);
     if (!enb_ue) {
         ogs_error("!enb_ue");
@@ -275,6 +282,13 @@ void sgsap_handle_location_update_reject(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
 
     if (!mme_ue) {
         ogs_error("No UE(mme-ue) context");
+        return;
+    }
+
+    /* TS 29.118 5.2.2.2.1: Ignore a response from the previous VLR. */
+    if (!mme_ue->csmap || mme_ue->csmap->vlr != vlr) {
+        ogs_warn("[%s] Ignoring Location Update Reject from VLR[%s]",
+                mme_ue->imsi_bcd, ogs_sockaddr_to_string_static(vlr->sa_list));
         return;
     }
 
