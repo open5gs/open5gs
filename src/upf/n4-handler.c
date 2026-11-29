@@ -82,7 +82,7 @@ static void upf_n4_update_qer_metrics(upf_sess_t *sess, int old_count)
 }
 
 void upf_n4_handle_session_establishment_request(
-        upf_sess_t *sess, ogs_pfcp_xact_t *xact,
+        upf_sess_t *sess, bool created, ogs_pfcp_xact_t *xact,
         ogs_pfcp_session_establishment_request_t *req)
 {
     ogs_pfcp_pdr_t *pdr = NULL;
@@ -275,12 +275,18 @@ void upf_n4_handle_session_establishment_request(
 cleanup:
     upf_metrics_inst_by_cause_add(cause_value,
             UPF_METR_CTR_SM_N4SESSIONESTABFAIL, 1);
-    /* Stop URR timers before freeing the rules they reference. */
-    upf_sess_urr_acc_remove_all(sess);
-    ogs_pfcp_sess_clear(&sess->pfcp);
-    ogs_pfcp_send_error_message(xact, sess ? sess->smf_n4_f_seid.seid : 0,
+    ogs_pfcp_send_error_message(xact, sess->smf_n4_f_seid.seid,
             OGS_PFCP_SESSION_ESTABLISHMENT_RESPONSE_TYPE,
             cause_value, offending_ie_value);
+
+    /* TS 29.244 6.3.2.3: A rejected establishment creates no session. */
+    if (created) {
+        upf_sess_remove(sess);
+    } else {
+        /* Stop URR timers before freeing the rules they reference. */
+        upf_sess_urr_acc_remove_all(sess);
+        ogs_pfcp_sess_clear(&sess->pfcp);
+    }
 }
 
 void upf_n4_handle_session_modification_request(

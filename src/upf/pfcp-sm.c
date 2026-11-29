@@ -154,6 +154,7 @@ void upf_pfcp_state_associated(ogs_fsm_t *s, upf_event_t *e)
     ogs_pfcp_message_t *message = NULL;
 
     upf_sess_t *sess = NULL;
+    bool created;
 
     ogs_assert(s);
     ogs_assert(e);
@@ -281,7 +282,7 @@ void upf_pfcp_state_associated(ogs_fsm_t *s, upf_event_t *e)
                     &message->pfcp_association_setup_response);
             break;
         case OGS_PFCP_SESSION_ESTABLISHMENT_REQUEST_TYPE:
-            sess = upf_sess_add_by_message(message);
+            sess = upf_sess_add_by_message(message, &created);
             if (sess) {
                 /*
                  * A peer can choose the CP F-SEID in an Establishment
@@ -302,8 +303,8 @@ void upf_pfcp_state_associated(ogs_fsm_t *s, upf_event_t *e)
                     OGS_SETUP_PFCP_NODE(sess, node);
                 }
             }
-            upf_n4_handle_session_establishment_request(
-                sess, xact, &message->pfcp_session_establishment_request);
+            upf_n4_handle_session_establishment_request(sess, created,
+                    xact, &message->pfcp_session_establishment_request);
             break;
         case OGS_PFCP_SESSION_MODIFICATION_REQUEST_TYPE:
             upf_n4_handle_session_modification_request(
