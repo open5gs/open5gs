@@ -117,6 +117,8 @@ bool bsf_nbsf_management_handle_pcf_binding(
             sess->s_nssai.sd =
                 ogs_s_nssai_sd_from_string(RecvPcfBinding->snssai->sd);
 
+            if (sess->dnn)
+                ogs_free(sess->dnn);
             sess->dnn = ogs_strdup(RecvPcfBinding->dnn);
             ogs_assert(sess->dnn);
 
