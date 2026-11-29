@@ -1197,6 +1197,15 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
                 ogs_pfcp_xact_commit(pfcp_xact);
 
                 rsp = &pfcp_message->pfcp_session_establishment_response;
+                if (rsp->cause.presence == 0) {
+                    ogs_error("No Cause");
+                    break;
+                }
+                if (rsp->cause.u8 != OGS_PFCP_CAUSE_REQUEST_ACCEPTED) {
+                    ogs_error("PFCP session restoration rejected [Cause:%d]",
+                            rsp->cause.u8);
+                    break;
+                }
                 if (rsp->up_f_seid.presence == 0) {
                     ogs_error("No UP F-SEID");
                     break;
