@@ -37,6 +37,7 @@ static bool nudr_validate_imsi_supi(
     }
 
     if (ogs_id_get_type_value(supi, &type, &value) == false) {
+        ogs_error("Invalid SUPI [%s]", supi);
         ogs_assert(true ==
             ogs_sbi_server_send_error(stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
                 recvmsg, "Invalid SUPI", supi, NULL));
@@ -44,6 +45,7 @@ static bool nudr_validate_imsi_supi(
     }
 
     if (strcmp(type, OGS_ID_SUPI_TYPE_IMSI) != 0) {
+        ogs_error("Unknown SUPI Type [%s]", supi);
         ogs_assert(true ==
             ogs_sbi_server_send_error(stream, OGS_SBI_HTTP_STATUS_FORBIDDEN,
                 recvmsg, "Unknwon SUPI Type", supi, NULL));
@@ -99,7 +101,7 @@ bool udr_nudr_dr_handle_subscription_authentication(
 
     supi = recvmsg->h.resource.component[1];
     if (nudr_validate_imsi_supi(stream, recvmsg, supi) == false) {
-        ogs_error("Invalid SUPI [%s]", supi ? supi : "NULL");
+        ogs_error("Invalid SUPI");
         return false;
     }
 
@@ -304,7 +306,7 @@ bool udr_nudr_dr_handle_subscription_context(
 
     supi = recvmsg->h.resource.component[1];
     if (nudr_validate_imsi_supi(stream, recvmsg, supi) == false) {
-        ogs_error("Invalid SUPI [%s]", supi ? supi : "NULL");
+        ogs_error("Invalid SUPI");
         return false;
     }
 
