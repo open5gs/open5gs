@@ -68,6 +68,7 @@ typedef struct sepp_node_s {
     uint64_t supported_features;
 
     ogs_fsm_t sm;                           /* A state machine */
+    bool outbound_handshake_enabled;
     ogs_timer_t *t_establish_interval;      /* timer to retry
                                                to establish peer node */
 

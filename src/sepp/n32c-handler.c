@@ -99,13 +99,13 @@ bool sepp_n32c_handshake_handle_security_capability_request(
                 SecNegotiateReqData->supported_sec_capability_list, node) {
             OpenAPI_security_capability_e security_capability =
                 (uintptr_t)node->data;
-            ogs_error("[%s] Unknown SupportedSecCapability [%d]",
+            ogs_error("[%s] No common security capability (offered [%d])",
                     sepp_node->receiver, security_capability);
         }
         ogs_assert(true ==
             ogs_sbi_server_send_error(stream,
                 OGS_SBI_HTTP_STATUS_BAD_REQUEST,
-                recvmsg, "Unknown SupportedSecCapability",
+                recvmsg, "No common security capability",
                 sepp_node->receiver, NULL));
         return false;
     }

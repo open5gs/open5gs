@@ -21,6 +21,22 @@
 #include "n32c-handler.h"
 
 /*
+ * After NRF registration we enable outbound handshakes for configured
+ * peers. An inbound request may have initialized the peer FSM before
+ * registration completed.
+ */
+static void enable_outbound_handshake(sepp_node_t *sepp_node)
+{
+    if (sepp_node->outbound_handshake_enabled)
+        return;
+
+    sepp_node->t_establish_interval = ogs_timer_add(ogs_app()->timer_mgr,
+            sepp_timer_peer_establish, sepp_node);
+    ogs_assert(sepp_node->t_establish_interval);
+    sepp_node->outbound_handshake_enabled = true;
+}
+
+/*
  * Enable establishment towards the peer if the FSM was initialized
  * server-side only, i.e. without the establish timer.
  *
@@ -32,11 +48,8 @@
  */
 void sepp_handshake_fsm_try_to_establish(sepp_node_t *sepp_node)
 {
-    if (!sepp_node->t_establish_interval) {
-        sepp_node->t_establish_interval = ogs_timer_add(ogs_app()->timer_mgr,
-                sepp_timer_peer_establish, sepp_node);
-        ogs_assert(sepp_node->t_establish_interval);
-    }
+    enable_outbound_handshake(sepp_node);
+
     if (!OGS_FSM_CHECK(&sepp_node->sm, &sepp_handshake_state_will_establish) &&
         !OGS_FSM_CHECK(&sepp_node->sm, &sepp_handshake_state_terminated) &&
         !OGS_FSM_CHECK(&sepp_node->sm, &sepp_handshake_state_exception))
@@ -55,11 +68,8 @@ void sepp_handshake_fsm_init(sepp_node_t *sepp_node, bool try_to_establish)
     memset(&e, 0, sizeof(e));
     e.sepp_node = sepp_node;
 
-    if (try_to_establish == true) {
-        sepp_node->t_establish_interval = ogs_timer_add(ogs_app()->timer_mgr,
-                sepp_timer_peer_establish, sepp_node);
-        ogs_assert(sepp_node->t_establish_interval);
-    }
+    if (try_to_establish)
+        enable_outbound_handshake(sepp_node);
 
     ogs_fsm_init(&sepp_node->sm,
             sepp_handshake_state_initial, sepp_handshake_state_final, &e);
@@ -127,7 +137,7 @@ void sepp_handshake_state_will_establish(ogs_fsm_t *s, sepp_event_t *e)
 
     switch (e->h.id) {
     case OGS_FSM_ENTRY_SIG:
-        if (sepp_node->t_establish_interval) {
+        if (sepp_node->outbound_handshake_enabled) {
             ogs_timer_start(sepp_node->t_establish_interval,
                 ogs_local_conf()->time.message.sbi.reconnect_interval);
 
@@ -171,7 +181,12 @@ void sepp_handshake_state_will_establish(ogs_fsm_t *s, sepp_event_t *e)
                     if (!handled) {
                         ogs_error("[%s] Cannot handle SBI message",
                                 sepp_node->receiver);
-                        OGS_FSM_TRAN(s, &sepp_handshake_state_exception);
+                        /*
+                         * Outbound peers back off in exception. Otherwise
+                         * stay here to accept the peer's next request.
+                         */
+                        if (sepp_node->outbound_handshake_enabled)
+                            OGS_FSM_TRAN(s, &sepp_handshake_state_exception);
                         break;
                     }
 
