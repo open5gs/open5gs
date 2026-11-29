@@ -149,6 +149,7 @@ void sgwu_pfcp_state_associated(ogs_fsm_t *s, sgwu_event_t *e)
     ogs_pfcp_message_t *message = NULL;
 
     sgwu_sess_t *sess = NULL;
+    bool created;
 
     ogs_assert(s);
     ogs_assert(e);
@@ -273,11 +274,11 @@ void sgwu_pfcp_state_associated(ogs_fsm_t *s, sgwu_event_t *e)
                     &message->pfcp_association_setup_response);
             break;
         case OGS_PFCP_SESSION_ESTABLISHMENT_REQUEST_TYPE:
-            sess = sgwu_sess_add_by_message(message);
+            sess = sgwu_sess_add_by_message(message, &created);
             if (sess)
                 OGS_SETUP_PFCP_NODE(sess, node);
-            sgwu_sxa_handle_session_establishment_request(
-                sess, xact, &message->pfcp_session_establishment_request);
+            sgwu_sxa_handle_session_establishment_request(sess, created,
+                    xact, &message->pfcp_session_establishment_request);
             break;
         case OGS_PFCP_SESSION_MODIFICATION_REQUEST_TYPE:
             sgwu_sxa_handle_session_modification_request(

@@ -22,7 +22,7 @@
 #include "sxa-handler.h"
 
 void sgwu_sxa_handle_session_establishment_request(
-        sgwu_sess_t *sess, ogs_pfcp_xact_t *xact, 
+        sgwu_sess_t *sess, bool created, ogs_pfcp_xact_t *xact,
         ogs_pfcp_session_establishment_request_t *req)
 {
     ogs_pfcp_pdr_t *pdr = NULL;
@@ -158,10 +158,15 @@ void sgwu_sxa_handle_session_establishment_request(
     return;
 
 cleanup:
-    ogs_pfcp_sess_clear(&sess->pfcp);
-    ogs_pfcp_send_error_message(xact, sess ? sess->sgwc_sxa_f_seid.seid : 0,
+    ogs_pfcp_send_error_message(xact, sess->sgwc_sxa_f_seid.seid,
             OGS_PFCP_SESSION_ESTABLISHMENT_RESPONSE_TYPE,
             cause_value, offending_ie_value);
+
+    /* TS 29.244 6.3.2.3: A rejected establishment creates no session. */
+    if (created)
+        sgwu_sess_remove(sess);
+    else
+        ogs_pfcp_sess_clear(&sess->pfcp);
 }
 
 void sgwu_sxa_handle_session_modification_request(

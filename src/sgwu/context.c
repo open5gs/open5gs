@@ -234,14 +234,18 @@ sgwu_sess_t *sgwu_sess_find_by_id(ogs_pool_id_t id)
     return ogs_pool_find_by_id(&sgwu_sess_pool, id);
 }
 
-sgwu_sess_t *sgwu_sess_add_by_message(ogs_pfcp_message_t *message)
+sgwu_sess_t *sgwu_sess_add_by_message(
+        ogs_pfcp_message_t *message, bool *created)
 {
     sgwu_sess_t *sess = NULL;
 
     ogs_pfcp_f_seid_t f_seid;
 
     ogs_pfcp_session_establishment_request_t *req =
-        &message->pfcp_session_establishment_request;;
+        &message->pfcp_session_establishment_request;
+
+    ogs_assert(created);
+    *created = false;
 
     if (req->cp_f_seid.presence == 0) {
         ogs_error("No CP F-SEID");
@@ -259,6 +263,7 @@ sgwu_sess_t *sgwu_sess_add_by_message(ogs_pfcp_message_t *message)
             ogs_error("No Session Context");
             return NULL;
         }
+        *created = true;
     }
     ogs_assert(sess);
 
