@@ -129,20 +129,15 @@ int ogs_dbi_ims_data(char *supi, ogs_ims_data_t *ims_data)
     const char *utf8 = NULL;
     uint32_t length = 0;
 
-    char *supi_type = NULL;
-    char *supi_id = NULL;
-
     ogs_assert(ims_data);
     ogs_assert(supi);
 
     memset(ims_data, 0, sizeof(*ims_data));
 
-    if (ogs_id_get_type_value(supi, &supi_type, &supi_id) == false) {
-        ogs_error("Invalid supi=%s", supi);
+    query = ogs_dbi_subscriber_query(supi);
+    if (!query)
         return OGS_ERROR;
-    }
 
-    query = BCON_NEW(supi_type, BCON_UTF8(supi_id));
 #if MONGOC_CHECK_VERSION(1, 5, 0)
     cursor = mongoc_collection_find_with_opts(
             ogs_mongoc()->collection.subscriber, query, NULL, NULL);
@@ -444,9 +439,6 @@ int ogs_dbi_ims_data(char *supi, ogs_ims_data_t *ims_data)
 out:
     if (query) bson_destroy(query);
     if (cursor) mongoc_cursor_destroy(cursor);
-
-    ogs_free(supi_type);
-    ogs_free(supi_id);
 
     return rv;
 }

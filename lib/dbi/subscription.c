@@ -19,6 +19,19 @@
 
 #include "ogs-dbi.h"
 
+bson_t *ogs_dbi_subscriber_query(const char *supi)
+{
+    const char *imsi;
+
+    /* Subscriber documents use the IMSI string as their unique key. */
+    if (!ogs_id_bcd_is_valid(supi, OGS_ID_SUPI_TYPE_IMSI,
+                1, OGS_MAX_IMSI_BCD_LEN))
+        return NULL;
+
+    imsi = supi + strlen(OGS_ID_SUPI_TYPE_IMSI "-");
+    return BCON_NEW(OGS_IMSI_STRING, BCON_UTF8(imsi));
+}
+
 int ogs_dbi_auth_info(char *supi, ogs_dbi_auth_info_t *auth_info)
 {
     int rv = OGS_OK;
@@ -32,25 +45,13 @@ int ogs_dbi_auth_info(char *supi, ogs_dbi_auth_info_t *auth_info)
     char *utf8 = NULL;
     uint32_t length = 0;
 
-    char *supi_type = NULL;
-    char *supi_id = NULL;
-
     ogs_assert(supi);
     ogs_assert(auth_info);
 
-    supi_type = ogs_id_get_type(supi);
-    if (!supi_type) {
-        ogs_error("Invalid supi=%s", supi);
+    query = ogs_dbi_subscriber_query(supi);
+    if (!query)
         return OGS_ERROR;
-    }
-    supi_id = ogs_id_get_value(supi);
-    if (!supi_id) {
-        ogs_error("Invalid supi=%s", supi);
-        ogs_free(supi_type);
-        return OGS_ERROR;
-    }
 
-    query = BCON_NEW(supi_type, BCON_UTF8(supi_id));
 #if MONGOC_CHECK_VERSION(1, 5, 0)
     cursor = mongoc_collection_find_with_opts(
             ogs_mongoc()->collection.subscriber, query, NULL, NULL);
@@ -120,9 +121,6 @@ out:
     if (query) bson_destroy(query);
     if (cursor) mongoc_cursor_destroy(cursor);
 
-    ogs_free(supi_type);
-    ogs_free(supi_id);
-
     return rv;
 }
 
@@ -133,17 +131,12 @@ int ogs_dbi_update_sqn(char *supi, uint64_t sqn)
     bson_t *update = NULL;
     bson_error_t error;
 
-    char *supi_type = NULL;
-    char *supi_id = NULL;
-
     ogs_assert(supi);
 
-    if (ogs_id_get_type_value(supi, &supi_type, &supi_id) == false) {
-        ogs_error("Invalid supi=%s", supi);
+    query = ogs_dbi_subscriber_query(supi);
+    if (!query)
         return OGS_ERROR;
-    }
 
-    query = BCON_NEW(supi_type, BCON_UTF8(supi_id));
     update = BCON_NEW("$set",
             "{",
                 OGS_SECURITY_STRING "." OGS_SQN_STRING, BCON_INT64(sqn),
@@ -159,9 +152,6 @@ int ogs_dbi_update_sqn(char *supi, uint64_t sqn)
     if (query) bson_destroy(query);
     if (update) bson_destroy(update);
 
-    ogs_free(supi_type);
-    ogs_free(supi_id);
-
     return rv;
 }
 
@@ -172,20 +162,14 @@ int ogs_dbi_update_imeisv(char *supi, char *imeisv)
     bson_t *update = NULL;
     bson_error_t error;
 
-    char *supi_type = NULL;
-    char *supi_id = NULL;
-
     ogs_assert(supi);
 
-    if (ogs_id_get_type_value(supi, &supi_type, &supi_id) == false) {
-        ogs_error("Invalid supi=%s", supi);
+    query = ogs_dbi_subscriber_query(supi);
+    if (!query)
         return OGS_ERROR;
-    }
 
-    ogs_debug("SUPI type: %s, SUPI id: %s, imeisv: %s",
-            supi_type, supi_id, imeisv);
+    ogs_debug("SUPI: %s, imeisv: %s", supi, imeisv);
 
-    query = BCON_NEW(supi_type, BCON_UTF8(supi_id));
     update = BCON_NEW("$set",
             "{",
                 OGS_IMEISV_STRING, BCON_UTF8(imeisv),
@@ -200,9 +184,6 @@ int ogs_dbi_update_imeisv(char *supi, char *imeisv)
     if (query) bson_destroy(query);
     if (update) bson_destroy(update);
 
-    ogs_free(supi_type);
-    ogs_free(supi_id);
-
     return rv;
 }
 
@@ -214,20 +195,15 @@ int ogs_dbi_update_mme(char *supi, char *mme_host, char *mme_realm,
     bson_t *update = NULL;
     bson_error_t error;
 
-    char *supi_type = NULL;
-    char *supi_id = NULL;
-
     ogs_assert(supi);
 
-    if (ogs_id_get_type_value(supi, &supi_type, &supi_id) == false) {
-        ogs_error("Invalid supi=%s", supi);
+    query = ogs_dbi_subscriber_query(supi);
+    if (!query)
         return OGS_ERROR;
-    }
 
-    ogs_debug("SUPI type: %s, SUPI id: %s, mme_host: %s, mme_realm: %s",
-            supi_type, supi_id, mme_host, mme_realm);
+    ogs_debug("SUPI: %s, mme_host: %s, mme_realm: %s",
+            supi, mme_host, mme_realm);
 
-    query = BCON_NEW(supi_type, BCON_UTF8(supi_id));
     update = BCON_NEW("$set",
             "{",
                 OGS_MME_HOST_STRING, BCON_UTF8(mme_host),
@@ -245,9 +221,6 @@ int ogs_dbi_update_mme(char *supi, char *mme_host, char *mme_realm,
     if (query) bson_destroy(query);
     if (update) bson_destroy(update);
 
-    ogs_free(supi_type);
-    ogs_free(supi_id);
-
     return rv;
 }
 
@@ -259,17 +232,12 @@ int ogs_dbi_increment_sqn(char *supi)
     bson_error_t error;
     uint64_t max_sqn = OGS_MAX_SQN;
 
-    char *supi_type = NULL;
-    char *supi_id = NULL;
-
     ogs_assert(supi);
 
-    if (ogs_id_get_type_value(supi, &supi_type, &supi_id) == false) {
-        ogs_error("Invalid supi=%s", supi);
+    query = ogs_dbi_subscriber_query(supi);
+    if (!query)
         return OGS_ERROR;
-    }
 
-    query = BCON_NEW(supi_type, BCON_UTF8(supi_id));
     update = BCON_NEW("$inc",
             "{",
                 OGS_SECURITY_STRING "." OGS_SQN_STRING, BCON_INT64(32),
@@ -299,9 +267,6 @@ out:
     if (query) bson_destroy(query);
     if (update) bson_destroy(update);
 
-    ogs_free(supi_type);
-    ogs_free(supi_id);
-
     return rv;
 }
 
@@ -319,20 +284,15 @@ int ogs_dbi_subscription_data(char *supi,
     const char *utf8 = NULL;
     uint32_t length = 0;
 
-    char *supi_type = NULL;
-    char *supi_id = NULL;
-
     ogs_assert(subscription_data);
     ogs_assert(supi);
 
     memset(subscription_data, 0, sizeof(*subscription_data));
 
-    if (ogs_id_get_type_value(supi, &supi_type, &supi_id) == false) {
-        ogs_error("Invalid supi=%s", supi);
+    query = ogs_dbi_subscriber_query(supi);
+    if (!query)
         return OGS_ERROR;
-    }
 
-    query = BCON_NEW(supi_type, BCON_UTF8(supi_id));
 #if MONGOC_CHECK_VERSION(1, 5, 0)
     cursor = mongoc_collection_find_with_opts(
             ogs_mongoc()->collection.subscriber, query, NULL, NULL);
@@ -852,9 +812,6 @@ int ogs_dbi_subscription_data(char *supi,
 out:
     if (query) bson_destroy(query);
     if (cursor) mongoc_cursor_destroy(cursor);
-
-    ogs_free(supi_type);
-    ogs_free(supi_id);
 
     return rv;
 }

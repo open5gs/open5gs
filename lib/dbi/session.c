@@ -38,19 +38,14 @@ int ogs_dbi_session_data(
 
     ogs_session_t *session = NULL;
 
-    char *supi_type = NULL;
-    char *supi_id = NULL;
-
     ogs_assert(supi);
     ogs_assert(dnn);
     ogs_assert(session_data);
 
-    if (ogs_id_get_type_value(supi, &supi_type, &supi_id) == false) {
-        ogs_error("Invalid supi=%s", supi);
+    query = ogs_dbi_subscriber_query(supi);
+    if (!query)
         return OGS_ERROR;
-    }
 
-    query = BCON_NEW(supi_type, BCON_UTF8(supi_id));
 #if MONGOC_CHECK_VERSION(1, 5, 0)
     cursor = mongoc_collection_find_with_opts(
             ogs_mongoc()->collection.subscriber, query, NULL, NULL);
@@ -146,7 +141,7 @@ int ogs_dbi_session_data(
 done:
     if (found == false) {
         ogs_error("Cannot find SUPI[%s] S_NSSAI[SST:%d SD:0x%x] DNN[%s] in DB",
-                supi_id,
+                supi,
                 s_nssai ? s_nssai->sst : 0,
                 s_nssai ? s_nssai->sd.v : 0,
                 dnn);
@@ -568,9 +563,6 @@ out:
     if (query) bson_destroy(query);
     if (opts) bson_destroy(opts);
     if (cursor) mongoc_cursor_destroy(cursor);
-
-    ogs_free(supi_type);
-    ogs_free(supi_id);
 
     return rv;
 }

@@ -18,6 +18,7 @@
 testunit_unit_sources = files('''
     abts-main.c
     proto-message-test.c
+    dbi-subscriber-test.c
     s1ap-message-test.c
     nas-message-test.c
     gtp-message-test.c
@@ -54,6 +55,7 @@ testunit_unit_exe = executable('unit',
                     libnas_eps_dep,
                     libnas_5gs_dep,
                     libsbi_dep,
+                    libdbi_dep,
                     libipfw_dep,
                     libpfcp_dep,
                     libnrf_dep,

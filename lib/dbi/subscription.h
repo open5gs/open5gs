@@ -38,6 +38,8 @@ typedef struct ogs_dbi_auth_info_s {
     uint64_t      sqn;
 } ogs_dbi_auth_info_t;
 
+bson_t *ogs_dbi_subscriber_query(const char *supi);
+
 int ogs_dbi_auth_info(char *supi, ogs_dbi_auth_info_t *auth_info);
 int ogs_dbi_update_sqn(char *supi, uint64_t sqn);
 int ogs_dbi_increment_sqn(char *supi);
