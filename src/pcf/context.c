@@ -807,6 +807,7 @@ static void clear_ipv4addr(pcf_sess_t *sess)
         ogs_hash_set(self.ipv4addr_hash,
                 &sess->ipv4addr, sizeof(sess->ipv4addr), NULL);
         ogs_free(sess->ipv4addr_string);
+        sess->ipv4addr_string = NULL;
     }
 }
 
@@ -818,6 +819,7 @@ static void clear_ipv6prefix(pcf_sess_t *sess)
         ogs_hash_set(self.ipv6prefix_hash,
                 &sess->ipv6prefix, (sess->ipv6prefix.len >> 3) + 1, NULL);
         ogs_free(sess->ipv6prefix_string);
+        sess->ipv6prefix_string = NULL;
     }
 }
 
