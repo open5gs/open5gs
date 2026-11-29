@@ -1849,14 +1849,11 @@ static void amf_namf_comm_decode_ue_session_context_list(
             continue;
         }
 
-        sess = amf_sess_add(amf_ue, PduSessionContext->pdu_session_id);
-        ogs_assert(sess);
-
         rc = ogs_sbi_getaddr_from_uri(
                 &scheme, &fqdn, &fqdn_port, &addr, &addr6, header.uri);
         if (rc == false || scheme == OpenAPI_uri_scheme_NULL) {
             ogs_error("[%s:%d] Invalid URI [%s]",
-                    amf_ue->supi, sess->psi, header.uri);
+                    amf_ue->supi, PduSessionContext->pdu_session_id, header.uri);
 
             ogs_sbi_header_free(&header);
             continue;
@@ -1864,11 +1861,12 @@ static void amf_namf_comm_decode_ue_session_context_list(
 
         client = ogs_sbi_client_find(scheme, fqdn, fqdn_port, addr, addr6);
         if (!client) {
-            ogs_debug("[%s:%d] ogs_sbi_client_add()", amf_ue->supi, sess->psi);
+            ogs_debug("[%s:%d] ogs_sbi_client_add()",
+                    amf_ue->supi, PduSessionContext->pdu_session_id);
             client = ogs_sbi_client_add(scheme, fqdn, fqdn_port, addr, addr6);
             if (!client) {
                 ogs_error("[%s:%d] ogs_sbi_client_add() failed",
-                        amf_ue->supi, sess->psi);
+                        amf_ue->supi, PduSessionContext->pdu_session_id);
 
                 ogs_sbi_header_free(&header);
 
@@ -1879,6 +1877,10 @@ static void amf_namf_comm_decode_ue_session_context_list(
                 continue;
             }
         }
+
+        sess = amf_sess_add(amf_ue, PduSessionContext->pdu_session_id);
+        ogs_assert(sess);
+
         OGS_SBI_SETUP_CLIENT(&sess->sm_context, client);
 
         ogs_free(fqdn);
