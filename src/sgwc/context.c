@@ -303,6 +303,38 @@ void sgwc_ue_remove_all(void)
         sgwc_ue_remove(sgwc_ue);
 }
 
+/*
+ * Local GTP-C addresses to advertise in the SGW S11 F-TEID.
+ *
+ * When several GTP-C servers are configured (e.g. separate S11 and
+ * S5-C addresses), the default GTP-C address is simply the first one
+ * in sgwc.yaml. Use the local address of the socket on which this
+ * UE's S11 messages from the MME arrive instead, so the S11 F-TEID
+ * matches the address the MME actually talks to.
+ */
+void sgwc_ue_s11_local_addr(sgwc_ue_t *sgwc_ue,
+        ogs_sockaddr_t **addr, ogs_sockaddr_t **addr6)
+{
+    ogs_sock_t *sock = NULL;
+
+    ogs_assert(sgwc_ue);
+    ogs_assert(addr);
+    ogs_assert(addr6);
+
+    *addr = ogs_gtp_self()->gtpc_addr;
+    *addr6 = ogs_gtp_self()->gtpc_addr6;
+
+    if (sgwc_ue->gnode)
+        sock = sgwc_ue->gnode->sock;
+    if (!sock)
+        return;
+
+    if (sock->family == AF_INET)
+        *addr = &sock->local_addr;
+    else if (sock->family == AF_INET6)
+        *addr6 = &sock->local_addr;
+}
+
 sgwc_ue_t *sgwc_ue_find_by_imsi_bcd(char *imsi_bcd)
 {
     uint8_t imsi[OGS_MAX_IMSI_LEN];
