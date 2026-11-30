@@ -1554,15 +1554,12 @@ void sgwc_sxa_handle_session_report_request(
     ogs_pfcp_far_t *far = NULL;
 
     ogs_pfcp_report_type_t report_type;
-    uint8_t cause_value = 0;
     uint16_t pdr_id = 0;
 
     ogs_info("Session Report Request");
 
     ogs_assert(pfcp_xact);
     ogs_assert(pfcp_req);
-
-    cause_value = OGS_GTP2_CAUSE_REQUEST_ACCEPTED;
 
     /************************
      * Check Session Context
@@ -1571,66 +1568,76 @@ void sgwc_sxa_handle_session_report_request(
      ************************/
     if (!sess) {
         ogs_error("No Context");
-        cause_value = OGS_PFCP_CAUSE_SESSION_CONTEXT_NOT_FOUND;
-    }
-
-    if (pfcp_req->report_type.presence == 0) {
-        ogs_error("No Report Type");
-        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
-    }
-
-    if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
         ogs_pfcp_send_error_message(pfcp_xact, 0,
-                OGS_PFCP_SESSION_REPORT_RESPONSE_TYPE,
-                cause_value, 0);
-        return;
-    }
-
-    ogs_assert(sess);
-    sgwc_ue = sgwc_ue_find_by_id(sess->sgwc_ue_id);
-    ogs_assert(sgwc_ue);
-
-    if (!sgwc_ue->gnode) {
-        ogs_error("No SGWC-UE GTP Node");
-        ogs_pfcp_send_error_message(pfcp_xact, sess ? sess->sgwu_sxa_seid : 0,
                 OGS_PFCP_SESSION_REPORT_RESPONSE_TYPE,
                 OGS_PFCP_CAUSE_SESSION_CONTEXT_NOT_FOUND, 0);
         return;
     }
 
-    ogs_assert(OGS_OK ==
-        sgwc_pfcp_send_session_report_response(
-            pfcp_xact, sess, OGS_PFCP_CAUSE_REQUEST_ACCEPTED));
+    if (pfcp_req->report_type.presence == 0) {
+        ogs_error("No Report Type");
+        ogs_pfcp_send_error_message(pfcp_xact, sess->sgwu_sxa_seid,
+                OGS_PFCP_SESSION_REPORT_RESPONSE_TYPE,
+                OGS_PFCP_CAUSE_MANDATORY_IE_MISSING,
+                OGS_PFCP_REPORT_TYPE_TYPE);
+        return;
+    }
+
+    sgwc_ue = sgwc_ue_find_by_id(sess->sgwc_ue_id);
+    ogs_assert(sgwc_ue);
+
+    if (!sgwc_ue->gnode) {
+        ogs_error("No SGWC-UE GTP Node");
+        ogs_pfcp_send_error_message(pfcp_xact, sess->sgwu_sxa_seid,
+                OGS_PFCP_SESSION_REPORT_RESPONSE_TYPE,
+                OGS_PFCP_CAUSE_SESSION_CONTEXT_NOT_FOUND, 0);
+        return;
+    }
 
     report_type.value = pfcp_req->report_type.u8;
 
     if (report_type.downlink_data_report) {
         if (pfcp_req->downlink_data_report.presence == 0) {
             ogs_error("No Downlink Data Report");
+            ogs_pfcp_send_error_message(pfcp_xact, sess->sgwu_sxa_seid,
+                    OGS_PFCP_SESSION_REPORT_RESPONSE_TYPE,
+                    OGS_PFCP_CAUSE_CONDITIONAL_IE_MISSING,
+                    OGS_PFCP_DOWNLINK_DATA_REPORT_TYPE);
             return;
         }
 
         if (pfcp_req->downlink_data_report.pdr_id.presence == 0) {
+            /* TS 29.244 7.2.3.2: PDR ID inherits the group's condition. */
             ogs_error("No PDR-ID");
+            ogs_pfcp_send_error_message(pfcp_xact, sess->sgwu_sxa_seid,
+                    OGS_PFCP_SESSION_REPORT_RESPONSE_TYPE,
+                    OGS_PFCP_CAUSE_CONDITIONAL_IE_MISSING,
+                    OGS_PFCP_PDR_ID_TYPE);
             return;
         }
 
         pdr_id = pfcp_req->downlink_data_report.pdr_id.u16;
-
-        ogs_list_for_each(&sess->bearer_list, bearer) {
-            ogs_list_for_each(&bearer->tunnel_list, tunnel) {
-                ogs_assert(tunnel->pdr);
-                if (tunnel->pdr->id == pdr_id) {
-                    ogs_assert(OGS_OK ==
-                        sgwc_gtp_send_downlink_data_notification(
-                            OGS_GTP2_CAUSE_UNDEFINED_VALUE, bearer));
-                    return;
-                }
-            }
+        tunnel = sgwc_tunnel_find_by_pdr_id(sess, pdr_id);
+        if (!tunnel) {
+            ogs_error("Cannot find the PDR-ID[%d]", pdr_id);
+            ogs_pfcp_send_error_message(pfcp_xact, sess->sgwu_sxa_seid,
+                    OGS_PFCP_SESSION_REPORT_RESPONSE_TYPE,
+                    OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT,
+                    OGS_PFCP_PDR_ID_TYPE);
+            return;
         }
 
-        ogs_error("Cannot find the PDR-ID[%d]", pdr_id);
+        bearer = sgwc_bearer_find_by_id(tunnel->bearer_id);
+        ogs_assert(bearer);
+    }
 
+    ogs_assert(OGS_OK ==
+        sgwc_pfcp_send_session_report_response(
+            pfcp_xact, sess, OGS_PFCP_CAUSE_REQUEST_ACCEPTED));
+
+    if (report_type.downlink_data_report) {
+        ogs_assert(OGS_OK == sgwc_gtp_send_downlink_data_notification(
+                    OGS_GTP2_CAUSE_UNDEFINED_VALUE, bearer));
     } else if (report_type.error_indication_report) {
         far = ogs_pfcp_far_find_by_pfcp_session_report(
                 &sess->pfcp, &pfcp_req->error_indication_report);
