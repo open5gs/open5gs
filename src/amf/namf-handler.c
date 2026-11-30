@@ -40,10 +40,12 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
     ogs_pkbuf_t *ngapbuf = NULL;
 
     char *supi = NULL;
+    char *failure_uri = NULL;
     uint8_t pdu_session_id = OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED;
 
     ogs_sbi_message_t sendmsg;
     ogs_sbi_response_t *response = NULL;
+    ogs_sbi_client_t *client = NULL;
 
     OpenAPI_n1_n2_message_transfer_req_data_t *N1N2MessageTransferReqData;
     OpenAPI_n1_n2_message_transfer_rsp_data_t N1N2MessageTransferRspData;
@@ -96,6 +98,8 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
         return OGS_ERROR;
     }
 
+    /* TS 29.518 5.2.2.3.2: notify this URI if paging fails. */
+    failure_uri = N1N2MessageTransferReqData->n1n2_failure_txf_notif_uri;
     n1MessageContainer = N1N2MessageTransferReqData->n1_message_container;
     if (n1MessageContainer) {
         n1MessageContent = n1MessageContainer->n1_message_content;
@@ -235,53 +239,24 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
              *********************************************/
 
             if (CM_IDLE(amf_ue)) {
-                bool rc;
                 ogs_sbi_server_t *server = NULL;
                 ogs_sbi_header_t header;
-                ogs_sbi_client_t *client = NULL;
-                OpenAPI_uri_scheme_e scheme = OpenAPI_uri_scheme_NULL;
-                char *fqdn = NULL;
-                uint16_t fqdn_port = 0;
-                ogs_sockaddr_t *addr = NULL, *addr6 = NULL;
 
-                if (!N1N2MessageTransferReqData->n1n2_failure_txf_notif_uri) {
-                    ogs_error("[%s:%d] No n1-n2-failure-notification-uri",
+                if (!failure_uri) {
+                    ogs_error("[%s:%d] PDU_RES_SETUP_REQ: "
+                            "No n1-n2-failure-notification-uri",
                             amf_ue->supi, sess->psi);
-                    return OGS_ERROR;
+                    goto paging_client_error;
                 }
 
-                rc = ogs_sbi_getaddr_from_uri(
-                        &scheme, &fqdn, &fqdn_port, &addr, &addr6,
-                        N1N2MessageTransferReqData->n1n2_failure_txf_notif_uri);
-                if (rc == false || scheme == OpenAPI_uri_scheme_NULL) {
-                    ogs_error("[%s:%d] Invalid URI [%s]",
-                            amf_ue->supi, sess->psi,
-                            N1N2MessageTransferReqData->
-                                n1n2_failure_txf_notif_uri);
-                    return OGS_ERROR;
-                }
-
-                client = ogs_sbi_client_find(
-                        scheme, fqdn, fqdn_port, addr, addr6);
+                client = ogs_sbi_client_from_uri(failure_uri);
                 if (!client) {
-                    ogs_debug("%s: ogs_sbi_client_add()", OGS_FUNC);
-                    client = ogs_sbi_client_add(
-                            scheme, fqdn, fqdn_port, addr, addr6);
-                    if (!client) {
-                        ogs_error("%s: ogs_sbi_client_add() failed", OGS_FUNC);
-
-                        ogs_free(fqdn);
-                        ogs_freeaddrinfo(addr);
-                        ogs_freeaddrinfo(addr6);
-
-                        return OGS_ERROR;
-                    }
+                    ogs_error("[%s:%d] PDU_RES_SETUP_REQ: "
+                            "No paging client for URI [%s]",
+                            amf_ue->supi, sess->psi, failure_uri);
+                    goto paging_client_error;
                 }
                 OGS_SBI_SETUP_CLIENT(&sess->paging, client);
-
-                ogs_free(fqdn);
-                ogs_freeaddrinfo(addr);
-                ogs_freeaddrinfo(addr6);
 
                 status = OGS_SBI_HTTP_STATUS_ACCEPTED;
                 N1N2MessageTransferRspData.cause =
@@ -306,9 +281,8 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
                 sendmsg.http.location = ogs_sbi_server_uri(server, &header);
 
                 /* Store Paging Info */
-                AMF_SESS_STORE_PAGING_INFO(
-                    sess, sendmsg.http.location,
-                    N1N2MessageTransferReqData->n1n2_failure_txf_notif_uri);
+                AMF_SESS_STORE_PAGING_INFO(sess, sendmsg.http.location,
+                        failure_uri);
 
                 /* Store N2 Transfer message */
                 AMF_SESS_STORE_N2_TRANSFER(
@@ -347,6 +321,17 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
             ogs_sbi_server_t *server = NULL;
             ogs_sbi_header_t header;
 
+            if (failure_uri) {
+                client = ogs_sbi_client_from_uri(failure_uri);
+                if (!client) {
+                    ogs_error("[%s:%d] PDU_RES_MOD_REQ: "
+                            "No paging client for URI [%s]",
+                            amf_ue->supi, sess->psi, failure_uri);
+                    goto paging_client_error;
+                }
+                OGS_SBI_SETUP_CLIENT(&sess->paging, client);
+            }
+
             status = OGS_SBI_HTTP_STATUS_ACCEPTED;
             N1N2MessageTransferRspData.cause =
                 OpenAPI_n1_n2_message_transfer_cause_ATTEMPTING_TO_REACH_UE;
@@ -370,7 +355,8 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
             sendmsg.http.location = ogs_sbi_server_uri(server, &header);
 
             /* Store Paging Info */
-            AMF_SESS_STORE_PAGING_INFO(sess, sendmsg.http.location, NULL);
+            AMF_SESS_STORE_PAGING_INFO(sess, sendmsg.http.location,
+                    failure_uri);
 
             /* Store 5GSM Message */
             AMF_SESS_STORE_5GSM_MESSAGE(sess,
@@ -454,6 +440,17 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
                 ogs_sbi_server_t *server = NULL;
                 ogs_sbi_header_t header;
 
+                if (failure_uri) {
+                    client = ogs_sbi_client_from_uri(failure_uri);
+                    if (!client) {
+                        ogs_error("[%s:%d] PDU_RES_REL_CMD: "
+                                "No paging client for URI [%s]",
+                                amf_ue->supi, sess->psi, failure_uri);
+                        goto paging_client_error;
+                    }
+                    OGS_SBI_SETUP_CLIENT(&sess->paging, client);
+                }
+
                 status = OGS_SBI_HTTP_STATUS_ACCEPTED;
                 N1N2MessageTransferRspData.cause =
                     OpenAPI_n1_n2_message_transfer_cause_ATTEMPTING_TO_REACH_UE;
@@ -477,7 +474,8 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
                 sendmsg.http.location = ogs_sbi_server_uri(server, &header);
 
                 /* Store Paging Info */
-                AMF_SESS_STORE_PAGING_INFO(sess, sendmsg.http.location, NULL);
+                AMF_SESS_STORE_PAGING_INFO(sess, sendmsg.http.location,
+                        failure_uri);
 
                 /* Store 5GSM Message */
                 AMF_SESS_STORE_5GSM_MESSAGE(sess,
@@ -521,6 +519,13 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
         ogs_free(sendmsg.http.location);
 
     return OGS_OK;
+
+paging_client_error:
+    if (n1buf)
+        ogs_pkbuf_free(n1buf);
+    if (n2buf)
+        ogs_pkbuf_free(n2buf);
+    return OGS_ERROR;
 }
 
 int amf_namf_callback_handle_sm_context_status(

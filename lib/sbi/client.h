@@ -115,6 +115,9 @@ ogs_sbi_client_t *ogs_sbi_client_find(
         char *fqdn, uint16_t fqdn_port,
         ogs_sockaddr_t *addr, ogs_sockaddr_t *addr6);
 
+/* Reuse the client for the URI's endpoint, or create one if needed. */
+ogs_sbi_client_t *ogs_sbi_client_from_uri(char *uri);
+
 void ogs_sbi_client_stop(ogs_sbi_client_t *client);
 void ogs_sbi_client_stop_all(void);
 

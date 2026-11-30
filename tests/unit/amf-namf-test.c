@@ -33,6 +33,7 @@ static bool transfer_send(ogs_sbi_stream_t *stream,
 }
 
 #define amf_ue_find_by_ue_context_id transfer_find
+#define amf_ue_find_by_supi transfer_find
 #define amf_ue_set_supi transfer_set_supi
 #define ogs_sbi_server_send_response transfer_send
 #define amf_namf_comm_handle_n1_n2_message_transfer transfer_n1_n2
@@ -149,10 +150,77 @@ static void import_owns_stored_identifier(abts_case *tc, void *data)
     }
 }
 
+static void modification_rejects_unavailable_paging_client(
+        abts_case *tc, void *data)
+{
+    int rv, stream_token;
+    ogs_log_level_e amf_level = ogs_log_get_domain_level(__amf_log_domain);
+    ogs_log_level_e sbi_level = ogs_log_get_domain_level(__ogs_sbi_domain);
+    uint64_t saved_nf = ogs_app()->pool.nf;
+    ogs_timer_mgr_t *saved_timer_mgr = ogs_app()->timer_mgr;
+    amf_sess_t sess = { .psi = 1 };
+    OpenAPI_ref_to_binary_data_t n1_part = { .content_id = "n1" };
+    OpenAPI_ref_to_binary_data_t n2_part = { .content_id = "n2" };
+    OpenAPI_n1_message_container_t n1 = { .n1_message_content = &n1_part };
+    OpenAPI_n2_info_content_t content = {
+        .ngap_ie_type = OpenAPI_ngap_ie_type_PDU_RES_MOD_REQ,
+        .ngap_data = &n2_part
+    };
+    OpenAPI_n2_sm_information_t sm = { .n2_info_content = &content };
+    OpenAPI_n2_info_container_t n2 = { .sm_info = &sm };
+    OpenAPI_n1_n2_message_transfer_req_data_t request = {
+        .is_pdu_session_id = true, .pdu_session_id = sess.psi,
+        .n1_message_container = &n1, .n2_info_container = &n2,
+        .n1n2_failure_txf_notif_uri = "http://127.0.0.1:8080/callback"
+    };
+    ogs_sbi_message_t message = { .N1N2MessageTransferReqData = &request };
+
+    /* Occupy the only client slot so the callback endpoint cannot be added. */
+    ogs_app()->pool.nf = 1;
+    ogs_app()->timer_mgr = ogs_timer_mgr_create(1);
+    ogs_assert(ogs_app()->timer_mgr);
+    ogs_sbi_client_init(1, 1);
+    ogs_assert(ogs_sbi_client_from_uri("http://127.0.0.2:8080/callback"));
+
+    transfer_ue = ogs_calloc(1, sizeof(*transfer_ue));
+    ogs_assert(transfer_ue);
+    transfer_ue->supi = "imsi-001010000000001";
+    ogs_list_add(&transfer_ue->sess_list, &sess);
+    message.h.resource.component[1] = transfer_ue->supi;
+    message.num_of_part = 2;
+    message.part[0].content_id = n1_part.content_id;
+    message.part[1].content_id = n2_part.content_id;
+    for (int i = 0; i < message.num_of_part; i++) {
+        message.part[i].pkbuf = ogs_pkbuf_alloc(NULL, 1);
+        ogs_assert(message.part[i].pkbuf);
+        ogs_pkbuf_put_u8(message.part[i].pkbuf, 0);
+    }
+
+    /* Client allocation and its AMF caller both log this expected failure. */
+    ogs_log_set_domain_level(__ogs_sbi_domain, OGS_LOG_FATAL);
+    ogs_log_set_domain_level(__amf_log_domain, OGS_LOG_FATAL);
+    rv = transfer_n1_n2((ogs_sbi_stream_t *)&stream_token, &message);
+    ogs_log_set_domain_level(__amf_log_domain, amf_level);
+    ogs_log_set_domain_level(__ogs_sbi_domain, sbi_level);
+
+    ABTS_INT_EQUAL(tc, OGS_ERROR, rv);
+    ABTS_INT_EQUAL(tc, false, sess.paging.ongoing);
+    ABTS_PTR_EQUAL(tc, NULL, sess.paging.client);
+    for (int i = 0; i < message.num_of_part; i++)
+        ogs_pkbuf_free(message.part[i].pkbuf);
+    ogs_free(transfer_ue);
+    transfer_ue = NULL;
+    ogs_sbi_client_final();
+    ogs_timer_mgr_destroy(ogs_app()->timer_mgr);
+    ogs_app()->timer_mgr = saved_timer_mgr;
+    ogs_app()->pool.nf = saved_nf;
+}
+
 abts_suite *test_amf_namf(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
     abts_run_test(suite, unverified_request_omits_seaf, NULL);
     abts_run_test(suite, import_owns_stored_identifier, NULL);
+    abts_run_test(suite, modification_rejects_unavailable_paging_client, NULL);
     return suite;
 }
