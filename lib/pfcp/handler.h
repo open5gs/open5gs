@@ -63,6 +63,8 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
 ogs_pfcp_pdr_t *ogs_pfcp_handle_created_pdr(ogs_pfcp_sess_t *sess,
         ogs_pfcp_tlv_created_pdr_t *message,
         uint8_t *cause_value, uint8_t *offending_ie_value);
+uint8_t ogs_pfcp_handle_created_pdrs(ogs_pfcp_sess_t *sess,
+        const ogs_pfcp_tlv_created_pdr_t *created_pdr);
 ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
         ogs_pfcp_object_type_e type, ogs_pfcp_sess_t *sess,
         ogs_pfcp_tlv_update_pdr_t *message,

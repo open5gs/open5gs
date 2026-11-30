@@ -897,8 +897,8 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
     return pdr;
 }
 
-ogs_pfcp_pdr_t *ogs_pfcp_handle_created_pdr(ogs_pfcp_sess_t *sess,
-        ogs_pfcp_tlv_created_pdr_t *message,
+static ogs_pfcp_pdr_t *validate_created_pdr(ogs_pfcp_sess_t *sess,
+        const ogs_pfcp_tlv_created_pdr_t *message,
         uint8_t *cause_value, uint8_t *offending_ie_value)
 {
     ogs_pfcp_pdr_t *pdr = NULL;
@@ -945,7 +945,15 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_created_pdr(ogs_pfcp_sess_t *sess,
 
             return NULL;
         }
+    }
 
+    return pdr;
+}
+
+static void apply_created_pdr(ogs_pfcp_pdr_t *pdr,
+        const ogs_pfcp_tlv_created_pdr_t *message)
+{
+    if (message->local_f_teid.presence) {
         memset(&pdr->f_teid, 0, sizeof(pdr->f_teid));
         pdr->f_teid_len =
             ogs_min(message->local_f_teid.len, sizeof(pdr->f_teid));
@@ -954,8 +962,44 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_created_pdr(ogs_pfcp_sess_t *sess,
         ogs_assert(pdr->f_teid.ipv4 || pdr->f_teid.ipv6);
         pdr->f_teid.teid = be32toh(pdr->f_teid.teid);
     }
+}
+
+ogs_pfcp_pdr_t *ogs_pfcp_handle_created_pdr(ogs_pfcp_sess_t *sess,
+        ogs_pfcp_tlv_created_pdr_t *message,
+        uint8_t *cause_value, uint8_t *offending_ie_value)
+{
+    ogs_pfcp_pdr_t *pdr = validate_created_pdr(
+            sess, message, cause_value, offending_ie_value);
+
+    if (pdr)
+        apply_created_pdr(pdr, message);
 
     return pdr;
+}
+
+uint8_t ogs_pfcp_handle_created_pdrs(ogs_pfcp_sess_t *sess,
+        const ogs_pfcp_tlv_created_pdr_t *created_pdr)
+{
+    ogs_pfcp_pdr_t *pdr[OGS_MAX_NUM_OF_PDR];
+    uint8_t cause_value = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
+    uint8_t offending_ie_value = 0;
+    int i, num_of_pdr;
+
+    /* A later invalid entry must not leave an earlier F-TEID installed. */
+    for (i = 0; i < OGS_MAX_NUM_OF_PDR; i++) {
+        pdr[i] = validate_created_pdr(sess, &created_pdr[i],
+                &cause_value, &offending_ie_value);
+        if (!pdr[i])
+            break;
+    }
+    if (cause_value != OGS_PFCP_CAUSE_REQUEST_ACCEPTED)
+        return cause_value;
+
+    num_of_pdr = i;
+    for (i = 0; i < num_of_pdr; i++)
+        apply_created_pdr(pdr[i], &created_pdr[i]);
+
+    return OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
 }
 
 ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(

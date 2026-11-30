@@ -260,6 +260,9 @@ void smf_5gc_n4_handle_session_modification_response(
         ogs_pfcp_session_modification_response_t *rsp)
 {
     int r, status = 0;
+    uint8_t cause_value = OGS_PFCP_CAUSE_MANDATORY_IE_MISSING;
+    ogs_pfcp_pdr_t *pdr = NULL;
+    ogs_pfcp_far_t *far = NULL;
     uint64_t flags = 0;
     int trigger = 0;
     ogs_sbi_stream_t *stream = NULL;
@@ -305,9 +308,10 @@ void smf_5gc_n4_handle_session_modification_response(
     }
 
     if (rsp->cause.presence) {
-        if (rsp->cause.u8 != OGS_PFCP_CAUSE_REQUEST_ACCEPTED) {
-            ogs_warn("PFCP Cause [%d] : Not Accepted", rsp->cause.u8);
-            status = sbi_status_from_pfcp(rsp->cause.u8);
+        cause_value = rsp->cause.u8;
+        if (cause_value != OGS_PFCP_CAUSE_REQUEST_ACCEPTED) {
+            ogs_warn("PFCP Cause [%d] : Not Accepted", cause_value);
+            status = sbi_status_from_pfcp(cause_value);
         }
     } else {
         ogs_error("No Cause");
@@ -315,87 +319,15 @@ void smf_5gc_n4_handle_session_modification_response(
     }
 
     if (status == OGS_SBI_HTTP_STATUS_OK) {
-        int i;
-
-        uint8_t pfcp_cause_value = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
-        uint8_t offending_ie_value = 0;
-
-        ogs_pfcp_pdr_t *pdr = NULL;
-        ogs_pfcp_far_t *far = NULL;
-
         ogs_assert(sess);
-        for (i = 0; i < OGS_MAX_NUM_OF_PDR; i++) {
-            pdr = ogs_pfcp_handle_created_pdr(
-                    &sess->pfcp, &rsp->created_pdr[i],
-                    &pfcp_cause_value, &offending_ie_value);
-
-            if (!pdr)
-                break;
-        }
-
-        ogs_list_for_each_entry(&pdr_to_create_list, pdr, to_create_node) {
-            far = pdr->far;
-            ogs_assert(far);
-
-            if (pdr->src_if == OGS_PFCP_INTERFACE_CORE) {
-                ogs_assert(sess->pfcp_node);
-                if (sess->pfcp_node->up_function_features.ftup &&
-                    pdr->f_teid_len) {
-                    if (sess->local_dl_addr)
-                        ogs_freeaddrinfo(sess->local_dl_addr);
-                    if (sess->local_dl_addr6)
-                        ogs_freeaddrinfo(sess->local_dl_addr6);
-
-                    ogs_assert(OGS_OK ==
-                        ogs_pfcp_f_teid_to_sockaddr(
-                            &pdr->f_teid, pdr->f_teid_len,
-                            &sess->local_dl_addr, &sess->local_dl_addr6));
-                    sess->local_dl_teid = pdr->f_teid.teid;
-                }
-            } else if (pdr->src_if == OGS_PFCP_INTERFACE_ACCESS) {
-                if (far->dst_if == OGS_PFCP_INTERFACE_CP_FUNCTION)
-                    ogs_pfcp_far_teid_hash_set(far);
-
-                ogs_assert(sess->pfcp_node);
-                if (sess->pfcp_node->up_function_features.ftup &&
-                    pdr->f_teid_len) {
-
-                    if (far->dst_if == OGS_PFCP_INTERFACE_CORE) {
-                        if (sess->local_ul_addr)
-                            ogs_freeaddrinfo(sess->local_ul_addr);
-                        if (sess->local_ul_addr6)
-                            ogs_freeaddrinfo(sess->local_ul_addr6);
-
-                        ogs_assert(OGS_OK ==
-                            ogs_pfcp_f_teid_to_sockaddr(
-                                &pdr->f_teid, pdr->f_teid_len,
-                                &sess->local_ul_addr, &sess->local_ul_addr6));
-                        sess->local_ul_teid = pdr->f_teid.teid;
-                    } else if (far->dst_if == OGS_PFCP_INTERFACE_ACCESS) {
-                        if (sess->handover.local_dl_addr)
-                            ogs_freeaddrinfo(sess->handover.local_dl_addr);
-                        if (sess->handover.local_dl_addr6)
-                            ogs_freeaddrinfo(sess->handover.local_dl_addr6);
-
-                        ogs_assert(OGS_OK ==
-                            ogs_pfcp_f_teid_to_sockaddr(
-                                &pdr->f_teid, pdr->f_teid_len,
-                                &sess->handover.local_dl_addr,
-                                &sess->handover.local_dl_addr6));
-                        sess->handover.local_dl_teid = pdr->f_teid.teid;
-                    }
-                }
-            } else if (pdr->src_if == OGS_PFCP_INTERFACE_CP_FUNCTION) {
-                ogs_assert(OGS_ERROR != ogs_pfcp_setup_pdr_gtpu_node(pdr));
-            }
-        }
-
-        status = sbi_status_from_pfcp(pfcp_cause_value);
+        cause_value = ogs_pfcp_handle_created_pdrs(
+                &sess->pfcp, rsp->created_pdr);
+        status = sbi_status_from_pfcp(cause_value);
     }
 
     if (status != OGS_SBI_HTTP_STATUS_OK) {
         char *strerror = ogs_msprintf(
-                "PFCP Cause [%d] : Not Accepted", rsp->cause.u8);
+                "PFCP Cause [%d] : Not Accepted", cause_value);
         if (stream)
             smf_sbi_send_sm_context_update_error_log(
                     stream, status, strerror, NULL);
@@ -405,6 +337,63 @@ void smf_5gc_n4_handle_session_modification_response(
     }
 
     ogs_assert(sess);
+
+    ogs_list_for_each_entry(&pdr_to_create_list, pdr, to_create_node) {
+        far = pdr->far;
+        ogs_assert(far);
+
+        if (pdr->src_if == OGS_PFCP_INTERFACE_CORE) {
+            ogs_assert(sess->pfcp_node);
+            if (sess->pfcp_node->up_function_features.ftup &&
+                pdr->f_teid_len) {
+                if (sess->local_dl_addr)
+                    ogs_freeaddrinfo(sess->local_dl_addr);
+                if (sess->local_dl_addr6)
+                    ogs_freeaddrinfo(sess->local_dl_addr6);
+
+                ogs_assert(OGS_OK ==
+                    ogs_pfcp_f_teid_to_sockaddr(
+                        &pdr->f_teid, pdr->f_teid_len,
+                        &sess->local_dl_addr, &sess->local_dl_addr6));
+                sess->local_dl_teid = pdr->f_teid.teid;
+            }
+        } else if (pdr->src_if == OGS_PFCP_INTERFACE_ACCESS) {
+            if (far->dst_if == OGS_PFCP_INTERFACE_CP_FUNCTION)
+                ogs_pfcp_far_teid_hash_set(far);
+
+            ogs_assert(sess->pfcp_node);
+            if (sess->pfcp_node->up_function_features.ftup &&
+                pdr->f_teid_len) {
+
+                if (far->dst_if == OGS_PFCP_INTERFACE_CORE) {
+                    if (sess->local_ul_addr)
+                        ogs_freeaddrinfo(sess->local_ul_addr);
+                    if (sess->local_ul_addr6)
+                        ogs_freeaddrinfo(sess->local_ul_addr6);
+
+                    ogs_assert(OGS_OK ==
+                        ogs_pfcp_f_teid_to_sockaddr(
+                            &pdr->f_teid, pdr->f_teid_len,
+                            &sess->local_ul_addr, &sess->local_ul_addr6));
+                    sess->local_ul_teid = pdr->f_teid.teid;
+                } else if (far->dst_if == OGS_PFCP_INTERFACE_ACCESS) {
+                    if (sess->handover.local_dl_addr)
+                        ogs_freeaddrinfo(sess->handover.local_dl_addr);
+                    if (sess->handover.local_dl_addr6)
+                        ogs_freeaddrinfo(sess->handover.local_dl_addr6);
+
+                    ogs_assert(OGS_OK ==
+                        ogs_pfcp_f_teid_to_sockaddr(
+                            &pdr->f_teid, pdr->f_teid_len,
+                            &sess->handover.local_dl_addr,
+                            &sess->handover.local_dl_addr6));
+                    sess->handover.local_dl_teid = pdr->f_teid.teid;
+                }
+            }
+        } else if (pdr->src_if == OGS_PFCP_INTERFACE_CP_FUNCTION) {
+            ogs_assert(OGS_ERROR != ogs_pfcp_setup_pdr_gtpu_node(pdr));
+        }
+    }
 
     if (sess->local_ul_addr == NULL && sess->local_ul_addr6 == NULL) {
         if (stream)
