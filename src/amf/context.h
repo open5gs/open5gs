@@ -140,6 +140,18 @@ typedef struct amf_context_s {
 
 } amf_context_t;
 
+typedef struct amf_broadcast_plmn_s {
+    ogs_plmn_id_t plmn_id;
+    int num_of_s_nssai;
+    ogs_s_nssai_t s_nssai[OGS_MAX_NUM_OF_SLICE_SUPPORT];
+} amf_broadcast_plmn_t;
+
+typedef struct amf_supported_ta_s {
+    ogs_uint24_t tac;
+    int num_of_bplmn_list;
+    amf_broadcast_plmn_t bplmn_list[OGS_MAX_NUM_OF_BPLMN];
+} amf_supported_ta_t;
+
 typedef struct amf_gnb_s {
     ogs_lnode_t     lnode;
 
@@ -164,15 +176,7 @@ typedef struct amf_gnb_s {
     uint16_t        ostream_id;         /* gnb_ostream_id generator */
 
     int             num_of_supported_ta_list;
-    struct {
-        ogs_uint24_t tac;
-        int num_of_bplmn_list;
-        struct {
-            ogs_plmn_id_t plmn_id;
-            int num_of_s_nssai;
-            ogs_s_nssai_t s_nssai[OGS_MAX_NUM_OF_SLICE_SUPPORT];
-        } bplmn_list[OGS_MAX_NUM_OF_BPLMN];
-    } supported_ta_list[OGS_MAX_NUM_OF_SUPPORTED_TA];
+    amf_supported_ta_t supported_ta_list[OGS_MAX_NUM_OF_SUPPORTED_TA];
 
     OpenAPI_rat_type_e rat_type;
 

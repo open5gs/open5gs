@@ -34,15 +34,15 @@
 #include "mme-path.h"
 #include "mme-sm.h"
 
-static bool enb_plmn_id_is_foreign(mme_enb_t *enb)
+static bool enb_plmn_id_is_foreign(const ogs_eps_tai_t *tai_list, int num_of_tai)
 {
     int i, j, k;
 
     for (i = 0; i < mme_self()->num_of_served_gummei; i++) {
         for (j = 0; j < mme_self()->served_gummei[i].num_of_plmn_id; j++) {
-            for (k = 0; k < enb->num_of_supported_ta_list; k++) {
+            for (k = 0; k < num_of_tai; k++) {
                 if (memcmp(&mme_self()->served_gummei[i].plmn_id[j],
-                            &enb->supported_ta_list[k].plmn_id,
+                            &tai_list[k].plmn_id,
                             OGS_PLMN_ID_LEN) == 0)
                     return false;
             }
@@ -131,14 +131,12 @@ static enb_ue_t *s1ap_find_enb_ue_by_message_ue_ids(
     return enb_ue;
 }
 
-static bool enb_has_served_tai(mme_enb_t *enb)
+static bool enb_has_served_tai(ogs_eps_tai_t *tai_list, int num_of_tai)
 {
     int i, index;
 
-    ogs_assert(enb);
-
-    for (i = 0; i < enb->num_of_supported_ta_list; i++) {
-        index = mme_find_served_tai(&enb->supported_ta_list[i]);
+    for (i = 0; i < num_of_tai; i++) {
+        index = mme_find_served_tai(&tai_list[i]);
         if (index < 0)
             continue;
 
@@ -149,10 +147,75 @@ static bool enb_has_served_tai(mme_enb_t *enb)
     return false;
 }
 
+static int parse_supported_tas(
+        const S1AP_SupportedTAs_t *SupportedTAs, ogs_eps_tai_t *tai_list)
+{
+    int i, j, num_of_tai = 0;
+
+    for (i = 0;
+            i < OGS_ASN_LIST_COUNT(SupportedTAs) &&
+            num_of_tai < OGS_MAX_NUM_OF_SUPPORTED_TA;
+            i++) {
+        S1AP_SupportedTAs_Item_t *SupportedTAs_Item = NULL;
+        S1AP_TAC_t *tAC = NULL;
+
+        SupportedTAs_Item = OGS_ASN_LIST_GET(SupportedTAs, i);
+        ogs_assert(SupportedTAs_Item);
+        tAC = &SupportedTAs_Item->tAC;
+        ogs_assert(tAC);
+
+        if (!SupportedTAs_Item->broadcastPLMNs) {
+            ogs_error("No SupportedTAs_Item->broadcastPLMNs");
+            return OGS_ERROR;
+        }
+
+        for (j = 0; j < OGS_ASN_LIST_COUNT(
+                    SupportedTAs_Item->broadcastPLMNs); j++) {
+            S1AP_PLMNidentity_t *pLMNidentity = NULL;
+            ogs_eps_tai_t *tai;
+
+            pLMNidentity =
+                OGS_ASN_LIST_GET(SupportedTAs_Item->broadcastPLMNs, j);
+            ogs_assert(pLMNidentity);
+
+            if (num_of_tai >= OGS_MAX_NUM_OF_SUPPORTED_TA) {
+                ogs_error("Too many supported TAIs (maximum %d)",
+                        OGS_MAX_NUM_OF_SUPPORTED_TA);
+                break;
+            }
+
+            if (tAC->size != sizeof(uint16_t)) {
+                ogs_error("Invalid tAC size = %d (expected %d)",
+                        (int)tAC->size, (int)sizeof(uint16_t));
+                return OGS_ERROR;
+            }
+
+            if (pLMNidentity->size != sizeof(ogs_plmn_id_t)) {
+                ogs_error("Invalid pLMNidentity size = %d (expected %d)",
+                        (int)pLMNidentity->size,
+                        (int)sizeof(ogs_plmn_id_t));
+                return OGS_ERROR;
+            }
+
+            tai = &tai_list[num_of_tai++];
+            memcpy(&tai->tac, tAC->buf, sizeof(tai->tac));
+            tai->tac = be16toh(tai->tac);
+            memcpy(&tai->plmn_id, pLMNidentity->buf, sizeof(tai->plmn_id));
+            ogs_debug("    PLMN_ID[MCC:%d MNC:%d] TAC[%d]",
+                    ogs_plmn_id_mcc(&tai->plmn_id),
+                    ogs_plmn_id_mnc(&tai->plmn_id), tai->tac);
+        }
+    }
+
+    return num_of_tai;
+}
+
 void s1ap_handle_s1_setup_request(mme_enb_t *enb, ogs_s1ap_message_t *message)
 {
     char buf[OGS_ADDRSTRLEN];
-    int i, j, r;
+    int i, r;
+    ogs_eps_tai_t tai_list[OGS_MAX_NUM_OF_SUPPORTED_TA];
+    int num_of_tai = 0;
 
     S1AP_InitiatingMessage_t *initiatingMessage = NULL;
     S1AP_S1SetupRequest_t *S1SetupRequest = NULL;
@@ -199,19 +262,6 @@ void s1ap_handle_s1_setup_request(mme_enb_t *enb, ogs_s1ap_message_t *message)
         }
     }
 
-    /* Capture the optional eNBname IE (PrintableString) into the eNB
-     * context.  Truncated to fit enb_name[] less the NUL.  Used by
-     * the /enb-info JSON dumper so external monitors can show a
-     * friendly identifier alongside the SCTP peer address. */
-    enb->enb_name[0] = '\0';
-    if (ENBname && ENBname->buf && ENBname->size > 0) {
-        size_t copy_len = (size_t)ENBname->size;
-        if (copy_len >= sizeof(enb->enb_name))
-            copy_len = sizeof(enb->enb_name) - 1;
-        memcpy(enb->enb_name, ENBname->buf, copy_len);
-        enb->enb_name[copy_len] = '\0';
-    }
-
     if (!Global_ENB_ID) {
         ogs_error("No Global_ENB_ID");
         goto respond;
@@ -244,99 +294,55 @@ void s1ap_handle_s1_setup_request(mme_enb_t *enb, ogs_s1ap_message_t *message)
     }
     ogs_debug("    IP[%s] ENB_ID[%d]", OGS_ADDR(enb->sctp.addr, buf), enb_id);
 
-    memcpy(&enb->plmn_id,
-            Global_ENB_ID->pLMNidentity.buf, sizeof(enb->plmn_id));
-    ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
-            ogs_plmn_id_mcc(&enb->plmn_id), ogs_plmn_id_mnc(&enb->plmn_id));
-
     if (PagingDRX)
         ogs_debug("    PagingDRX[%ld]", *PagingDRX);
 
-    /* Parse Supported TA */
-    for (i = 0, enb->num_of_supported_ta_list = 0;
-            i < OGS_ASN_LIST_COUNT(SupportedTAs) &&
-            enb->num_of_supported_ta_list < OGS_MAX_NUM_OF_SUPPORTED_TA;
-            i++) {
-        S1AP_SupportedTAs_Item_t *SupportedTAs_Item = NULL;
-        S1AP_TAC_t *tAC = NULL;
-
-        SupportedTAs_Item = OGS_ASN_LIST_GET(SupportedTAs, i);
-        ogs_assert(SupportedTAs_Item);
-        tAC = &SupportedTAs_Item->tAC;
-        ogs_assert(tAC);
-
-        if (!SupportedTAs_Item->broadcastPLMNs) {
-            ogs_error("No SupportedTAs_Item->broadcastPLMNs");
-            goto respond;
-        }
-
-        for (j = 0; j < OGS_ASN_LIST_COUNT(
-                    SupportedTAs_Item->broadcastPLMNs); j++) {
-            S1AP_PLMNidentity_t *pLMNidentity = NULL;
-            pLMNidentity =
-                OGS_ASN_LIST_GET(SupportedTAs_Item->broadcastPLMNs, j);
-            ogs_assert(pLMNidentity);
-
-            if (enb->num_of_supported_ta_list >=
-                    OGS_ARRAY_SIZE(enb->supported_ta_list)) {
-                ogs_error("OVERFLOW ENB->num_of_supported_ta_list "
-                        "[%d:%d:%d]",
-                        enb->num_of_supported_ta_list,
-                        OGS_MAX_NUM_OF_SUPPORTED_TA,
-                        (int)OGS_ARRAY_SIZE(enb->supported_ta_list));
-                break;
-            }
-
-            if (tAC->size != sizeof(uint16_t)) {
-                ogs_error("Invalid tAC size = %d (expected %d)",
-                        (int)tAC->size, (int)sizeof(uint16_t));
-                goto respond;
-            }
-
-            if (pLMNidentity->size != sizeof(ogs_plmn_id_t)) {
-                ogs_error("Invalid pLMNidentity size = %d (expected %d)",
-                        (int)pLMNidentity->size, (int)sizeof(ogs_plmn_id_t));
-                goto respond;
-            }
-
-            memcpy(&enb->supported_ta_list[enb->num_of_supported_ta_list].tac,
-                    tAC->buf, sizeof(uint16_t));
-            enb->supported_ta_list[enb->num_of_supported_ta_list].tac =
-                be16toh(enb->supported_ta_list
-                        [enb->num_of_supported_ta_list].tac);
-            memcpy(&enb->supported_ta_list
-                        [enb->num_of_supported_ta_list].plmn_id,
-                    pLMNidentity->buf, sizeof(ogs_plmn_id_t));
-            ogs_debug("    PLMN_ID[MCC:%d MNC:%d] TAC[%d]",
-                ogs_plmn_id_mcc(&enb->supported_ta_list
-                    [enb->num_of_supported_ta_list].plmn_id),
-                ogs_plmn_id_mnc(&enb->supported_ta_list
-                    [enb->num_of_supported_ta_list].plmn_id),
-                enb->supported_ta_list[enb->num_of_supported_ta_list].tac);
-            enb->num_of_supported_ta_list++;
-        }
-    }
+    num_of_tai = parse_supported_tas(SupportedTAs, tai_list);
+    if (num_of_tai < 0)
+        goto respond;
 
     if (mme_self()->num_of_setup_enb >= ogs_global_conf()->max.peer) {
         ogs_warn("S1-Setup failure: configured eNB limit reached");
         failure_group = S1AP_Cause_PR_misc;
         failure_cause = S1AP_CauseMisc_unspecified;
-    } else if (enb_plmn_id_is_foreign(enb)) {
+    } else if (enb_plmn_id_is_foreign(tai_list, num_of_tai)) {
         /* TS 36.413 8.7.3.4 */
         ogs_warn("S1-Setup failure: no advertised PLMN is served");
         failure_group = S1AP_Cause_PR_misc;
         failure_cause = S1AP_CauseMisc_unknown_PLMN;
-    } else if (!enb_has_served_tai(enb)) {
+    } else if (!enb_has_served_tai(tai_list, num_of_tai)) {
         ogs_warn("S1-Setup failure: no advertised TAI matches mme.tai");
         failure_group = S1AP_Cause_PR_misc;
         failure_cause = S1AP_CauseMisc_unknown_PLMN;
     } else {
-        mme_enb_set_enb_id(enb, enb_id);
         failure_group = S1AP_Cause_PR_NOTHING;
     }
 
 respond:
     if (failure_group == S1AP_Cause_PR_NOTHING) {
+        /* Preserve the accepted eNB configuration if a repeat S1 Setup fails. */
+        memcpy(&enb->plmn_id,
+                Global_ENB_ID->pLMNidentity.buf, sizeof(enb->plmn_id));
+        ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
+                ogs_plmn_id_mcc(&enb->plmn_id), ogs_plmn_id_mnc(&enb->plmn_id));
+
+        memcpy(enb->supported_ta_list, tai_list, num_of_tai * sizeof(*tai_list));
+        enb->num_of_supported_ta_list = num_of_tai;
+
+        /* Capture the optional eNBname IE (PrintableString) into the eNB
+         * context.  Truncated to fit enb_name[] less the NUL.  Used by
+         * the /enb-info JSON dumper so external monitors can show a
+         * friendly identifier alongside the SCTP peer address. */
+        enb->enb_name[0] = '\0';
+        if (ENBname && ENBname->buf && ENBname->size > 0) {
+            size_t copy_len = (size_t)ENBname->size;
+            if (copy_len >= sizeof(enb->enb_name))
+                copy_len = sizeof(enb->enb_name) - 1;
+            memcpy(enb->enb_name, ENBname->buf, copy_len);
+            enb->enb_name[copy_len] = '\0';
+        }
+
+        mme_enb_set_enb_id(enb, enb_id);
         mme_enb_mark_setup_complete(enb);
         r = s1ap_send_s1_setup_response(enb);
     } else {
@@ -350,7 +356,7 @@ respond:
 void s1ap_handle_enb_configuration_update(
         mme_enb_t *enb, ogs_s1ap_message_t *message)
 {
-    int i, j, r;
+    int i, r;
     S1AP_Cause_PR group = S1AP_Cause_PR_protocol;
     long cause = S1AP_CauseProtocol_semantic_error;
 
@@ -389,71 +395,12 @@ void s1ap_handle_enb_configuration_update(
 
     /* Parse Supported TA */
     if (SupportedTAs) {
-        for (i = 0, enb->num_of_supported_ta_list = 0;
-                i < OGS_ASN_LIST_COUNT(SupportedTAs) &&
-                enb->num_of_supported_ta_list < OGS_MAX_NUM_OF_SUPPORTED_TA;
-                i++) {
-            S1AP_SupportedTAs_Item_t *SupportedTAs_Item = NULL;
-            S1AP_TAC_t *tAC = NULL;
+        ogs_eps_tai_t tai_list[OGS_MAX_NUM_OF_SUPPORTED_TA];
+        int num_of_tai;
 
-            SupportedTAs_Item = OGS_ASN_LIST_GET(SupportedTAs, i);
-            ogs_assert(SupportedTAs_Item);
-            tAC = &SupportedTAs_Item->tAC;
-            ogs_assert(tAC);
-
-            if (!SupportedTAs_Item->broadcastPLMNs) {
-                ogs_error("No SupportedTAs_Item->broadcastPLMNs");
-                goto reject;
-            }
-
-            for (j = 0; j < OGS_ASN_LIST_COUNT(
-                        SupportedTAs_Item->broadcastPLMNs); j++) {
-                S1AP_PLMNidentity_t *pLMNidentity = NULL;
-                pLMNidentity =
-                    OGS_ASN_LIST_GET(SupportedTAs_Item->broadcastPLMNs, j);
-                ogs_assert(pLMNidentity);
-
-                if (enb->num_of_supported_ta_list >=
-                        OGS_ARRAY_SIZE(enb->supported_ta_list)) {
-                    ogs_error("OVERFLOW ENB->num_of_supported_ta_list "
-                            "[%d:%d:%d]",
-                            enb->num_of_supported_ta_list,
-                            OGS_MAX_NUM_OF_SUPPORTED_TA,
-                            (int)OGS_ARRAY_SIZE(enb->supported_ta_list));
-                    break;
-                }
-
-                if (tAC->size != sizeof(uint16_t)) {
-                    ogs_error("Invalid tAC size = %d (expected %d)",
-                            (int)tAC->size, (int)sizeof(uint16_t));
-                    goto reject;
-                }
-
-                if (pLMNidentity->size != sizeof(ogs_plmn_id_t)) {
-                    ogs_error("Invalid pLMNidentity size = %d (expected %d)",
-                            (int)pLMNidentity->size,
-                            (int)sizeof(ogs_plmn_id_t));
-                    goto reject;
-                }
-
-                memcpy(&enb->supported_ta_list[
-                        enb->num_of_supported_ta_list].tac,
-                        tAC->buf, sizeof(uint16_t));
-                enb->supported_ta_list[enb->num_of_supported_ta_list].tac =
-                    be16toh(enb->supported_ta_list
-                            [enb->num_of_supported_ta_list].tac);
-                memcpy(&enb->supported_ta_list
-                            [enb->num_of_supported_ta_list].plmn_id,
-                        pLMNidentity->buf, sizeof(ogs_plmn_id_t));
-                ogs_debug("    PLMN_ID[MCC:%d MNC:%d] TAC[%d]",
-                    ogs_plmn_id_mcc(&enb->supported_ta_list
-                        [enb->num_of_supported_ta_list].plmn_id),
-                    ogs_plmn_id_mnc(&enb->supported_ta_list
-                        [enb->num_of_supported_ta_list].plmn_id),
-                    enb->supported_ta_list[enb->num_of_supported_ta_list].tac);
-                enb->num_of_supported_ta_list++;
-            }
-        }
+        num_of_tai = parse_supported_tas(SupportedTAs, tai_list);
+        if (num_of_tai < 0)
+            goto reject;
 
         /*
          * TS36.413
@@ -465,7 +412,7 @@ void s1ap_handle_enb_configuration_update(
          * reject the eNB S1 Setup Request procedure with the appropriate cause
          * value, e.g., “Unknown PLMN”.
          */
-        if (enb_plmn_id_is_foreign(enb)) {
+        if (enb_plmn_id_is_foreign(tai_list, num_of_tai)) {
             ogs_warn("ENB-Configuration-Update failure: "
                     "no advertised PLMN is served");
             group = S1AP_Cause_PR_misc;
@@ -473,13 +420,18 @@ void s1ap_handle_enb_configuration_update(
             goto reject;
         }
 
-        if (!enb_has_served_tai(enb)) {
+        if (!enb_has_served_tai(tai_list, num_of_tai)) {
             ogs_warn("ENB-Configuration-Update failure: "
                     "no advertised TAI matches mme.tai");
             group = S1AP_Cause_PR_misc;
             cause = S1AP_CauseMisc_unknown_PLMN;
             goto reject;
         }
+
+        /* A rejected update must preserve the previous Supported TAs. */
+        memcpy(enb->supported_ta_list, tai_list,
+                num_of_tai * sizeof(*tai_list));
+        enb->num_of_supported_ta_list = num_of_tai;
     }
 
     if (PagingDRX)

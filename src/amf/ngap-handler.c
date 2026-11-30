@@ -22,17 +22,17 @@
 #include "sbi-path.h"
 #include "nas-path.h"
 
-static bool gnb_plmn_id_is_foreign(amf_gnb_t *gnb)
+static bool gnb_plmn_id_is_foreign(
+        const amf_supported_ta_t *ta_list, int num_of_ta)
 {
     int i, j, k;
     for (i = 0; i < amf_self()->num_of_plmn_support; i++) {
-        for (j = 0; j < gnb->num_of_supported_ta_list; j++) {
-            for (k = 0; k < gnb->supported_ta_list[j].num_of_bplmn_list; k++) {
+        for (j = 0; j < num_of_ta; j++) {
+            for (k = 0; k < ta_list[j].num_of_bplmn_list; k++) {
                 if (memcmp(&amf_self()->plmn_support[i].plmn_id,
-                           &gnb->supported_ta_list[j].bplmn_list[k].plmn_id,
-                           OGS_PLMN_ID_LEN) == 0){
+                           &ta_list[j].bplmn_list[k].plmn_id,
+                           OGS_PLMN_ID_LEN) == 0)
                     return false;
-                }
             }
         }
     }
@@ -40,17 +40,18 @@ static bool gnb_plmn_id_is_foreign(amf_gnb_t *gnb)
     return true;
 }
 
-static bool gnb_has_served_tai(const amf_gnb_t *gnb)
+static bool gnb_has_served_tai(
+        const amf_supported_ta_t *ta_list, int num_of_ta)
 {
     int i, j;
     ogs_5gs_tai_t tai;
 
-    for (i = 0; i < gnb->num_of_supported_ta_list; i++) {
-        tai.tac = gnb->supported_ta_list[i].tac;
-        for (j = 0; j < gnb->supported_ta_list[i].num_of_bplmn_list; j++) {
+    for (i = 0; i < num_of_ta; i++) {
+        tai.tac = ta_list[i].tac;
+        for (j = 0; j < ta_list[i].num_of_bplmn_list; j++) {
             int index;
 
-            tai.plmn_id = gnb->supported_ta_list[i].bplmn_list[j].plmn_id;
+            tai.plmn_id = ta_list[i].bplmn_list[j].plmn_id;
             index = amf_find_served_tai(&tai);
             if (index < 0)
                 continue;
@@ -67,28 +68,23 @@ static bool gnb_has_served_tai(const amf_gnb_t *gnb)
     return false;
 }
 
-static bool s_nssai_is_found(amf_gnb_t *gnb)
+static bool s_nssai_is_found(amf_supported_ta_t *ta_list, int num_of_ta)
 {
     int i, j, k;
-    ogs_s_nssai_t *s_nssai = NULL;
 
-    for (i = 0; i < gnb->num_of_supported_ta_list; i++) {
-        for (j = 0; j < gnb->supported_ta_list[i].num_of_bplmn_list; j++) {
-            for (k = 0; k < gnb->supported_ta_list[i].
-                                bplmn_list[j].num_of_s_nssai; k++) {
-                s_nssai = amf_find_s_nssai(
-                    &gnb->supported_ta_list[i].bplmn_list[j].plmn_id,
-                    &gnb->supported_ta_list[i].bplmn_list[j].s_nssai[k]);
-                if (s_nssai) {
+    for (i = 0; i < num_of_ta; i++) {
+        for (j = 0; j < ta_list[i].num_of_bplmn_list; j++) {
+            amf_broadcast_plmn_t *plmn = &ta_list[i].bplmn_list[j];
+
+            for (k = 0; k < plmn->num_of_s_nssai; k++) {
+                ogs_s_nssai_t *slice = &plmn->s_nssai[k];
+
+                if (amf_find_s_nssai(&plmn->plmn_id, slice)) {
                     ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
-                        ogs_plmn_id_mcc(&gnb->supported_ta_list[i].
-                            bplmn_list[j].plmn_id),
-                        ogs_plmn_id_mnc(&gnb->supported_ta_list[i].
-                            bplmn_list[j].plmn_id));
+                            ogs_plmn_id_mcc(&plmn->plmn_id),
+                            ogs_plmn_id_mnc(&plmn->plmn_id));
                     ogs_debug("    S_NSSAI[SST:%d SD:0x%x]",
-                        gnb->supported_ta_list[i].bplmn_list[j].s_nssai[k].sst,
-                        gnb->supported_ta_list[i].bplmn_list[j].
-                                    s_nssai[k].sd.v);
+                            slice->sst, slice->sd.v);
                     return true;
                 }
             }
@@ -97,7 +93,6 @@ static bool s_nssai_is_found(amf_gnb_t *gnb)
 
     return false;
 }
-
 
 static ran_ue_t *ngap_find_ran_ue_by_message_ue_ids(
         amf_gnb_t *gnb, NGAP_AMF_UE_NGAP_ID_t *AMF_UE_NGAP_ID,
@@ -238,10 +233,96 @@ static bool gnb_id_length_from_global_gnb_id(
     return true;
 }
 
+static bool parse_supported_ta_list(NGAP_SupportedTAList_t *SupportedTAList,
+        amf_supported_ta_t *ta_list, int num_of_ta)
+{
+    int i, j, k;
+
+    for (i = 0; i < num_of_ta; i++) {
+        amf_supported_ta_t *ta = &ta_list[i];
+        NGAP_SupportedTAItem_t *SupportedTAItem =
+            OGS_ASN_LIST_GET(SupportedTAList, i);
+
+        if (!SupportedTAItem) {
+            ogs_error("No SupportedTAItem");
+            return false;
+        }
+        if (!SupportedTAItem->broadcastPLMNList) {
+            ogs_error("No BroadcastPLMNList");
+            return false;
+        }
+
+        ogs_asn_OCTET_STRING_to_uint24(&SupportedTAItem->tAC, &ta->tac);
+        ogs_debug("    TAC[%d]", ta->tac.v);
+
+        ta->num_of_bplmn_list = ogs_min(
+                OGS_ASN_LIST_COUNT(SupportedTAItem->broadcastPLMNList),
+                (int)OGS_ARRAY_SIZE(ta->bplmn_list));
+        for (j = 0; j < ta->num_of_bplmn_list; j++) {
+            amf_broadcast_plmn_t *plmn = &ta->bplmn_list[j];
+            NGAP_BroadcastPLMNItem_t *BroadcastPLMNItem =
+                OGS_ASN_LIST_GET(SupportedTAItem->broadcastPLMNList, j);
+
+            if (!BroadcastPLMNItem) {
+                ogs_error("No BroadcastPLMNItem");
+                return false;
+            }
+            if (BroadcastPLMNItem->pLMNIdentity.size != sizeof(plmn->plmn_id)) {
+                ogs_error("Invalid PLMNIdentity size = %d (expected %d)",
+                        (int)BroadcastPLMNItem->pLMNIdentity.size,
+                        (int)sizeof(plmn->plmn_id));
+                return false;
+            }
+            if (!BroadcastPLMNItem->tAISliceSupportList) {
+                ogs_error("No TAISliceSupportList");
+                return false;
+            }
+
+            memcpy(&plmn->plmn_id, BroadcastPLMNItem->pLMNIdentity.buf,
+                    sizeof(plmn->plmn_id));
+            ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
+                    ogs_plmn_id_mcc(&plmn->plmn_id),
+                    ogs_plmn_id_mnc(&plmn->plmn_id));
+
+            plmn->num_of_s_nssai = ogs_min(
+                    OGS_ASN_LIST_COUNT(BroadcastPLMNItem->tAISliceSupportList),
+                    (int)OGS_ARRAY_SIZE(plmn->s_nssai));
+            for (k = 0; k < plmn->num_of_s_nssai; k++) {
+                ogs_s_nssai_t *slice = &plmn->s_nssai[k];
+                NGAP_SliceSupportItem_t *SliceSupportItem =
+                    OGS_ASN_LIST_GET(BroadcastPLMNItem->tAISliceSupportList, k);
+
+                if (!SliceSupportItem) {
+                    ogs_error("No SliceSupportItem");
+                    return false;
+                }
+                if (!SliceSupportItem->s_NSSAI) {
+                    ogs_error("No S-NSSAI");
+                    return false;
+                }
+
+                ogs_asn_OCTET_STRING_to_uint8(
+                        &SliceSupportItem->s_NSSAI->sST, &slice->sst);
+                if (SliceSupportItem->s_NSSAI->sD)
+                    ogs_asn_OCTET_STRING_to_uint24(
+                            SliceSupportItem->s_NSSAI->sD, &slice->sd);
+                else
+                    slice->sd.v = OGS_S_NSSAI_NO_SD_VALUE;
+
+                ogs_debug("    S_NSSAI[SST:%d SD:0x%x]",
+                        slice->sst, slice->sd.v);
+            }
+        }
+    }
+    return true;
+}
+
 void ngap_handle_ng_setup_request(amf_gnb_t *gnb, ogs_ngap_message_t *message)
 {
     char buf[OGS_ADDRSTRLEN];
-    int i, j, k, r;
+    int i, r;
+    amf_supported_ta_t *ta_list = NULL;
+    int num_of_ta = 0;
 
     NGAP_InitiatingMessage_t *initiatingMessage = NULL;
     NGAP_NGSetupRequest_t *NGSetupRequest = NULL;
@@ -291,19 +372,6 @@ void ngap_handle_ng_setup_request(amf_gnb_t *gnb, ogs_ngap_message_t *message)
         }
     }
 
-    /* Capture the optional RANNodeName IE (PrintableString) into the
-     * gNB context.  Truncated to fit ran_node_name[] less the NUL.
-     * Used by the /gnb-info JSON dumper so external monitors can show
-     * a friendly identifier alongside the SCTP peer address. */
-    gnb->ran_node_name[0] = '\0';
-    if (RANNodeName_ng && RANNodeName_ng->buf && RANNodeName_ng->size > 0) {
-        size_t copy_len = (size_t)RANNodeName_ng->size;
-        if (copy_len >= sizeof(gnb->ran_node_name))
-            copy_len = sizeof(gnb->ran_node_name) - 1;
-        memcpy(gnb->ran_node_name, RANNodeName_ng->buf, copy_len);
-        gnb->ran_node_name[copy_len] = '\0';
-    }
-
     if (!GlobalRANNodeID) {
         ogs_error("No GlobalRANNodeID");
         goto respond;
@@ -342,181 +410,68 @@ void ngap_handle_ng_setup_request(amf_gnb_t *gnb, ogs_ngap_message_t *message)
     ogs_debug("    IP[%s] GNB_ID[0x%x] GNB_ID_LENGTH[%d]",
             OGS_ADDR(gnb->sctp.addr, buf), gnb_id, gnb_id_length);
 
-    memcpy(&gnb->plmn_id,
-            globalGNB_ID->pLMNIdentity.buf, sizeof(gnb->plmn_id));
-    ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
-            ogs_plmn_id_mcc(&gnb->plmn_id), ogs_plmn_id_mnc(&gnb->plmn_id));
-
     if (PagingDRX)
         ogs_debug("    PagingDRX[%ld]", *PagingDRX);
 
-    /* Parse Supported TA */
-    for (i = 0, gnb->num_of_supported_ta_list = 0;
-            i < OGS_ASN_LIST_COUNT(SupportedTAList) &&
-            gnb->num_of_supported_ta_list < OGS_MAX_NUM_OF_SUPPORTED_TA;
-            i++) {
-        NGAP_SupportedTAItem_t *SupportedTAItem = NULL;
-
-        if (gnb->num_of_supported_ta_list >=
-                OGS_ARRAY_SIZE(gnb->supported_ta_list)) {
-            ogs_error("OVERFLOW GNB->num_of_supported_ta_list "
-                    "[%d:%d:%d]",
-                    gnb->num_of_supported_ta_list,
-                    OGS_MAX_NUM_OF_SUPPORTED_TA,
-                    (int)OGS_ARRAY_SIZE(gnb->supported_ta_list));
-            break;
-        }
-
-        SupportedTAItem = (NGAP_SupportedTAItem_t *)
-                OGS_ASN_LIST_GET(SupportedTAList, i);
-        if (!SupportedTAItem) {
-            ogs_error("No SupportedTAItem");
+    num_of_ta = ogs_min(OGS_ASN_LIST_COUNT(SupportedTAList),
+            (int)OGS_ARRAY_SIZE(gnb->supported_ta_list));
+    if (num_of_ta) {
+        ta_list = ogs_calloc(num_of_ta, sizeof(*ta_list));
+        if (!ta_list) {
+            ogs_error("Cannot allocate supported TA list");
+            failure_group = NGAP_Cause_PR_misc;
+            failure_cause = NGAP_CauseMisc_control_processing_overload;
             goto respond;
         }
-
-        if (!SupportedTAItem->broadcastPLMNList) {
-            ogs_error("No BroadcastPLMNList");
+        if (!parse_supported_ta_list(SupportedTAList, ta_list, num_of_ta))
             goto respond;
-        }
-
-        ogs_asn_OCTET_STRING_to_uint24(&SupportedTAItem->tAC,
-            &gnb->supported_ta_list[i].tac);
-
-        ogs_debug("    TAC[%d]", gnb->supported_ta_list[i].tac.v);
-
-        for (j = 0, gnb->supported_ta_list[i].num_of_bplmn_list = 0;
-                j < OGS_ASN_LIST_COUNT(SupportedTAItem->broadcastPLMNList) &&
-                gnb->supported_ta_list[i].num_of_bplmn_list <
-                    OGS_MAX_NUM_OF_BPLMN;
-                        j++) {
-
-            NGAP_BroadcastPLMNItem_t *BroadcastPLMNItem = NULL;
-            NGAP_PLMNIdentity_t *pLMNIdentity = NULL;
-
-            if (gnb->supported_ta_list[i].num_of_bplmn_list >=
-                    OGS_ARRAY_SIZE(gnb->supported_ta_list[i].bplmn_list)) {
-                ogs_error("OVERFLOW GNB->supported_ta_list.num_of_bplmn_list "
-                        "[%d:%d:%d]",
-                        gnb->supported_ta_list[i].num_of_bplmn_list,
-                        OGS_MAX_NUM_OF_BPLMN,
-                        (int)OGS_ARRAY_SIZE(
-                            gnb->supported_ta_list[i].bplmn_list));
-                break;
-            }
-
-            BroadcastPLMNItem = (NGAP_BroadcastPLMNItem_t *)
-                    OGS_ASN_LIST_GET(SupportedTAItem->broadcastPLMNList, j);
-            if (!BroadcastPLMNItem) {
-                ogs_error("No BroadcastPLMNItem");
-                goto respond;
-            }
-
-            pLMNIdentity = (NGAP_PLMNIdentity_t *)
-                    &BroadcastPLMNItem->pLMNIdentity;
-            ogs_assert(pLMNIdentity);
-
-            if (pLMNIdentity->size != sizeof(ogs_plmn_id_t)) {
-                ogs_error("Invalid PLMNIdentity size = %d (expected %d)",
-                        (int)pLMNIdentity->size,
-                        (int)sizeof(ogs_plmn_id_t));
-                goto respond;
-            }
-
-            if (!BroadcastPLMNItem->tAISliceSupportList) {
-                ogs_error("No TAISliceSupportList");
-                goto respond;
-            }
-
-            memcpy(&gnb->supported_ta_list[i].bplmn_list[j].plmn_id,
-                    pLMNIdentity->buf, sizeof(ogs_plmn_id_t));
-            ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
-                ogs_plmn_id_mcc(&gnb->supported_ta_list[i].
-                    bplmn_list[j].plmn_id),
-                ogs_plmn_id_mnc(&gnb->supported_ta_list[i].
-                    bplmn_list[j].plmn_id));
-
-            for (k = 0, gnb->supported_ta_list[i].
-                            bplmn_list[j].num_of_s_nssai = 0;
-                    k < OGS_ASN_LIST_COUNT(BroadcastPLMNItem->tAISliceSupportList) &&
-                    gnb->supported_ta_list[i].bplmn_list[j].num_of_s_nssai <
-                        OGS_MAX_NUM_OF_SLICE_SUPPORT;
-                            k++) {
-                NGAP_SliceSupportItem_t *SliceSupportItem = NULL;
-                NGAP_S_NSSAI_t *s_NSSAI = NULL;
-
-                if (gnb->supported_ta_list[i].bplmn_list[j].num_of_s_nssai >=
-                        OGS_ARRAY_SIZE(
-                            gnb->supported_ta_list[i].bplmn_list[j].s_nssai)) {
-                    ogs_error("OVERFLOW GNB->supported_ta_list."
-                            "bplmn_list.num_of_s_nssai [%d:%d:%d]",
-                            gnb->supported_ta_list[i].bplmn_list[j].
-                                num_of_s_nssai,
-                            OGS_MAX_NUM_OF_SLICE_SUPPORT,
-                            (int)OGS_ARRAY_SIZE(gnb->
-                                supported_ta_list[i].bplmn_list[j].s_nssai));
-                    break;
-                }
-
-                SliceSupportItem = (NGAP_SliceSupportItem_t *)
-                        OGS_ASN_LIST_GET(BroadcastPLMNItem->tAISliceSupportList, k);
-                if (!SliceSupportItem) {
-                    ogs_error("No SliceSupportItem");
-                    goto respond;
-                }
-
-                s_NSSAI = SliceSupportItem->s_NSSAI;
-                if (!s_NSSAI) {
-                    ogs_error("No S-NSSAI");
-                    goto respond;
-                }
-
-                ogs_asn_OCTET_STRING_to_uint8(&s_NSSAI->sST,
-                    &gnb->supported_ta_list[i].bplmn_list[j].s_nssai[k].sst);
-                if (!s_NSSAI->sD) {
-                    gnb->supported_ta_list[i].bplmn_list[j].s_nssai[k].sd.v =
-                        OGS_S_NSSAI_NO_SD_VALUE;
-                } else {
-                    ogs_asn_OCTET_STRING_to_uint24(s_NSSAI->sD,
-                    &gnb->supported_ta_list[i].bplmn_list[j].s_nssai[k].sd);
-                }
-
-                ogs_debug("    S_NSSAI[SST:%d SD:0x%x]",
-                    gnb->supported_ta_list[i].bplmn_list[j].s_nssai[k].sst,
-                    gnb->supported_ta_list[i].bplmn_list[j].s_nssai[k].sd.v);
-
-                gnb->supported_ta_list[i].bplmn_list[j].num_of_s_nssai++;
-            }
-
-            gnb->supported_ta_list[i].num_of_bplmn_list++;
-        }
-
-        gnb->num_of_supported_ta_list++;
     }
 
     if (amf_self()->num_of_setup_gnb >= ogs_global_conf()->max.peer) {
         ogs_warn("NG-Setup failure: configured gNB limit reached");
         failure_group = NGAP_Cause_PR_misc;
         failure_cause = NGAP_CauseMisc_control_processing_overload;
-    } else if (gnb_plmn_id_is_foreign(gnb)) {
+    } else if (gnb_plmn_id_is_foreign(ta_list, num_of_ta)) {
         /* TS 38.413 8.7.1.4 */
         ogs_warn("NG-Setup failure: no advertised PLMN is supported");
         failure_group = NGAP_Cause_PR_misc;
         failure_cause = NGAP_CauseMisc_unknown_PLMN_or_SNPN;
-    } else if (!gnb_has_served_tai(gnb)) {
+    } else if (!gnb_has_served_tai(ta_list, num_of_ta)) {
         ogs_warn("NG-Setup failure: no advertised TAI matches amf.tai");
         failure_group = NGAP_Cause_PR_misc;
         failure_cause = NGAP_CauseMisc_unknown_PLMN_or_SNPN;
-    } else if (!s_nssai_is_found(gnb)) {
+    } else if (!s_nssai_is_found(ta_list, num_of_ta)) {
         ogs_warn("NG-Setup failure: "
                 "no advertised S-NSSAI matches amf.plmn_support");
         failure_group = NGAP_Cause_PR_radioNetwork;
         failure_cause = NGAP_CauseRadioNetwork_slice_not_supported;
     } else {
+        /* Capture the optional RANNodeName IE (PrintableString) into the
+         * gNB context.  Truncated to fit ran_node_name[] less the NUL.
+         * Used by the /gnb-info JSON dumper so external monitors can show
+         * a friendly identifier alongside the SCTP peer address. */
+        gnb->ran_node_name[0] = '\0';
+        if (RANNodeName_ng && RANNodeName_ng->buf && RANNodeName_ng->size > 0) {
+            size_t copy_len = (size_t)RANNodeName_ng->size;
+            if (copy_len >= sizeof(gnb->ran_node_name))
+                copy_len = sizeof(gnb->ran_node_name) - 1;
+            memcpy(gnb->ran_node_name, RANNodeName_ng->buf, copy_len);
+            gnb->ran_node_name[copy_len] = '\0';
+        }
+
+        memcpy(&gnb->plmn_id,
+                globalGNB_ID->pLMNIdentity.buf, sizeof(gnb->plmn_id));
+        ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
+                ogs_plmn_id_mcc(&gnb->plmn_id), ogs_plmn_id_mnc(&gnb->plmn_id));
+        memcpy(gnb->supported_ta_list, ta_list, num_of_ta * sizeof(*ta_list));
+        gnb->num_of_supported_ta_list = num_of_ta;
         ogs_assert(OGS_OK == amf_gnb_set_gnb_id(gnb, gnb_id, gnb_id_length));
         failure_group = NGAP_Cause_PR_NOTHING;
     }
 
 respond:
+    if (ta_list)
+        ogs_free(ta_list);
     if (failure_group == NGAP_Cause_PR_NOTHING) {
         amf_gnb_mark_setup_complete(gnb);
         r = ngap_send_ng_setup_response(gnb);
@@ -4904,7 +4859,9 @@ void ngap_handle_ran_configuration_update(
         amf_gnb_t *gnb, ogs_ngap_message_t *message)
 {
     char buf[OGS_ADDRSTRLEN];
-    int i, j, k, r;
+    int i, r;
+    amf_supported_ta_t *ta_list = NULL;
+    int num_of_ta = 0;
 
     NGAP_InitiatingMessage_t *initiatingMessage = NULL;
     NGAP_RANConfigurationUpdate_t *RANConfigurationUpdate = NULL;
@@ -4915,8 +4872,8 @@ void ngap_handle_ran_configuration_update(
     NGAP_SupportedTAList_t *SupportedTAList = NULL;
     NGAP_PagingDRX_t *PagingDRX = NULL;
 
-    NGAP_Cause_PR group = NGAP_Cause_PR_NOTHING;
-    long cause = 0;
+    NGAP_Cause_PR group = NGAP_Cause_PR_protocol;
+    long cause = NGAP_CauseProtocol_semantic_error;
 
     uint32_t gnb_id;
     uint8_t gnb_id_length = 0;
@@ -4953,271 +4910,79 @@ void ngap_handle_ran_configuration_update(
         globalGNB_ID = GlobalRANNodeID->choice.globalGNB_ID;
         if (!globalGNB_ID) {
             ogs_error("No globalGNB_ID");
-            group = NGAP_Cause_PR_protocol;
-            cause = NGAP_CauseProtocol_semantic_error;
-            r = ngap_send_ran_configuration_update_failure(gnb, group, cause);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
+            goto reject;
         }
 
         if (!globalGNB_ID->gNB_ID) {
             ogs_error("No globalGNB_ID");
-            group = NGAP_Cause_PR_protocol;
-            cause = NGAP_CauseProtocol_semantic_error;
-            r = ngap_send_ran_configuration_update_failure(gnb, group, cause);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
+            goto reject;
         }
 
-        if (!gnb_id_length_from_global_gnb_id(globalGNB_ID, &gnb_id_length)) {
-            group = NGAP_Cause_PR_protocol;
-            cause = NGAP_CauseProtocol_semantic_error;
-            r = ngap_send_ran_configuration_update_failure(gnb, group, cause);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
-        }
+        if (!gnb_id_length_from_global_gnb_id(globalGNB_ID, &gnb_id_length))
+            goto reject;
 
         ogs_ngap_GNB_ID_to_uint32(globalGNB_ID->gNB_ID, &gnb_id);
         ogs_debug("    IP[%s] GNB_ID[0x%x] GNB_ID_LENGTH[%d]",
                 OGS_ADDR(gnb->sctp.addr, buf), gnb_id, gnb_id_length);
-
-        ogs_assert(OGS_OK == amf_gnb_set_gnb_id(gnb, gnb_id, gnb_id_length));
     }
 
     if (SupportedTAList) {
-        /* Parse Supported TA */
-        for (i = 0, gnb->num_of_supported_ta_list = 0;
-                i < OGS_ASN_LIST_COUNT(SupportedTAList) &&
-                gnb->num_of_supported_ta_list < OGS_MAX_NUM_OF_SUPPORTED_TA;
-                    i++) {
-            NGAP_SupportedTAItem_t *SupportedTAItem = NULL;
-
-            if (gnb->num_of_supported_ta_list >=
-                    OGS_ARRAY_SIZE(gnb->supported_ta_list)) {
-                ogs_error("OVERFLOW GNB->num_of_supported_ta_list "
-                        "[%d:%d:%d]",
-                        gnb->num_of_supported_ta_list,
-                        OGS_MAX_NUM_OF_SUPPORTED_TA,
-                        (int)OGS_ARRAY_SIZE(gnb->supported_ta_list));
-                break;
-            }
-
-            SupportedTAItem = (NGAP_SupportedTAItem_t *)
-                    OGS_ASN_LIST_GET(SupportedTAList, i);
-            if (!SupportedTAItem) {
-                ogs_error("No SupportedTAItem");
-                group = NGAP_Cause_PR_protocol;
-                cause = NGAP_CauseProtocol_semantic_error;
-                r = ngap_send_ran_configuration_update_failure(
-                        gnb, group, cause);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
-                return;
-            }
-
-            if (!SupportedTAItem->broadcastPLMNList) {
-                ogs_error("No BroadcastPLMNList");
-                group = NGAP_Cause_PR_protocol;
-                cause = NGAP_CauseProtocol_semantic_error;
-                r = ngap_send_ran_configuration_update_failure(
-                        gnb, group, cause);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
-                return;
-            }
-
-            ogs_asn_OCTET_STRING_to_uint24(&SupportedTAItem->tAC,
-                &gnb->supported_ta_list[i].tac);
-
-            ogs_debug("    TAC[%d]", gnb->supported_ta_list[i].tac.v);
-
-            for (j = 0, gnb->supported_ta_list[i].num_of_bplmn_list = 0;
-                    j < OGS_ASN_LIST_COUNT(SupportedTAItem->broadcastPLMNList) &&
-                    gnb->supported_ta_list[i].num_of_bplmn_list <
-                        OGS_MAX_NUM_OF_BPLMN;
-                            j++) {
-
-                NGAP_BroadcastPLMNItem_t *BroadcastPLMNItem = NULL;
-                NGAP_PLMNIdentity_t *pLMNIdentity = NULL;
-
-                if (gnb->supported_ta_list[i].num_of_bplmn_list >=
-                        OGS_ARRAY_SIZE(gnb->supported_ta_list[i].bplmn_list)) {
-                    ogs_error("OVERFLOW GNB->supported_ta_list."
-                            "num_of_bplm_list [%d:%d:%d]",
-                            gnb->supported_ta_list[i].num_of_bplmn_list,
-                            OGS_MAX_NUM_OF_BPLMN,
-                            (int)OGS_ARRAY_SIZE(
-                                gnb->supported_ta_list[i].bplmn_list));
-                    break;
-                }
-
-                BroadcastPLMNItem = (NGAP_BroadcastPLMNItem_t *)
-                        OGS_ASN_LIST_GET(SupportedTAItem->broadcastPLMNList, j);
-                if (!BroadcastPLMNItem) {
-                    ogs_error("No BroadcastPLMNItem");
-                    group = NGAP_Cause_PR_protocol;
-                    cause = NGAP_CauseProtocol_semantic_error;
-                    r = ngap_send_ran_configuration_update_failure(
-                            gnb, group, cause);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-                    return;
-                }
-
-                pLMNIdentity = (NGAP_PLMNIdentity_t *)
-                        &BroadcastPLMNItem->pLMNIdentity;
-                ogs_assert(pLMNIdentity);
-
-                if (pLMNIdentity->size != sizeof(ogs_plmn_id_t)) {
-                    ogs_error("Invalid PLMNIdentity size = %d (expected %d)",
-                            (int)pLMNIdentity->size,
-                            (int)sizeof(ogs_plmn_id_t));
-                    group = NGAP_Cause_PR_protocol;
-                    cause = NGAP_CauseProtocol_semantic_error;
-                    r = ngap_send_ran_configuration_update_failure(
-                            gnb, group, cause);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-                    return;
-                }
-
-                if (!BroadcastPLMNItem->tAISliceSupportList) {
-                    ogs_error("No TAISliceSupportList");
-                    group = NGAP_Cause_PR_protocol;
-                    cause = NGAP_CauseProtocol_semantic_error;
-                    r = ngap_send_ran_configuration_update_failure(
-                            gnb, group, cause);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-                    return;
-                }
-
-                memcpy(&gnb->supported_ta_list[i].bplmn_list[j].plmn_id,
-                        pLMNIdentity->buf, sizeof(ogs_plmn_id_t));
-                ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
-                    ogs_plmn_id_mcc(&gnb->supported_ta_list[i].
-                        bplmn_list[j].plmn_id),
-                    ogs_plmn_id_mnc(&gnb->supported_ta_list[i].
-                        bplmn_list[j].plmn_id));
-
-                for (k = 0, gnb->supported_ta_list[i].
-                                bplmn_list[j].num_of_s_nssai = 0;
-                        k < OGS_ASN_LIST_COUNT(BroadcastPLMNItem->tAISliceSupportList) &&
-                        gnb->supported_ta_list[i].bplmn_list[j].num_of_s_nssai <
-                            OGS_MAX_NUM_OF_SLICE_SUPPORT;
-                                k++) {
-                    NGAP_SliceSupportItem_t *SliceSupportItem = NULL;
-                    NGAP_S_NSSAI_t *s_NSSAI = NULL;
-
-                    if (gnb->supported_ta_list[i].
-                            bplmn_list[j].num_of_s_nssai >=
-                            OGS_ARRAY_SIZE(gnb->supported_ta_list[i].
-                                bplmn_list[j].s_nssai)) {
-                        ogs_error("OVERFLOW GNB->num_of_supported_ta_list."
-                                "bplmn_list.num_of_s_nssai"
-                                "[%d:%d:%d]",
-                                gnb->supported_ta_list[i].bplmn_list[j].
-                                    num_of_s_nssai,
-                                OGS_MAX_NUM_OF_SLICE_SUPPORT,
-                                (int)OGS_ARRAY_SIZE(gnb->supported_ta_list[i].
-                                    bplmn_list[j].s_nssai));
-                        break;
-                    }
-
-                    SliceSupportItem = (NGAP_SliceSupportItem_t *)
-                        OGS_ASN_LIST_GET(BroadcastPLMNItem->tAISliceSupportList, k);
-                    if (!SliceSupportItem) {
-                        ogs_error("No SliceSupportItem");
-                        group = NGAP_Cause_PR_protocol;
-                        cause = NGAP_CauseProtocol_semantic_error;
-                        r = ngap_send_ran_configuration_update_failure(
-                                gnb, group, cause);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
-                        return;
-                    }
-
-                    s_NSSAI = SliceSupportItem->s_NSSAI;
-                    if (!s_NSSAI) {
-                        ogs_error("No S-NSSAI");
-                        group = NGAP_Cause_PR_protocol;
-                        cause = NGAP_CauseProtocol_semantic_error;
-                        r = ngap_send_ran_configuration_update_failure(
-                                gnb, group, cause);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
-                        return;
-                    }
-
-                    ogs_asn_OCTET_STRING_to_uint8(&s_NSSAI->sST,
-                        &gnb->supported_ta_list[i].
-                            bplmn_list[j].s_nssai[k].sst);
-                    if (!s_NSSAI->sD) {
-                        gnb->supported_ta_list[i].bplmn_list[j].
-                            s_nssai[k].sd.v = OGS_S_NSSAI_NO_SD_VALUE;
-                    } else {
-                        ogs_asn_OCTET_STRING_to_uint24(s_NSSAI->sD,
-                        &gnb->supported_ta_list[i].bplmn_list[j].s_nssai[k].sd);
-                    }
-
-                    ogs_debug("    S_NSSAI[SST:%d SD:0x%x]",
-                        gnb->supported_ta_list[i].bplmn_list[j].s_nssai[k].sst,
-                        gnb->supported_ta_list[i].bplmn_list[j].
-                            s_nssai[k].sd.v);
-
-                    gnb->supported_ta_list[i].bplmn_list[j].num_of_s_nssai++;
-                }
-
-                gnb->supported_ta_list[i].num_of_bplmn_list++;
-            }
-
-            gnb->num_of_supported_ta_list++;
-        }
-
-        if (gnb->num_of_supported_ta_list == 0) {
+        num_of_ta = ogs_min(OGS_ASN_LIST_COUNT(SupportedTAList),
+                (int)OGS_ARRAY_SIZE(gnb->supported_ta_list));
+        if (num_of_ta == 0) {
             ogs_warn("RANConfigurationUpdate failure: no supported TA");
             group = NGAP_Cause_PR_protocol;
             cause =
                 NGAP_CauseProtocol_message_not_compatible_with_receiver_state;
-
-            r = ngap_send_ran_configuration_update_failure(gnb, group, cause);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
+            goto reject;
         }
 
-        if (!gnb_has_served_tai(gnb)) {
+        ta_list = ogs_calloc(num_of_ta, sizeof(*ta_list));
+        if (!ta_list) {
+            ogs_error("Cannot allocate supported TA list");
+            group = NGAP_Cause_PR_misc;
+            cause = NGAP_CauseMisc_control_processing_overload;
+            goto reject;
+        }
+        if (!parse_supported_ta_list(SupportedTAList, ta_list, num_of_ta))
+            goto reject;
+
+        if (!gnb_has_served_tai(ta_list, num_of_ta)) {
             ogs_warn("RANConfigurationUpdate failure: "
                     "no advertised TAI matches amf.tai");
             group = NGAP_Cause_PR_misc;
             cause = NGAP_CauseMisc_unknown_PLMN_or_SNPN;
-
-            r = ngap_send_ran_configuration_update_failure(gnb, group, cause);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
+            goto reject;
         }
 
-        if (!s_nssai_is_found(gnb)) {
+        if (!s_nssai_is_found(ta_list, num_of_ta)) {
             ogs_warn("RANConfigurationUpdate failure: "
                     "no advertised S-NSSAI matches amf.plmn_support");
             group = NGAP_Cause_PR_radioNetwork;
             cause = NGAP_CauseRadioNetwork_slice_not_supported;
-
-            r = ngap_send_ran_configuration_update_failure(gnb, group, cause);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
+            goto reject;
         }
+
+        memcpy(gnb->supported_ta_list, ta_list, num_of_ta * sizeof(*ta_list));
+        gnb->num_of_supported_ta_list = num_of_ta;
+        ogs_free(ta_list);
     }
+
+    if (GlobalRANNodeID)
+        ogs_assert(OGS_OK == amf_gnb_set_gnb_id(gnb, gnb_id, gnb_id_length));
 
     if (PagingDRX)
         ogs_debug("    PagingDRX[%ld]", *PagingDRX);
 
     ogs_expect(OGS_OK == ngap_send_ran_configuration_update_ack(gnb));
+    return;
+
+reject:
+    if (ta_list)
+        ogs_free(ta_list);
+    r = ngap_send_ran_configuration_update_failure(gnb, group, cause);
+    ogs_expect(r == OGS_OK);
+    ogs_assert(r != OGS_ERROR);
 }
 
 void ngap_handle_ng_reset(
