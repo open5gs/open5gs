@@ -155,7 +155,11 @@ int amf_nsmf_pdusession_handle_create_sm_context(
              *
              * If [1-SERVER] arrives before [2-CLIENT],
              * there is no sm-context-ref. The PDU session establishment accept
-             * stored in [1-SERVER] is now trasnmitted to gNB.
+             * stored in [1-SERVER] is now transmitted to the gNB.
+             *
+             * Keep the SM context reference if the gNB is gone. The SMF
+             * has created the session, and the AMF needs the reference to
+             * release it if the UE requests the same PDU session ID again.
              */
             r = ngap_send_to_ran_ue(ran_ue,
                     sess->pdu_session_establishment_accept);
@@ -163,19 +167,6 @@ int amf_nsmf_pdusession_handle_create_sm_context(
             ogs_assert(r != OGS_ERROR);
 
             sess->pdu_session_establishment_accept = NULL;
-
-            if (rv != OGS_OK) {
-                ogs_error("[%d:%d] nas_5gs_send_to_gnb() failed",
-                        sess->psi, sess->pti);
-
-                r = nas_5gs_send_back_gsm_message(ran_ue, sess,
-                        OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
-                        AMF_NAS_BACKOFF_TIME);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
-
-                return OGS_ERROR;
-            }
         }
 
     } else {
