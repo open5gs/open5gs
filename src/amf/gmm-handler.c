@@ -915,6 +915,10 @@ ogs_nas_5gmm_cause_t gmm_handle_service_update(
         r = nas_5gs_send_service_accept(amf_ue);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
+
+        /* The Accept can carry setup transfers saved before paging.
+         * A later Service Request must not send them again. */
+        AMF_UE_CLEAR_N2_TRANSFER(amf_ue, pdu_session_resource_setup_request);
     }
 
     return OGS_5GMM_CAUSE_REQUEST_ACCEPTED;

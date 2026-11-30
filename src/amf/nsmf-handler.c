@@ -1187,6 +1187,10 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                 r = nas_5gs_send_service_accept(amf_ue);
                 ogs_expect(r == OGS_OK);
                 ogs_assert(r != OGS_ERROR);
+
+                /* Reactivation may have succeeded for other sessions. */
+                AMF_UE_CLEAR_N2_TRANSFER(
+                        amf_ue, pdu_session_resource_setup_request);
             }
 
             return OGS_OK;
@@ -1365,6 +1369,9 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                     r = nas_5gs_send_registration_accept(amf_ue);
                     ogs_expect(r == OGS_OK);
                     ogs_assert(r != OGS_ERROR);
+
+                    AMF_UE_CLEAR_N2_TRANSFER(
+                            amf_ue, pdu_session_resource_setup_request);
                 }
             } else {
                 ogs_warn("[%s] RAN-NG Context has already been removed",
@@ -1385,6 +1392,9 @@ int amf_nsmf_pdusession_handle_release_sm_context(
             r = nas_5gs_send_service_accept(amf_ue);
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
+
+            AMF_UE_CLEAR_N2_TRANSFER(
+                    amf_ue, pdu_session_resource_setup_request);
         }
 
     } else {
