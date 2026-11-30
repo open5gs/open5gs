@@ -95,7 +95,7 @@ Things to know:
 - **Only `qos` and `flow` are read.** Any other key in a rule, for example `name`, is skipped and the log shows `unknown key`.
 - **QCI and all three ARP values are mandatory.** If `qos.index`, `arp.priority_level`, `arp.pre_emption_capability` or `arp.pre_emption_vulnerability` is missing, the rule is not installed and the log shows `Mandatory is MISSING - QCI[..], ARP[..:..:..]`.
 - **`direction` must be 1 (downlink) or 2 (uplink).** Any other value stops the configuration from loading with `Unknown Direction`. A flow without both `direction` and `description` is ignored.
-- **Limits:** up to 8 PCC rules per session. A 9th rule in the YAML is not skipped: it fails an assertion and the daemon aborts at startup.
+- **Limits:** up to 8 PCC rules per session and up to 15 flows per rule. A 9th rule is not skipped: the configuration does not load and the log shows `Too many PCC rules`. A 16th flow does the same with `Too many flows in a PCC rule`.
 
 ## 3. How the rules are named
 

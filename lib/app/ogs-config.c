@@ -1324,12 +1324,18 @@ int ogs_app_parse_session_conf(
                 do {
                     ogs_pcc_rule_t *pcc_rule = NULL;
 
-                    ogs_assert(session_data->num_of_pcc_rule <
-                            OGS_MAX_NUM_OF_PCC_RULE);
+                    OGS_YAML_ARRAY_NEXT(&pcc_rule_array, &pcc_rule_iter);
+
+                    /* Checked after OGS_YAML_ARRAY_NEXT(), which leaves
+                     * the loop at the end of the list */
+                    if (session_data->num_of_pcc_rule >=
+                            OGS_MAX_NUM_OF_PCC_RULE) {
+                        ogs_error("Too many PCC rules [DNN:%s], "
+                                "up to %d", name, OGS_MAX_NUM_OF_PCC_RULE);
+                        return OGS_ERROR;
+                    }
                     pcc_rule = &session_data->
                         pcc_rule[session_data->num_of_pcc_rule];
-
-                    OGS_YAML_ARRAY_NEXT(&pcc_rule_array, &pcc_rule_iter);
                     while (ogs_yaml_iter_next(&pcc_rule_iter)) {
                         const char *pcc_rule_key =
                             ogs_yaml_iter_key(&pcc_rule_iter);
@@ -1346,11 +1352,17 @@ int ogs_app_parse_session_conf(
                             do {
                                 ogs_flow_t *flow = NULL;
 
-                                ogs_assert(pcc_rule->num_of_flow <
-                                        OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE);
-                                flow = &pcc_rule->flow[pcc_rule->num_of_flow];
-
                                 OGS_YAML_ARRAY_NEXT(&flow_array, &flow_iter);
+
+                                if (pcc_rule->num_of_flow >=
+                                        OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE) {
+                                    ogs_error("Too many flows in a PCC rule "
+                                            "[DNN:%s], up to %d", name,
+                                            OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE);
+                                    OGS_PCC_RULE_FREE(pcc_rule);
+                                    return OGS_ERROR;
+                                }
+                                flow = &pcc_rule->flow[pcc_rule->num_of_flow];
                                 while (ogs_yaml_iter_next(&flow_iter)) {
                                     const char *flow_key =
                                         ogs_yaml_iter_key(&flow_iter);

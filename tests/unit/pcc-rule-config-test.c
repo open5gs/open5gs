@@ -68,8 +68,8 @@ static const char *partial_flows =
     "          - direction: 2\n"
     "          - description: \"permit out udp from 10.0.0.3 to assigned\"\n";
 
-static ogs_session_data_t *parse(abts_case *tc, const char *yaml,
-        yaml_document_t *document)
+static ogs_session_data_t *parse_rv(abts_case *tc, const char *yaml,
+        yaml_document_t *document, int expected)
 {
     yaml_parser_t parser;
     ogs_yaml_iter_t iter;
@@ -107,15 +107,51 @@ static ogs_session_data_t *parse(abts_case *tc, const char *yaml,
     rv = ogs_yaml_iter_next(&iter);
     ABTS_TRUE(tc, rv);
 
-    /* The skipped rules log a warning; keep the test output clean */
-    ogs_log_set_domain_level(__ogs_app_domain, OGS_LOG_ERROR);
+    /* The skipped rules log a warning and the rejected configs an error;
+     * keep the test output clean */
+    ogs_log_set_domain_level(__ogs_app_domain,
+            expected == OGS_OK ? OGS_LOG_ERROR : OGS_LOG_FATAL);
     rv = ogs_app_parse_session_conf(&iter, slice_conf);
     ogs_log_set_domain_level(__ogs_app_domain, level);
-    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+    ABTS_INT_EQUAL(tc, expected, rv);
+    if (rv != OGS_OK)
+        return NULL;
 
     session_conf = ogs_app_session_conf_find_by_dnn(slice_conf, "internet");
     ABTS_PTR_NOTNULL(tc, session_conf);
     return session_conf ? &session_conf->data : NULL;
+}
+
+static ogs_session_data_t *parse(abts_case *tc, const char *yaml,
+        yaml_document_t *document)
+{
+    return parse_rv(tc, yaml, document, OGS_OK);
+}
+
+/* A session with num_of_rule complete rules, the first with num_of_flow
+ * flows */
+static char *rules_yaml(int num_of_rule, int num_of_flow)
+{
+    char *yaml = ogs_strdup(SESSION_HEAD);
+    int i, j;
+
+    for (i = 0; i < num_of_rule; i++) {
+        yaml = ogs_mstrcatf(yaml,
+                "      - qos:\n"
+                "          index: 5\n"
+                "          " FULL_ARP "\n");
+        if (i == 0 && num_of_flow) {
+            yaml = ogs_mstrcatf(yaml, "        flow:\n");
+            for (j = 0; j < num_of_flow; j++)
+                yaml = ogs_mstrcatf(yaml,
+                        "          - direction: 2\n"
+                        "            description: "
+                        "\"permit out udp from 10.0.0.%d to assigned\"\n",
+                        j + 1);
+        }
+    }
+
+    return yaml;
 }
 
 static void pcc_rule_skipped_rule_flows(abts_case *tc, void *data)
@@ -167,6 +203,71 @@ static void pcc_rule_partial_flows(abts_case *tc, void *data)
     ogs_app_config_final();
 }
 
+/* OGS_MAX_NUM_OF_PCC_RULE rules are accepted */
+static void pcc_rule_max_rules(abts_case *tc, void *data)
+{
+    yaml_document_t document;
+    ogs_session_data_t *session_data;
+    char *yaml = rules_yaml(OGS_MAX_NUM_OF_PCC_RULE, 0);
+
+    ogs_app_config_init();
+    session_data = parse(tc, yaml, &document);
+    if (session_data) {
+        ABTS_INT_EQUAL(tc, OGS_MAX_NUM_OF_PCC_RULE,
+                session_data->num_of_pcc_rule);
+        ABTS_STR_EQUAL(tc, "internet-g8",
+                session_data->pcc_rule[OGS_MAX_NUM_OF_PCC_RULE-1].name);
+    }
+    yaml_document_delete(&document);
+    ogs_app_config_final();
+    ogs_free(yaml);
+}
+
+/* One rule more than OGS_MAX_NUM_OF_PCC_RULE is a config error */
+static void pcc_rule_too_many_rules(abts_case *tc, void *data)
+{
+    yaml_document_t document;
+    char *yaml = rules_yaml(OGS_MAX_NUM_OF_PCC_RULE+1, 0);
+
+    ogs_app_config_init();
+    parse_rv(tc, yaml, &document, OGS_ERROR);
+    yaml_document_delete(&document);
+    ogs_app_config_final();
+    ogs_free(yaml);
+}
+
+/* OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE flows are accepted */
+static void pcc_rule_max_flows(abts_case *tc, void *data)
+{
+    yaml_document_t document;
+    ogs_session_data_t *session_data;
+    char *yaml = rules_yaml(1, OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE);
+
+    ogs_app_config_init();
+    session_data = parse(tc, yaml, &document);
+    if (session_data) {
+        ABTS_INT_EQUAL(tc, 1, session_data->num_of_pcc_rule);
+        ABTS_INT_EQUAL(tc, OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE,
+                session_data->pcc_rule[0].num_of_flow);
+    }
+    yaml_document_delete(&document);
+    ogs_app_config_final();
+    ogs_free(yaml);
+}
+
+/* One flow more than OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE is a config error */
+static void pcc_rule_too_many_flows(abts_case *tc, void *data)
+{
+    yaml_document_t document;
+    char *yaml = rules_yaml(1, OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE+1);
+
+    ogs_app_config_init();
+    parse_rv(tc, yaml, &document, OGS_ERROR);
+    yaml_document_delete(&document);
+    ogs_app_config_final();
+    ogs_free(yaml);
+}
+
 abts_suite *test_pcc_rule_config(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
@@ -174,6 +275,10 @@ abts_suite *test_pcc_rule_config(abts_suite *suite)
     abts_run_test(suite, pcc_rule_skipped_rule_flows, NULL);
     abts_run_test(suite, pcc_rule_skipped_rule_qos, NULL);
     abts_run_test(suite, pcc_rule_partial_flows, NULL);
+    abts_run_test(suite, pcc_rule_max_rules, NULL);
+    abts_run_test(suite, pcc_rule_too_many_rules, NULL);
+    abts_run_test(suite, pcc_rule_max_flows, NULL);
+    abts_run_test(suite, pcc_rule_too_many_flows, NULL);
 
     return suite;
 }
