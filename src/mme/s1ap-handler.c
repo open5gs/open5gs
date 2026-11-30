@@ -1079,6 +1079,28 @@ void s1ap_handle_ue_capability_info_indication(
     }
 }
 
+typedef struct enb_s1u_endpoint_s {
+    mme_bearer_t *bearer;
+    uint32_t teid;
+    ogs_ip_t ip;
+} enb_s1u_endpoint_t;
+
+static void apply_enb_s1u_endpoint(
+        mme_ue_t *mme_ue, const enb_s1u_endpoint_t *endpoint)
+{
+    mme_bearer_t *bearer = endpoint->bearer;
+
+    bearer->enb_s1u_teid = endpoint->teid;
+    bearer->enb_s1u_ip = endpoint->ip;
+
+    ogs_debug("UE[%s] EBI[%d] Update enb_s1u_teid = 0x%x",
+            mme_ue->imsi_bcd, bearer->ebi, bearer->enb_s1u_teid);
+    ogs_debug("    IPv4(%d): 0x%x",
+            bearer->enb_s1u_ip.ipv4, bearer->enb_s1u_ip.addr);
+    ogs_debug("    IPv6(%d):", bearer->enb_s1u_ip.ipv6);
+    ogs_log_hexdump(OGS_LOG_DEBUG, bearer->enb_s1u_ip.addr6, OGS_IPV6_LEN);
+}
+
 void s1ap_handle_initial_context_setup_response(
         mme_enb_t *enb, ogs_s1ap_message_t *message)
 {
@@ -1173,10 +1195,21 @@ void s1ap_handle_initial_context_setup_response(
 
     if (E_RABSetupListCtxtSURes) {
         int uli_presence = 0;
+        enb_s1u_endpoint_t endpoints[S1AP_maxnoofE_RABs];
+        int num_endpoints;
 
-        ogs_list_init(&mme_ue->bearer_to_modify_list);
+        /* A rejected list must leave the current bearer endpoints intact. */
+        num_endpoints = OGS_ASN_LIST_COUNT(E_RABSetupListCtxtSURes);
+        if (num_endpoints > (int)OGS_ARRAY_SIZE(endpoints)) {
+            ogs_error("Too many E-RAB items [%d]", num_endpoints);
+            r = s1ap_send_error_indication2(mme_ue,
+                    S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return;
+        }
 
-        for (i = 0; i < OGS_ASN_LIST_COUNT(E_RABSetupListCtxtSURes); i++) {
+        for (i = 0; i < num_endpoints; i++) {
             S1AP_E_RABSetupItemCtxtSUResIEs_t *item = NULL;
             S1AP_E_RABSetupItemCtxtSURes_t *e_rab = NULL;
 
@@ -1213,10 +1246,10 @@ void s1ap_handle_initial_context_setup_response(
                 return;
             }
 
-            if (e_rab->gTP_TEID.size != sizeof(bearer->enb_s1u_teid)) {
+            if (e_rab->gTP_TEID.size != sizeof(endpoints[i].teid)) {
                 ogs_error("Invalid e_rab->gTP_TEID.size = %d (expected %d)",
                         (int)e_rab->gTP_TEID.size,
-                        (int)sizeof(bearer->enb_s1u_teid));
+                        (int)sizeof(endpoints[i].teid));
                 r = s1ap_send_error_indication2(mme_ue,
                         S1AP_Cause_PR_protocol,
                         S1AP_CauseProtocol_semantic_error);
@@ -1224,15 +1257,9 @@ void s1ap_handle_initial_context_setup_response(
                 ogs_assert(r != OGS_ERROR);
                 return;
             }
-            memcpy(&bearer->enb_s1u_teid, e_rab->gTP_TEID.buf,
-                    sizeof(bearer->enb_s1u_teid));
-            bearer->enb_s1u_teid = be32toh(bearer->enb_s1u_teid);
-
-            ogs_debug("UE[%s] EBI[%d] Update enb_s1u_teid = 0x%x",
-                    mme_ue->imsi_bcd, bearer->ebi, bearer->enb_s1u_teid);
 
             rv = ogs_asn_BIT_STRING_to_ip(
-                    &e_rab->transportLayerAddress, &bearer->enb_s1u_ip);
+                    &e_rab->transportLayerAddress, &endpoints[i].ip);
             if (rv != OGS_OK) {
                 ogs_error("No transportLayerAddress [%d]",
                         (int)e_rab->e_RAB_ID);
@@ -1244,14 +1271,21 @@ void s1ap_handle_initial_context_setup_response(
                 return;
             }
 
+            endpoints[i].bearer = bearer;
+            memcpy(&endpoints[i].teid, e_rab->gTP_TEID.buf,
+                    sizeof(endpoints[i].teid));
+            endpoints[i].teid = be32toh(endpoints[i].teid);
+
             ogs_log_hexdump(OGS_LOG_DEBUG,
                     e_rab->transportLayerAddress.buf,
                     e_rab->transportLayerAddress.size);
-            ogs_debug("    IPv4(%d): 0x%x",
-                    bearer->enb_s1u_ip.ipv4, bearer->enb_s1u_ip.addr);
-            ogs_debug("    IPv6(%d):", bearer->enb_s1u_ip.ipv6);
-            ogs_log_hexdump(OGS_LOG_DEBUG,
-                    bearer->enb_s1u_ip.addr6, OGS_IPV6_LEN);
+        }
+
+        ogs_list_init(&mme_ue->bearer_to_modify_list);
+        for (i = 0; i < num_endpoints; i++) {
+            mme_bearer_t *bearer = endpoints[i].bearer;
+
+            apply_enb_s1u_endpoint(mme_ue, &endpoints[i]);
 
             if (OGS_FSM_CHECK(&bearer->sm, esm_state_active)) {
                 ogs_debug("    NAS_EPS Type[%d]", mme_ue->nas_eps.type);
@@ -1266,7 +1300,7 @@ void s1ap_handle_initial_context_setup_response(
                             &mme_ue->bearer_to_modify_list,
                             &bearer->to_modify_node);
                 else
-                    ogs_warn("Bearer [%d] Duplicated", (int)e_rab->e_RAB_ID);
+                    ogs_warn("Bearer [%d] Duplicated", bearer->ebi);
             }
         }
 
@@ -1660,6 +1694,7 @@ void s1ap_handle_e_rab_setup_response(
         for (i = 0; i < OGS_ASN_LIST_COUNT(E_RABSetupListBearerSURes); i++) {
             S1AP_E_RABSetupItemBearerSUResIEs_t *item = NULL;
             S1AP_E_RABSetupItemBearerSURes_t *e_rab = NULL;
+            enb_s1u_endpoint_t endpoint;
 
             item = OGS_ASN_LIST_GET(E_RABSetupListBearerSURes, i);
             if (!item) {
@@ -1703,12 +1738,11 @@ void s1ap_handle_e_rab_setup_response(
                         bearer->ebi);
                 continue;
             }
-            bearer->e_rab_setup_request_pending = false;
 
-            if (e_rab->gTP_TEID.size != sizeof(bearer->enb_s1u_teid)) {
+            if (e_rab->gTP_TEID.size != sizeof(endpoint.teid)) {
                 ogs_error("Invalid e_rab->gTP_TEID.size = %d (expected %d)",
                         (int)e_rab->gTP_TEID.size,
-                        (int)sizeof(bearer->enb_s1u_teid));
+                        (int)sizeof(endpoint.teid));
                 r = s1ap_send_error_indication2(mme_ue,
                         S1AP_Cause_PR_protocol,
                         S1AP_CauseProtocol_semantic_error);
@@ -1716,15 +1750,9 @@ void s1ap_handle_e_rab_setup_response(
                 ogs_assert(r != OGS_ERROR);
                 return;
             }
-            memcpy(&bearer->enb_s1u_teid, e_rab->gTP_TEID.buf,
-                    sizeof(bearer->enb_s1u_teid));
-            bearer->enb_s1u_teid = be32toh(bearer->enb_s1u_teid);
-
-            ogs_debug("UE[%s] EBI[%d] Update enb_s1u_teid = 0x%x",
-                    mme_ue->imsi_bcd, bearer->ebi, bearer->enb_s1u_teid);
 
             rv = ogs_asn_BIT_STRING_to_ip(
-                    &e_rab->transportLayerAddress, &bearer->enb_s1u_ip);
+                    &e_rab->transportLayerAddress, &endpoint.ip);
             if (rv != OGS_OK) {
                 ogs_error("No transportLayerAddress [%d]",
                         (int)e_rab->e_RAB_ID);
@@ -1736,14 +1764,17 @@ void s1ap_handle_e_rab_setup_response(
                 return;
             }
 
+            endpoint.bearer = bearer;
+            memcpy(&endpoint.teid, e_rab->gTP_TEID.buf,
+                    sizeof(endpoint.teid));
+            endpoint.teid = be32toh(endpoint.teid);
+
             ogs_log_hexdump(OGS_LOG_DEBUG,
                     e_rab->transportLayerAddress.buf,
                     e_rab->transportLayerAddress.size);
-            ogs_debug("    IPv4(%d): 0x%x",
-                    bearer->enb_s1u_ip.ipv4, bearer->enb_s1u_ip.addr);
-            ogs_debug("    IPv6(%d):", bearer->enb_s1u_ip.ipv6);
-            ogs_log_hexdump(OGS_LOG_DEBUG,
-                    bearer->enb_s1u_ip.addr6, OGS_IPV6_LEN);
+
+            apply_enb_s1u_endpoint(mme_ue, &endpoint);
+            bearer->e_rab_setup_request_pending = false;
 
             if (OGS_FSM_CHECK(&bearer->sm, esm_state_active)) {
                 linked_bearer = mme_linked_bearer(bearer);
@@ -2379,6 +2410,8 @@ void s1ap_handle_e_rab_modification_indication(
 {
     char buf[OGS_ADDRSTRLEN];
     int i, r, rv;
+    enb_s1u_endpoint_t endpoints[S1AP_maxnoofE_RABs];
+    int num_endpoints;
 
     S1AP_InitiatingMessage_t *initiatingMessage = NULL;
     S1AP_E_RABModificationIndication_t *E_RABModificationIndication = NULL;
@@ -2462,9 +2495,18 @@ void s1ap_handle_e_rab_modification_indication(
         return;
     }
 
-    ogs_list_init(&mme_ue->bearer_to_modify_list);
+    /* A rejected list must leave the current bearer endpoints intact. */
+    num_endpoints = OGS_ASN_LIST_COUNT(E_RABToBeModifiedListBearerModInd);
+    if (num_endpoints > (int)OGS_ARRAY_SIZE(endpoints)) {
+        ogs_error("Too many E-RAB items [%d]", num_endpoints);
+        r = s1ap_send_error_indication2(mme_ue,
+                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
+        return;
+    }
 
-    for (i = 0; i < OGS_ASN_LIST_COUNT(E_RABToBeModifiedListBearerModInd); i++) {
+    for (i = 0; i < num_endpoints; i++) {
         S1AP_E_RABToBeModifiedItemBearerModIndIEs_t *item = NULL;
         S1AP_E_RABToBeModifiedItemBearerModInd_t *e_rab = NULL;
 
@@ -2501,10 +2543,10 @@ void s1ap_handle_e_rab_modification_indication(
             return;
         }
 
-        if (e_rab->dL_GTP_TEID.size != sizeof(bearer->enb_s1u_teid)) {
+        if (e_rab->dL_GTP_TEID.size != sizeof(endpoints[i].teid)) {
             ogs_error("Invalid e_rab->dL_GTP_TEID.size = %d (expected %d)",
                     (int)e_rab->dL_GTP_TEID.size,
-                    (int)sizeof(bearer->enb_s1u_teid));
+                    (int)sizeof(endpoints[i].teid));
             r = s1ap_send_error_indication2(mme_ue,
                     S1AP_Cause_PR_protocol,
                     S1AP_CauseProtocol_semantic_error);
@@ -2512,15 +2554,9 @@ void s1ap_handle_e_rab_modification_indication(
             ogs_assert(r != OGS_ERROR);
             return;
         }
-        memcpy(&bearer->enb_s1u_teid, e_rab->dL_GTP_TEID.buf,
-                sizeof(bearer->enb_s1u_teid));
-        bearer->enb_s1u_teid = be32toh(bearer->enb_s1u_teid);
-
-        ogs_debug("UE[%s] EBI[%d] Update enb_s1u_teid = 0x%x",
-                mme_ue->imsi_bcd, bearer->ebi, bearer->enb_s1u_teid);
 
         rv = ogs_asn_BIT_STRING_to_ip(
-                &e_rab->transportLayerAddress, &bearer->enb_s1u_ip);
+                &e_rab->transportLayerAddress, &endpoints[i].ip);
         if (rv != OGS_OK) {
             ogs_error("No transportLayerAddress [%d]",
                     (int)e_rab->e_RAB_ID);
@@ -2532,14 +2568,21 @@ void s1ap_handle_e_rab_modification_indication(
             return;
         }
 
+        endpoints[i].bearer = bearer;
+        memcpy(&endpoints[i].teid, e_rab->dL_GTP_TEID.buf,
+                sizeof(endpoints[i].teid));
+        endpoints[i].teid = be32toh(endpoints[i].teid);
+
         ogs_log_hexdump(OGS_LOG_DEBUG,
                 e_rab->transportLayerAddress.buf,
                 e_rab->transportLayerAddress.size);
-        ogs_debug("    IPv4(%d): 0x%x",
-                bearer->enb_s1u_ip.ipv4, bearer->enb_s1u_ip.addr);
-        ogs_debug("    IPv6(%d):", bearer->enb_s1u_ip.ipv6);
-        ogs_log_hexdump(OGS_LOG_DEBUG,
-                bearer->enb_s1u_ip.addr6, OGS_IPV6_LEN);
+    }
+
+    ogs_list_init(&mme_ue->bearer_to_modify_list);
+    for (i = 0; i < num_endpoints; i++) {
+        mme_bearer_t *bearer = endpoints[i].bearer;
+
+        apply_enb_s1u_endpoint(mme_ue, &endpoints[i]);
 
         if (ogs_list_exists(
                     &mme_ue->bearer_to_modify_list,
@@ -2547,7 +2590,7 @@ void s1ap_handle_e_rab_modification_indication(
             ogs_list_add(
                     &mme_ue->bearer_to_modify_list, &bearer->to_modify_node);
         else
-            ogs_warn("Bearer [%d] Duplicated", (int)e_rab->e_RAB_ID);
+            ogs_warn("Bearer [%d] Duplicated", bearer->ebi);
     }
 
     if (ogs_list_count(&mme_ue->bearer_to_modify_list)) {
@@ -2732,6 +2775,8 @@ void s1ap_handle_path_switch_request(
         mme_enb_t *enb, ogs_s1ap_message_t *message)
 {
     int i, r, rv;
+    enb_s1u_endpoint_t endpoints[S1AP_maxnoofE_RABs];
+    int num_endpoints;
     char buf[OGS_ADDRSTRLEN];
 
     S1AP_InitiatingMessage_t *initiatingMessage = NULL;
@@ -3086,6 +3131,91 @@ void s1ap_handle_path_switch_request(
         ue_security_capability_mismatch = true;
     }
 
+    /* Validate all E-RABs before switching the serving eNB. */
+    num_endpoints = OGS_ASN_LIST_COUNT(E_RABToBeSwitchedDLList);
+    if (num_endpoints > (int)OGS_ARRAY_SIZE(endpoints)) {
+        ogs_error("Too many E-RAB items [%d]", num_endpoints);
+        r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID,
+                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
+        return;
+    }
+
+    for (i = 0; i < num_endpoints; i++) {
+        S1AP_E_RABToBeSwitchedDLItemIEs_t *item = NULL;
+        S1AP_E_RABToBeSwitchedDLItem_t *e_rab = NULL;
+
+        mme_bearer_t *bearer = NULL;
+
+        item = OGS_ASN_LIST_GET(E_RABToBeSwitchedDLList, i);
+        if (!item) {
+            ogs_error("No S1AP_E_RABToBeSwitchedDLItemIEs_t");
+            r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID,
+                    ENB_UE_S1AP_ID, S1AP_Cause_PR_protocol,
+                    S1AP_CauseProtocol_semantic_error);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return;
+        }
+
+        e_rab = item->value.choice.E_RABToBeSwitchedDLItem;
+        if (!e_rab) {
+            ogs_error("No E_RABToBeSwitchedDLItem");
+            r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID,
+                    ENB_UE_S1AP_ID, S1AP_Cause_PR_protocol,
+                    S1AP_CauseProtocol_semantic_error);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return;
+        }
+
+        bearer = mme_bearer_find_by_ue_ebi(mme_ue, e_rab->e_RAB_ID);
+        if (!bearer) {
+            ogs_error("No Bearer [%d]", (int)e_rab->e_RAB_ID);
+            r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID,
+                    ENB_UE_S1AP_ID, S1AP_Cause_PR_radioNetwork,
+                    S1AP_CauseRadioNetwork_unknown_E_RAB_ID);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return;
+        }
+
+        if (e_rab->gTP_TEID.size != sizeof(endpoints[i].teid)) {
+            ogs_error("Invalid e_rab->gTP_TEID.size = %d (expected %d)",
+                    (int)e_rab->gTP_TEID.size,
+                    (int)sizeof(endpoints[i].teid));
+            r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID,
+                    ENB_UE_S1AP_ID, S1AP_Cause_PR_protocol,
+                    S1AP_CauseProtocol_semantic_error);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return;
+        }
+
+        rv = ogs_asn_BIT_STRING_to_ip(
+                &e_rab->transportLayerAddress, &endpoints[i].ip);
+        if (rv != OGS_OK) {
+            ogs_error("No transportLayerAddress [%d]",
+                    (int)e_rab->e_RAB_ID);
+            r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID,
+                    ENB_UE_S1AP_ID, S1AP_Cause_PR_protocol,
+                    S1AP_CauseProtocol_abstract_syntax_error_falsely_constructed_message);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return;
+        }
+
+        endpoints[i].bearer = bearer;
+        memcpy(&endpoints[i].teid, e_rab->gTP_TEID.buf,
+                sizeof(endpoints[i].teid));
+        endpoints[i].teid = be32toh(endpoints[i].teid);
+
+        ogs_log_hexdump(OGS_LOG_DEBUG,
+                e_rab->transportLayerAddress.buf,
+                e_rab->transportLayerAddress.size);
+    }
+
     /* Update ENB-UE-S1AP-ID */
     enb_ue->enb_ue_s1ap_id = *ENB_UE_S1AP_ID;
 
@@ -3137,83 +3267,10 @@ void s1ap_handle_path_switch_request(
     }
 
     ogs_list_init(&mme_ue->bearer_to_modify_list);
+    for (i = 0; i < num_endpoints; i++) {
+        mme_bearer_t *bearer = endpoints[i].bearer;
 
-    for (i = 0; i < OGS_ASN_LIST_COUNT(E_RABToBeSwitchedDLList); i++) {
-        S1AP_E_RABToBeSwitchedDLItemIEs_t *item = NULL;
-        S1AP_E_RABToBeSwitchedDLItem_t *e_rab = NULL;
-
-        mme_bearer_t *bearer = NULL;
-
-        item = OGS_ASN_LIST_GET(E_RABToBeSwitchedDLList, i);
-        if (!item) {
-            ogs_error("No S1AP_E_RABToBeSwitchedDLItemIEs_t");
-            r = s1ap_send_error_indication2(mme_ue,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
-        }
-
-        e_rab = item->value.choice.E_RABToBeSwitchedDLItem;
-        if (!e_rab) {
-            ogs_error("No E_RABToBeSwitchedDLItem");
-            r = s1ap_send_error_indication2(mme_ue,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
-        }
-
-        bearer = mme_bearer_find_by_ue_ebi(mme_ue, e_rab->e_RAB_ID);
-        if (!bearer) {
-            ogs_error("No Bearer [%d]", (int)e_rab->e_RAB_ID);
-            r = s1ap_send_error_indication2(mme_ue,
-                    S1AP_Cause_PR_radioNetwork,
-                    S1AP_CauseRadioNetwork_unknown_E_RAB_ID);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
-        }
-
-        if (e_rab->gTP_TEID.size != sizeof(bearer->enb_s1u_teid)) {
-            ogs_error("Invalid e_rab->gTP_TEID.size = %d (expected %d)",
-                    (int)e_rab->gTP_TEID.size,
-                    (int)sizeof(bearer->enb_s1u_teid));
-            r = s1ap_send_error_indication2(mme_ue,
-                    S1AP_Cause_PR_protocol,
-                    S1AP_CauseProtocol_semantic_error);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
-        }
-        memcpy(&bearer->enb_s1u_teid, e_rab->gTP_TEID.buf,
-                sizeof(bearer->enb_s1u_teid));
-        bearer->enb_s1u_teid = be32toh(bearer->enb_s1u_teid);
-
-        ogs_debug("UE[%s] EBI[%d] Update enb_s1u_teid = 0x%x",
-                mme_ue->imsi_bcd, bearer->ebi, bearer->enb_s1u_teid);
-
-        rv = ogs_asn_BIT_STRING_to_ip(
-                &e_rab->transportLayerAddress, &bearer->enb_s1u_ip);
-        if (rv != OGS_OK) {
-            ogs_error("No transportLayerAddress [%d]",
-                    (int)e_rab->e_RAB_ID);
-            r = s1ap_send_error_indication2(mme_ue,
-                    S1AP_Cause_PR_protocol,
-                    S1AP_CauseProtocol_abstract_syntax_error_falsely_constructed_message);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
-        }
-
-        ogs_log_hexdump(OGS_LOG_DEBUG,
-                e_rab->transportLayerAddress.buf,
-                e_rab->transportLayerAddress.size);
-        ogs_debug("    IPv4(%d): 0x%x",
-                bearer->enb_s1u_ip.ipv4, bearer->enb_s1u_ip.addr);
-        ogs_debug("    IPv6(%d):", bearer->enb_s1u_ip.ipv6);
-        ogs_log_hexdump(OGS_LOG_DEBUG,
-                bearer->enb_s1u_ip.addr6, OGS_IPV6_LEN);
+        apply_enb_s1u_endpoint(mme_ue, &endpoints[i]);
 
         if (ogs_list_exists(
                     &mme_ue->bearer_to_modify_list,
@@ -3221,7 +3278,7 @@ void s1ap_handle_path_switch_request(
             ogs_list_add(
                     &mme_ue->bearer_to_modify_list, &bearer->to_modify_node);
         else
-            ogs_warn("Bearer [%d] Duplicated", (int)e_rab->e_RAB_ID);
+            ogs_warn("Bearer [%d] Duplicated", bearer->ebi);
     }
 
     /*
