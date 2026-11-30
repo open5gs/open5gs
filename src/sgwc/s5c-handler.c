@@ -96,6 +96,9 @@ void sgwc_s5c_handle_create_session_response(
     uint8_t session_cause = OGS_GTP2_CAUSE_UNDEFINED_VALUE;
     uint8_t bearer_cause = OGS_GTP2_CAUSE_UNDEFINED_VALUE;
 
+    uint8_t request_type;
+    ogs_pool_id_t sess_id;
+    sgwc_sess_t *request_sess = NULL;
     sgwc_ue_t *sgwc_ue = NULL;
     sgwc_bearer_t *bearer = NULL;
     sgwc_tunnel_t *ul_tunnel = NULL;
@@ -120,15 +123,23 @@ void sgwc_s5c_handle_create_session_response(
      * Check Transaction
      ********************/
     ogs_assert(s5c_xact);
+    request_type = s5c_xact->seq[0].type;
+    sess_id = OGS_POINTER_TO_UINT(s5c_xact->data);
     s11_xact = ogs_gtp_xact_find_by_id(s5c_xact->assoc_xact_id);
 
     rv = ogs_gtp_xact_commit(s5c_xact);
     ogs_expect(rv == OGS_OK);
 
-    if (!s11_xact) {
-        ogs_error("No S11 Transaction (assoc_xact_id=%u)",
-                s5c_xact->assoc_xact_id);
+    if (request_type != OGS_GTP2_CREATE_SESSION_REQUEST_TYPE) {
+        ogs_error("Unexpected S5-C request type [%u]", request_type);
         return;
+    }
+
+    /* Only the session that initiated this request can be rolled back. */
+    request_sess = sgwc_sess_find_by_id(sess_id);
+    if (!s11_xact) {
+        ogs_error("No S11 Transaction");
+        goto cleanup;
     }
 
     /************************
@@ -147,19 +158,15 @@ void sgwc_s5c_handle_create_session_response(
      ************************/
     cause_value = OGS_GTP2_CAUSE_REQUEST_ACCEPTED;
 
-    if (!sess) {
-        ogs_error("No Context in TEID [Cause:%d]", session_cause);
-        cause_value = OGS_GTP2_CAUSE_CONTEXT_NOT_FOUND;
-    } else {
-        sgwc_ue = sgwc_ue_find_by_id(sess->sgwc_ue_id);
+    if (request_sess) {
+        sgwc_ue = sgwc_ue_find_by_id(request_sess->sgwc_ue_id);
         ogs_assert(sgwc_ue);
     }
 
-    if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
-        ogs_gtp_send_error_message(
-                s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
-                OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE, cause_value);
-        return;
+    if (!sess || sess != request_sess) {
+        ogs_error("No matching session for TEID [Cause:%d]", session_cause);
+        cause_value = OGS_GTP2_CAUSE_CONTEXT_NOT_FOUND;
+        goto cleanup;
     }
 
     /*****************************************
@@ -199,12 +206,8 @@ void sgwc_s5c_handle_create_session_response(
         cause_value = OGS_GTP2_CAUSE_CONDITIONAL_IE_MISSING;
     }
 
-    if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
-        ogs_gtp_send_error_message(
-                s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
-                OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE, cause_value);
-        return;
-    }
+    if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED)
+        goto cleanup;
 
     /********************
      * Check Cause Value
@@ -225,10 +228,8 @@ void sgwc_s5c_handle_create_session_response(
         bearer_cause = cause->value;
         if (bearer_cause != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
             ogs_error("GTP Bearer Cause [VALUE:%d]", bearer_cause);
-            ogs_gtp_send_error_message(
-                    s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
-                    OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE, bearer_cause);
-            return;
+            cause_value = bearer_cause;
+            goto cleanup;
         }
     }
 
@@ -239,10 +240,8 @@ void sgwc_s5c_handle_create_session_response(
         session_cause !=
             OGS_GTP2_CAUSE_NEW_PDN_TYPE_DUE_TO_SINGLE_ADDRESS_BEARER_ONLY) {
         ogs_error("GTP Cause [VALUE:%d]", session_cause);
-        ogs_gtp_send_error_message(
-                s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
-                OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE, session_cause);
-        return;
+        cause_value = session_cause;
+        goto cleanup;
     }
 
     /********************
@@ -262,19 +261,13 @@ void sgwc_s5c_handle_create_session_response(
         }
         if (rsp->bearer_contexts_created[i].eps_bearer_id.presence == 0) {
             ogs_error("No EPS Bearer ID");
-            ogs_gtp_send_error_message(
-                    s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
-                    OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE,
-                    OGS_GTP2_CAUSE_MANDATORY_IE_MISSING);
-            return;
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+            goto cleanup;
         }
         if (rsp->bearer_contexts_created[i].s5_s8_u_sgw_f_teid.presence == 0) {
             ogs_error("No GTP TEID");
-            ogs_gtp_send_error_message(
-                    s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
-                    OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE,
-                    OGS_GTP2_CAUSE_MANDATORY_IE_MISSING);
-            return;
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+            goto cleanup;
         }
 
         /* EPS Bearer ID */
@@ -283,11 +276,8 @@ void sgwc_s5c_handle_create_session_response(
         if (!bearer) {
             ogs_error("No Bearer [%d]",
                     rsp->bearer_contexts_created[i].eps_bearer_id.u8);
-            ogs_gtp_send_error_message(
-                    s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
-                    OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE,
-                    OGS_GTP2_CAUSE_CONTEXT_NOT_FOUND);
-            return;
+            cause_value = OGS_GTP2_CAUSE_CONTEXT_NOT_FOUND;
+            goto cleanup;
         }
 
         ul_tunnel = sgwc_ul_tunnel_in_bearer(bearer);
@@ -300,11 +290,8 @@ void sgwc_s5c_handle_create_session_response(
         if (ogs_gtp2_f_teid_check(
                 &rsp->bearer_contexts_created[i].s5_s8_u_sgw_f_teid) !=
                 OGS_OK) {
-            ogs_gtp_send_error_message(
-                    s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
-                    OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE,
-                    OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT);
-            return;
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            goto cleanup;
         }
         pgw_s5u_teid = rsp->bearer_contexts_created[i].s5_s8_u_sgw_f_teid.data;
         ogs_assert(pgw_s5u_teid);
@@ -313,11 +300,8 @@ void sgwc_s5c_handle_create_session_response(
         rv = ogs_gtp2_f_teid_to_ip(pgw_s5u_teid, &ul_tunnel->remote_ip);
         if (rv != OGS_OK) {
             ogs_error("ogs_gtp2_f_teid_to_ip() failed");
-            ogs_gtp_send_error_message(
-                    s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
-                    OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE,
-                    OGS_GTP2_CAUSE_MANDATORY_IE_MISSING);
-            return;
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+            goto cleanup;
         }
 
         pdr = ul_tunnel->pdr;
@@ -365,6 +349,20 @@ void sgwc_s5c_handle_create_session_response(
             OGS_PFCP_MODIFY_UL_ONLY|
             OGS_PFCP_MODIFY_OUTER_HEADER_REMOVAL|
             OGS_PFCP_MODIFY_ACTIVATE));
+    return;
+
+cleanup:
+    if (s11_xact)
+        ogs_gtp_send_error_message(
+                s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
+                OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE, cause_value);
+
+    /* The SGW-U session was established before the request went to the PGW. */
+    if (request_sess) {
+        rv = sgwc_pfcp_send_session_deletion_request(
+                request_sess, OGS_INVALID_POOL_ID, NULL);
+        ogs_expect(rv == OGS_OK);
+    }
 }
 
 void sgwc_s5c_handle_modify_bearer_response(

@@ -1421,6 +1421,7 @@ void sgwc_sxa_handle_session_deletion_response(
     int rv;
     uint8_t cause_value = 0;
     uint32_t teid = 0;
+    ogs_pool_id_t sess_id;
 
     sgwc_ue_t *sgwc_ue = NULL;
 
@@ -1434,8 +1435,12 @@ void sgwc_sxa_handle_session_deletion_response(
 
     cause_value = OGS_GTP2_CAUSE_REQUEST_ACCEPTED;
 
-    if (!sess) {
-        ogs_error("No Context");
+    /* A retry may reuse the local SEID before the deletion response arrives. */
+    sess_id = OGS_POINTER_TO_UINT(pfcp_xact->data);
+    if (!sess || sess->id != sess_id) {
+        ogs_error("No matching session for PFCP deletion response [ID:%d]",
+                sess_id);
+        sess = NULL;
         cause_value = OGS_GTP2_CAUSE_CONTEXT_NOT_FOUND;
     }
 
