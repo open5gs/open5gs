@@ -2127,8 +2127,7 @@ ogs_pfcp_far_t *ogs_pfcp_far_find_by_pfcp_session_report(
     ogs_pfcp_f_teid_t *remote_f_teid = NULL;
 
     uint32_t teid;
-    uint16_t len;  /* OGS_IPV4_LEN or OGS_IPV6_LEN */
-    uint32_t addr[4];
+    char buf[OGS_ADDRSTRLEN];
 
     ogs_assert(sess);
     ogs_assert(error_indication_report);
@@ -2146,30 +2145,40 @@ ogs_pfcp_far_t *ogs_pfcp_far_find_by_pfcp_session_report(
     remote_f_teid = error_indication_report->remote_f_teid.data;
     ogs_assert(remote_f_teid);
 
-    teid = be32toh(remote_f_teid->teid);
     if (remote_f_teid->ipv4 && remote_f_teid->ipv6) {
         ogs_error("User plane should not set both IPv4 and IPv6");
         return NULL;
-    } else if (remote_f_teid->ipv4) {
-        len = OGS_IPV4_LEN;
-        memcpy(addr, &remote_f_teid->addr, len);
-    } else if (remote_f_teid->ipv6) {
-        len = OGS_IPV6_LEN;
-        memcpy(addr, remote_f_teid->addr6, len);
-    } else {
+    }
+    if (!remote_f_teid->ipv4 && !remote_f_teid->ipv6) {
         ogs_error("No IPv4 and IPv6");
         return NULL;
     }
 
+    /*
+     * TS 29.244 5.10 identifies the affected tunnel by its Remote F-TEID.
+     * GTP-U peers at different addresses may allocate the same TEID.
+     */
+    teid = be32toh(remote_f_teid->teid);
     ogs_list_for_each(&sess->far_list, far) {
-        if (teid == far->outer_header_creation.teid)
+        ogs_pfcp_outer_header_creation_t *outer = &far->outer_header_creation;
+        ogs_ip_t peer_ip;
+
+        if (teid != outer->teid)
+            continue;
+
+        ogs_pfcp_outer_header_creation_to_ip(outer, &peer_ip);
+        if (remote_f_teid->ipv4 && outer->gtpu4 &&
+                remote_f_teid->addr == peer_ip.addr)
+            return far;
+        if (remote_f_teid->ipv6 && outer->gtpu6 &&
+                memcmp(remote_f_teid->addr6, peer_ip.addr6, OGS_IPV6_LEN) == 0)
             return far;
     }
 
-    ogs_error("Cannot find the session context "
-            "[TEID:0x%x,LEN:%d,ADDR:%08x %08x %08x %08x]",
-            teid, len, be32toh(addr[0]), be32toh(addr[1]),
-            be32toh(addr[2]), be32toh(addr[3]));
+    ogs_error("Cannot find FAR for Remote F-TEID [TEID:0x%x,ADDR:%s]",
+            teid, remote_f_teid->ipv4 ?
+                OGS_INET_NTOP(&remote_f_teid->addr, buf) :
+                OGS_INET6_NTOP(remote_f_teid->addr6, buf));
 
     return NULL;
 }
