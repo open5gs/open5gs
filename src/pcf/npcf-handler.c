@@ -1353,6 +1353,8 @@ bool pcf_npcf_policyauthorization_handle_update(
     OpenAPI_list_t *fDescList = NULL;
 
     OpenAPI_sm_policy_decision_t SmPolicyDecision;
+    ogs_pcc_rule_t pending_rule[OGS_MAX_NUM_OF_PCC_RULE] = {0};
+    int num_of_pending_rule = 0;
     bool pcc_rule_updated[OGS_MAX_NUM_OF_PCC_RULE] = {0};
     bool pcc_rule_flow_presence[OGS_MAX_NUM_OF_PCC_RULE] = {0};
 
@@ -1516,6 +1518,18 @@ bool pcf_npcf_policyauthorization_handle_update(
     QosDecisionList = OpenAPI_list_create();
     ogs_assert(QosDecisionList);
 
+    /*
+     * RFC 5789 section 2: a rejected PATCH must leave the session intact.
+     * Reinstalling flows frees their descriptions, so each pending rule
+     * needs its own copy before the first media component is applied.
+     */
+    num_of_pending_rule = app_session->num_of_pcc_rule;
+    for (i = 0; i < num_of_pending_rule; i++) {
+        OGS_STORE_PCC_RULE(&pending_rule[i], &app_session->pcc_rule[i]);
+        /* OGS_STORE_PCC_RULE does not copy the rating group. */
+        pending_rule[i].rating_group = app_session->pcc_rule[i].rating_group;
+    }
+
     for (i = 0; i < ims_data.num_of_media_component; i++) {
         int flow_presence = 0;
 
@@ -1580,23 +1594,22 @@ bool pcf_npcf_policyauthorization_handle_update(
             goto cleanup;
         }
 
-        for (j = 0; j < app_session->num_of_pcc_rule; j++) {
-            if (app_session->pcc_rule[j].qos.index == qos_index) {
-                pcc_rule = &app_session->pcc_rule[j];
+        for (j = 0; j < num_of_pending_rule; j++) {
+            if (pending_rule[j].qos.index == qos_index) {
+                pcc_rule = &pending_rule[j];
                 break;
             }
         }
 
         if (!pcc_rule) {
-            if (app_session->num_of_pcc_rule >= OGS_MAX_NUM_OF_PCC_RULE) {
+            if (num_of_pending_rule >= OGS_MAX_NUM_OF_PCC_RULE) {
                 strerror = ogs_msprintf("[%s:%d] Too many PCC rules",
                         pcf_ue_sm->supi, sess->psi);
                 status = OGS_SBI_HTTP_STATUS_FORBIDDEN;
                 goto cleanup;
             }
 
-            pcc_rule = &app_session->pcc_rule[app_session->num_of_pcc_rule];
-            ogs_assert(pcc_rule);
+            pcc_rule = &pending_rule[num_of_pending_rule++];
 
             pcc_rule->id = ogs_msprintf("%s-a%s",
                             db_pcc_rule->id, app_session->app_session_id);
@@ -1617,9 +1630,6 @@ bool pcf_npcf_policyauthorization_handle_update(
                 status = OGS_SBI_HTTP_STATUS_FORBIDDEN;
                 goto cleanup;
             }
-
-            app_session->num_of_pcc_rule++;
-
         } else {
             int count = 0;
 
@@ -1680,10 +1690,19 @@ bool pcf_npcf_policyauthorization_handle_update(
                     pcc_rule->qos.arp.pre_emption_capability,
                     pcc_rule->qos.arp.pre_emption_vulnerability);
 
-        j = pcc_rule - app_session->pcc_rule;
+        j = pcc_rule - pending_rule;
         pcc_rule_updated[j] = true;
         pcc_rule_flow_presence[j] |= (flow_presence != 0);
     }
+
+    /* All components succeeded. Transfer ownership of the pending rules. */
+    for (i = 0; i < num_of_pending_rule; i++) {
+        OGS_PCC_RULE_FREE(&app_session->pcc_rule[i]);
+        memcpy(&app_session->pcc_rule[i], &pending_rule[i],
+                sizeof(ogs_pcc_rule_t));
+    }
+    app_session->num_of_pcc_rule = num_of_pending_rule;
+    num_of_pending_rule = 0;
 
     /* Emit each updated rule once, after all media components are applied.
      * Keep flow information if any component changed the rule's flows. */
@@ -1760,6 +1779,9 @@ bool pcf_npcf_policyauthorization_handle_update(
     return true;
 
 cleanup:
+    for (i = 0; i < num_of_pending_rule; i++)
+        OGS_PCC_RULE_FREE(&pending_rule[i]);
+
     ogs_assert(status);
     ogs_assert(strerror);
     ogs_error("%s", strerror);
