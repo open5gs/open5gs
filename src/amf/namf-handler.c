@@ -1981,30 +1981,31 @@ int amf_namf_comm_handle_registration_status_update_request(
     */
         UeRegStatusUpdateRspData.reg_status_transfer_complete = 1;
 
-        ran_ue = ran_ue_find_by_id(amf_ue->ran_ue_id);
+        if (UeRegStatusUpdateReqData->to_release_session_list) {
+            OpenAPI_lnode_t *node = NULL;
 
-        if (ran_ue) {
-            if (UeRegStatusUpdateReqData->to_release_session_list) {
-                OpenAPI_lnode_t *node = NULL;
-                OpenAPI_list_for_each(UeRegStatusUpdateReqData->to_release_session_list, node) {
-                    /* A double must be read */
-                    uint8_t psi = *(double *)node->data;
-                    sess = amf_sess_find_by_psi(amf_ue, psi);
-                    if (SESSION_CONTEXT_IN_SMF(sess)) {
-                        amf_nsmf_pdusession_sm_context_param_t param;
+            /* ReleaseSMContext goes to the SMF even when the UE is CM-IDLE
+             * and the source AMF has no RAN UE context. */
+            ran_ue = ran_ue_find_by_id(amf_ue->ran_ue_id);
+            OpenAPI_list_for_each(
+                    UeRegStatusUpdateReqData->to_release_session_list, node) {
+                /* A double must be read */
+                uint8_t psi = *(double *)node->data;
+                sess = amf_sess_find_by_psi(amf_ue, psi);
+                if (SESSION_CONTEXT_IN_SMF(sess)) {
+                    amf_nsmf_pdusession_sm_context_param_t param;
 
-                        memset(&param, 0, sizeof(param));
-                        param.ue_location = true;
-                        param.ue_timezone = true;
+                    memset(&param, 0, sizeof(param));
+                    param.ue_location = true;
+                    param.ue_timezone = true;
 
-                        amf_sbi_send_release_session(
-                                ran_ue, sess,
-                                AMF_RELEASE_SM_CONTEXT_NO_STATE, &param);
-                    } else {
-                        ogs_error("[%s] No Session Context PSI[%d]",
-                                amf_ue->supi, psi);
-                        UeRegStatusUpdateRspData.reg_status_transfer_complete = 0;
-                    }
+                    amf_sbi_send_release_session(
+                            ran_ue, sess,
+                            AMF_RELEASE_SM_CONTEXT_NO_STATE, &param);
+                } else {
+                    ogs_error("[%s] No Session Context PSI[%d]",
+                            amf_ue->supi, psi);
+                    UeRegStatusUpdateRspData.reg_status_transfer_complete = 0;
                 }
             }
         }
