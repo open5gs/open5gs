@@ -2470,20 +2470,19 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
     }
 }
 
-static ogs_pkbuf_t *build_ue_requested_n2_release(smf_sess_t *sess)
+static ogs_pkbuf_t *build_n2_release(smf_sess_t *sess, int ngap_state)
 {
     ogs_pkbuf_t *n2smbuf;
 
-    /* TS 23.502 4.3.4.2 step 3a: no N2 release for a deactivated UP. */
+    /* TS 23.502 4.3.4.2 steps 3a/3b: no N2 release for a deactivated UP. */
     if (sess->up_cnx_state == OpenAPI_up_cnx_state_DEACTIVATED) {
-        sess->ngap_state.pdu_session_resource_release =
-            SMF_NGAP_STATE_DELETE_TRIGGER_UE_REQUESTED;
+        sess->ngap_state.pdu_session_resource_release = ngap_state;
         sess->n2_released = true;
         return NULL;
     }
 
     n2smbuf = ngap_build_pdu_session_resource_release_command_transfer(
-            sess, SMF_NGAP_STATE_DELETE_TRIGGER_UE_REQUESTED,
+            sess, ngap_state,
             NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release);
     ogs_assert(n2smbuf);
     return n2smbuf;
@@ -2770,7 +2769,8 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
                             sess, OGS_5GSM_CAUSE_REACTIVATION_REQUESTED);
                         ogs_assert(param.n1smbuf);
 
-                        param.n2smbuf = build_ue_requested_n2_release(sess);
+                        param.n2smbuf = build_n2_release(
+                                sess, SMF_NGAP_STATE_DELETE_TRIGGER_UE_REQUESTED);
 
         /*
          * Skip_ind is not used when changing the PDU Session Anchor.
@@ -2869,7 +2869,8 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
                                 sess, OGS_5GSM_CAUSE_REGULAR_DEACTIVATION);
                         ogs_assert(n1smbuf);
 
-                        n2smbuf = build_ue_requested_n2_release(sess);
+                        n2smbuf = build_n2_release(
+                                sess, SMF_NGAP_STATE_DELETE_TRIGGER_UE_REQUESTED);
 
                         ogs_assert(stream);
                         smf_sbi_send_sm_context_updated_data_n1_n2_message(
@@ -3064,14 +3065,13 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
                         smf_n1_n2_message_transfer_param_t param;
 
                         memset(&param, 0, sizeof(param));
-                        param.state = SMF_UE_OR_NETWORK_REQUESTED_PDU_SESSION_RELEASE;
-                        param.n2smbuf = ngap_build_pdu_session_resource_release_command_transfer(
-                                sess,
-                                SMF_NGAP_STATE_DELETE_TRIGGER_PCF_INITIATED,
-                                NGAP_Cause_PR_nas,
-                                NGAP_CauseNas_normal_release);
-                        ogs_assert(param.n2smbuf);
-
+                        param.state = SMF_PCF_INITIATED_PDU_SESSION_RELEASE;
+                        sess->pti = OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED;
+                        param.n1smbuf = gsm_build_pdu_session_release_command(
+                                sess, OGS_5GSM_CAUSE_REGULAR_DEACTIVATION);
+                        ogs_assert(param.n1smbuf);
+                        param.n2smbuf = build_n2_release(
+                                sess, SMF_NGAP_STATE_DELETE_TRIGGER_PCF_INITIATED);
                         param.skip_ind = true;
 
                         smf_namf_comm_send_n1_n2_message_transfer(
@@ -3851,6 +3851,27 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
                     smf_ue->supi, sess->psi,
                     e->h.sbi.state, sbi_message->res_status,
                     stream, stream_id);
+
+                /*
+                 * TS 23.502 4.3.4.2 step 3b: PFCP deletion is complete.
+                 * If the AMF skipped the PCF-triggered release command,
+                 * no UE or RAN release response will follow.
+                 */
+                if (e->h.sbi.state == SMF_PCF_INITIATED_PDU_SESSION_RELEASE &&
+                    sbi_message->res_status == OGS_SBI_HTTP_STATUS_OK &&
+                    sbi_message->N1N2MessageTransferRspData &&
+                    sbi_message->N1N2MessageTransferRspData->cause ==
+                        OpenAPI_n1_n2_message_transfer_cause_N1_MSG_NOT_TRANSFERRED) {
+                    r = smf_sbi_cleanup_session(sess, NULL,
+                            SMF_UECM_STATE_DEREG_BY_N1N2,
+                            SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+                    ogs_expect(r == OGS_OK);
+                    ogs_assert(r != OGS_ERROR);
+
+                    OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
+                    break;
+                }
+
                 smf_namf_comm_handle_n1_n2_message_transfer(
                         sess, stream, e->h.sbi.state, sbi_message);
                 break;

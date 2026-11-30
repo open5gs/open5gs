@@ -428,6 +428,15 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
             if (N1N2MessageTransferReqData->is_skip_ind == true &&
                 N1N2MessageTransferReqData->skip_ind == true) {
 
+                /* A skipped NAS Release Command has no UE or RAN reply.
+                 * The SMF's RELEASED notification completes the release.
+                 * An N2-only release for user-plane recovery keeps the session. */
+                if (nas_5gsm_message_type(n1buf, sess->psi) ==
+                        OGS_NAS_5GS_PDU_SESSION_RELEASE_COMMAND) {
+                    sess->n1_released = true;
+                    sess->n2_released = true;
+                }
+
                 if (n1buf)
                     ogs_pkbuf_free(n1buf);
                 if (n2buf)
