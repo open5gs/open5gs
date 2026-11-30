@@ -139,7 +139,7 @@ static bool send_ccr_init_req_gx_gy(smf_sess_t *sess, ogs_gtp_xact_t *gtp_xact)
     return true;
 }
 
-static bool send_ccr_termination_req_gx_gy_s6b(
+static void send_ccr_termination_req_gx_gy_s6b(
         smf_sess_t *sess, ogs_gtp_xact_t *gtp_xact)
 {
     /* Keep the existing RAT/Gy policy for established sessions. The Initial
@@ -151,18 +151,18 @@ static bool send_ccr_termination_req_gx_gy_s6b(
 
     if (use_gy == -1) {
         ogs_error("No Gy Diameter Peer");
-        /* TODO: drop Gx connection here,
-         * possibly move to another "releasing" state! */
         if (gtp_xact) {
             uint8_t gtp_cause = (gtp_xact->gtp_version == 1) ?
                 OGS_GTP1_CAUSE_NO_RESOURCES_AVAILABLE :
                 OGS_GTP2_CAUSE_UE_NOT_AUTHORISED_BY_OCS_OR_EXTERNAL_AAA_SERVER;
             send_gtp_error_msg(sess, gtp_xact, gtp_cause);
+            /* Gx and S6b still need termination. Their answers must
+             * not send another response to this GTP request. */
+            gtp_xact = NULL;
         } else {
             ogs_error("No GTP transaction : "
                     "Cannot report 'No Gy Diameter Peer' to the peer");
         }
-        return false;
     }
 
     if (sess->gtp_rat_type == OGS_GTP2_RAT_TYPE_WLAN) {
@@ -177,15 +177,12 @@ static bool send_ccr_termination_req_gx_gy_s6b(
             OGS_DIAM_GX_CC_REQUEST_TYPE_TERMINATION_REQUEST);
 
     if (use_gy == 1) {
-        /* Gy is available,
-         * set up session for the bearer before accepting it towards the UE */
         sess->sm_data.gy_ccr_term_in_flight = true;
         sess->gy.reporting_reason = OGS_DIAM_GY_REPORTING_REASON_FINAL;
         smf_gy_send_ccr(
                 sess, gtp_xact ? gtp_xact->id : OGS_INVALID_POOL_ID,
                 OGS_DIAM_GY_CC_REQUEST_TYPE_TERMINATION_REQUEST);
     }
-    return true;
 }
 
 static void release_epc_auth_without_gtp(ogs_fsm_t *s, smf_sess_t *sess)
@@ -1056,10 +1053,8 @@ void smf_gsm_state_wait_pfcp_establishment(ogs_fsm_t *s, smf_event_t *e)
         case SMF_TIMER_PFCP_NO_ESTABLISHMENT_RESPONSE:
             if (sess->epc) {
                 gtp_xact = ogs_gtp_xact_find_by_id(e->gtp_xact_id);
-                if (send_ccr_termination_req_gx_gy_s6b(sess, gtp_xact) == true)
-                    OGS_FSM_TRAN(s, smf_gsm_state_wait_epc_auth_release);
-                else
-                    OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
+                send_ccr_termination_req_gx_gy_s6b(sess, gtp_xact);
+                OGS_FSM_TRAN(s, smf_gsm_state_wait_epc_auth_release);
             } else {
                 OGS_FSM_TRAN(s, smf_gsm_state_5gc_n1_n2_reject);
             }
@@ -1163,13 +1158,11 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
                 if (OGS_FSM_CHECK(&sess->pfcp_node->sm, smf_pfcp_state_associated)) {
                     OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion);
                 } else {
-                    /* Node is not associated so session cannot exist there anymore,
-                     * hence release this session immediately */
-                    if (send_ccr_termination_req_gx_gy_s6b(sess, NULL) == true)
-                        OGS_FSM_TRAN(s, smf_gsm_state_wait_epc_auth_release);
-                    else
-                        OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
-                    }
+                    /* The PFCP node is no longer associated, so proceed
+                     * directly to Diameter termination. */
+                    send_ccr_termination_req_gx_gy_s6b(sess, NULL);
+                    OGS_FSM_TRAN(s, smf_gsm_state_wait_epc_auth_release);
+                }
             }
             break;
 
@@ -2590,15 +2583,8 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
                     release_epc_auth_without_gtp(s, sess);
                     break;
                 }
-                if (send_ccr_termination_req_gx_gy_s6b(
-                            sess, gtp_xact) == true) {
-                    OGS_FSM_TRAN(s, smf_gsm_state_wait_epc_auth_release);
-                } else if (!gtp_xact) {
-                    ogs_error("No GTP transaction : "
-                            "Releasing the session locally");
-                    OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
-                }
-                /* else: free session? */
+                send_ccr_termination_req_gx_gy_s6b(sess, gtp_xact);
+                OGS_FSM_TRAN(s, smf_gsm_state_wait_epc_auth_release);
             } else {
                 int r, trigger;
 
