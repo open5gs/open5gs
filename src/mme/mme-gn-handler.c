@@ -405,8 +405,6 @@ int mme_gn_handle_sgsn_context_response(
         goto nack_and_reject;
     }
     ogs_info("    IMSI[%s]", imsi_bcd);
-    mme_ue_set_imsi(mme_ue, imsi_bcd,
-            MME_UE_IMSI_FROM_SGSN_CONTEXT_RESPONSE);
 
     if (!resp->tunnel_endpoint_identifier_control_plane.presence) {
         ogs_error("[Gn] Rx SGSN Context Response with no Tunnel Endpoint Identifier Control Plane!");
@@ -441,6 +439,10 @@ int mme_gn_handle_sgsn_context_response(
         gtp1_cause = OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT;
         goto nack_and_reject;
     }
+
+    /* Binding the IMSI can transfer sessions from the old UE context. */
+    mme_ue_set_imsi(mme_ue, imsi_bcd,
+            MME_UE_IMSI_FROM_SGSN_CONTEXT_RESPONSE);
 
     if (gtp1_mm_ctx.imeisv_len > 0) {
         memcpy(&mme_ue->nas_mobile_identity_imeisv, &gtp1_mm_ctx.imeisv[0],
