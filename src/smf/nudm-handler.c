@@ -28,6 +28,7 @@ bool smf_nudm_sdm_handle_get(smf_sess_t *sess, ogs_sbi_stream_t *stream,
     uint8_t cause_value = 0;
     smf_ue_t *smf_ue = NULL;
     ogs_pkbuf_t *n1smbuf = NULL;
+    char requested_sd[sizeof("ffffff")];
 
     OpenAPI_session_management_subscription_data_t
         *SessionManagementSubscriptionData = NULL;
@@ -58,18 +59,59 @@ bool smf_nudm_sdm_handle_get(smf_sess_t *sess, ogs_sbi_stream_t *stream,
         goto cleanup;
     }
 
+    /*
+     * TS 29.503, Table 6.1.3.8.3.1-1: a query without SD matches all
+     * slices with the requested SST. Select this session's S-NSSAI
+     * before reading the DNN configuration.
+     */
+    ogs_snprintf(requested_sd, sizeof(requested_sd),
+            "%06x", sess->s_nssai.sd.v);
     OpenAPI_list_for_each(recvmsg->SessionManagementSubscriptionDataList, node)
     {
-        SessionManagementSubscriptionData = node->data;
+        OpenAPI_session_management_subscription_data_t *item = node->data;
 
-        /* currently supported to parse only first element of the array */
+        if (!item || !item->single_nssai)
+            continue;
+        if (item->single_nssai->sst != sess->s_nssai.sst)
+            continue;
+
+        if (item->single_nssai->sd) {
+            if (ogs_strcasecmp(item->single_nssai->sd, requested_sd) != 0)
+                continue;
+        } else if (sess->s_nssai.sd.v != OGS_S_NSSAI_NO_SD_VALUE) {
+            continue;
+        }
+
+        SessionManagementSubscriptionData = item;
         break;
     }
-    
+
     if (!SessionManagementSubscriptionData) {
-        strerror = ogs_msprintf("[%s:%d] No SessionManagementSubscriptionData",
-                smf_ue->supi, sess->psi);
-        goto cleanup;
+        strerror = ogs_msprintf("[%s:%d] No SM subscription data for "
+                "S-NSSAI[SST:%d SD:0x%s]", smf_ue->supi, sess->psi,
+                sess->s_nssai.sst, requested_sd);
+        ogs_assert(strerror);
+        ogs_error("%s", strerror);
+
+        /* The response may also be filtered by DNN, so it only tells us
+         * that the subscription does not cover this session request. */
+        if (HOME_ROUTED_ROAMING_IN_HSMF(sess)) {
+            smf_sbi_send_pdu_session_create_error(stream,
+                    OGS_SBI_HTTP_STATUS_FORBIDDEN,
+                    OGS_SBI_APP_ERRNO_SUBSCRIPTION_DENIED,
+                    OGS_5GSM_CAUSE_REQUESTED_SERVICE_OPTION_NOT_SUBSCRIBED,
+                    strerror, NULL, NULL);
+        } else {
+            n1smbuf = gsm_build_pdu_session_establishment_reject(sess,
+                    OGS_5GSM_CAUSE_REQUESTED_SERVICE_OPTION_NOT_SUBSCRIBED);
+            ogs_assert(n1smbuf);
+            smf_sbi_send_sm_context_create_error(stream,
+                    OGS_SBI_HTTP_STATUS_FORBIDDEN,
+                    OGS_SBI_APP_ERRNO_SUBSCRIPTION_DENIED,
+                    strerror, NULL, n1smbuf);
+        }
+        ogs_free(strerror);
+        return false;
     }
 
     dnnConfigurationList =
