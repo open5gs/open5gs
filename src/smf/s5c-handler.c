@@ -94,6 +94,7 @@ uint8_t smf_s5c_handle_create_session_request(
 {
     char buf1[OGS_ADDRSTRLEN];
     char buf2[OGS_ADDRSTRLEN];
+    char msisdn_bcd[OGS_MAX_MSISDN_BCD_LEN+1];
 
     int i, rv;
     int bearer_count;
@@ -203,22 +204,18 @@ uint8_t smf_s5c_handle_create_session_request(
     smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
     ogs_assert(smf_ue);
 
-    /* Set MSISDN: */
-    /* TS 29.274 sec 8.11, TS 29.002 ISDN-AddressString  */
+    /* TS 29.274 8.11, TS 29.002 ISDN-AddressString */
     if (req->msisdn.presence == 1) {
-        if (req->msisdn.len > sizeof(smf_ue->msisdn))  {
+        if (req->msisdn.len > sizeof(smf_ue->msisdn)) {
             ogs_error("MSISDN wrong size %u > %zu",
-                req->msisdn.len, sizeof(smf_ue->msisdn));
+                    req->msisdn.len, sizeof(smf_ue->msisdn));
             return OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
         }
-        smf_ue->msisdn_len = req->msisdn.len;
-        if (smf_ue->msisdn_len > 0) {
-            memcpy(smf_ue->msisdn, req->msisdn.data, smf_ue->msisdn_len);
-            if (!ogs_buffer_to_bcd(smf_ue->msisdn, smf_ue->msisdn_len,
-                        smf_ue->msisdn_bcd, sizeof(smf_ue->msisdn_bcd))) {
-                ogs_error("Invalid MSISDN [len:%d]", smf_ue->msisdn_len);
-                return OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
-            }
+        if (req->msisdn.len > 0 &&
+            !ogs_buffer_to_bcd(req->msisdn.data, req->msisdn.len,
+                msisdn_bcd, sizeof(msisdn_bcd))) {
+            ogs_error("Invalid MSISDN [len:%d]", req->msisdn.len);
+            return OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
         }
     }
 
@@ -495,17 +492,6 @@ uint8_t smf_s5c_handle_create_session_request(
         OGS_TLV_STORE_DATA(&sess->gtp.charging_characteristics, &req->charging_characteristics);
     }
 
-    /* Set MSISDN */
-    if (req->msisdn.presence && req->msisdn.len && req->msisdn.data) {
-        smf_ue->msisdn_len = ogs_min(req->msisdn.len, OGS_MAX_MSISDN_LEN);
-        memcpy(smf_ue->msisdn, req->msisdn.data, smf_ue->msisdn_len);
-        if (!ogs_buffer_to_bcd(smf_ue->msisdn, smf_ue->msisdn_len,
-                    smf_ue->msisdn_bcd, sizeof(smf_ue->msisdn_bcd))) {
-            ogs_error("Invalid MSISDN [len:%d]", smf_ue->msisdn_len);
-            return OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
-        }
-    }
-
     /* Set IMEI(SV) */
     if (req->me_identity.presence && req->me_identity.len > 0) {
         smf_ue->imeisv_len = ogs_min(req->me_identity.len, OGS_MAX_IMEISV_LEN);
@@ -543,6 +529,16 @@ uint8_t smf_s5c_handle_create_session_request(
             ogs_log_hexdump(OGS_LOG_ERROR,
                     req->aaa_server_identifier.data,
                     req->aaa_server_identifier.len);
+        }
+    }
+
+    /* A rejected request must preserve the MSISDN shared by this UE's sessions. */
+    if (req->msisdn.presence == 1) {
+        smf_ue->msisdn_len = req->msisdn.len;
+        if (smf_ue->msisdn_len > 0) {
+            memcpy(smf_ue->msisdn, req->msisdn.data, smf_ue->msisdn_len);
+            ogs_cpystrn(smf_ue->msisdn_bcd, msisdn_bcd,
+                    sizeof(smf_ue->msisdn_bcd));
         }
     }
 
