@@ -1147,6 +1147,7 @@ typedef struct mme_bearer_s {
 
     /* E-RABSetupRequest sent, its response not yet */
     bool            e_rab_setup_request_pending;
+    bool            e_rab_modify_request_pending;
 
     uint32_t        enb_dl_teid;
     ogs_ip_t        enb_dl_ip;

@@ -163,6 +163,7 @@ void s1ap_state_operational(ogs_fsm_t *s, mme_event_t *e)
                 s1ap_handle_e_rab_setup_response(enb, pdu);
                 break;
             case S1AP_ProcedureCode_id_E_RABModify:
+                s1ap_handle_e_rab_modify_response(enb, pdu);
                 break;
             case S1AP_ProcedureCode_id_E_RABRelease:
                 break;

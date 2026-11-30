@@ -1920,6 +1920,245 @@ void s1ap_handle_e_rab_setup_response(
                     (long long)*procedureCriticality);
     }
 }
+/* 3GPP TS 36.413  8.2.2.2  */
+void s1ap_handle_e_rab_modify_response(
+        mme_enb_t *enb, ogs_s1ap_message_t *message)
+{
+    int i, r;
+    char buf[OGS_ADDRSTRLEN];
+
+    S1AP_SuccessfulOutcome_t *successfulOutcome = NULL;
+    S1AP_E_RABModifyResponse_t *E_RABModifyResponse = NULL;
+
+    S1AP_E_RABModifyResponseIEs_t *ie = NULL;
+    S1AP_MME_UE_S1AP_ID_t *MME_UE_S1AP_ID = NULL;
+    S1AP_ENB_UE_S1AP_ID_t *ENB_UE_S1AP_ID = NULL;
+    S1AP_E_RABModifyListBearerModRes_t *E_RABModifyListBearerModRes = NULL;
+    S1AP_E_RABList_t *E_RABFailedToModifyList = NULL;
+    S1AP_CriticalityDiagnostics_t *CriticalityDiagnostics = NULL;
+
+    enb_ue_t *enb_ue = NULL;
+    mme_ue_t *mme_ue = NULL;
+
+    mme_bearer_t *bearer = NULL;
+
+    ogs_assert(enb);
+    ogs_assert(enb->sctp.sock);
+
+    ogs_assert(message);
+    successfulOutcome = message->choice.successfulOutcome;
+    ogs_assert(successfulOutcome);
+    E_RABModifyResponse = successfulOutcome->value.choice.E_RABModifyResponse;
+    ogs_assert(E_RABModifyResponse);
+
+    ogs_debug("E-RABModifyResponse");
+
+    for (i = 0; i < OGS_ASN_LIST_COUNT(E_RABModifyResponse->protocolIEs); i++) {
+        ie = OGS_ASN_LIST_GET(E_RABModifyResponse->protocolIEs, i);
+        switch (ie->id) {
+        case S1AP_ProtocolIE_ID_id_MME_UE_S1AP_ID:
+            MME_UE_S1AP_ID = ie->value.choice.MME_UE_S1AP_ID;
+            break;
+        case S1AP_ProtocolIE_ID_id_eNB_UE_S1AP_ID:
+            ENB_UE_S1AP_ID = ie->value.choice.ENB_UE_S1AP_ID;
+            break;
+        case S1AP_ProtocolIE_ID_id_E_RABModifyListBearerModRes:
+            E_RABModifyListBearerModRes =
+                ie->value.choice.E_RABModifyListBearerModRes;
+            break;
+        case S1AP_ProtocolIE_ID_id_E_RABFailedToModifyList:
+            E_RABFailedToModifyList =
+                ie->value.choice.E_RABList;
+            break;
+        case S1AP_ProtocolIE_ID_id_CriticalityDiagnostics:
+            CriticalityDiagnostics =
+                ie->value.choice.CriticalityDiagnostics;
+            break;
+        default:
+            break;
+        }
+    }
+
+    ogs_debug("    IP[%s] ENB_ID[%d]",
+            OGS_ADDR(enb->sctp.addr, buf), enb->enb_id);
+
+    enb_ue = s1ap_find_enb_ue_by_message_ue_ids(
+            enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID);
+    if (!enb_ue) {
+        ogs_error("%s: Failed to find eNB UE by S1AP UE IDs", __func__);
+        return;
+    }
+
+    ogs_debug("    ENB_UE_S1AP_ID[%d] MME_UE_S1AP_ID[%d]",
+        enb_ue->enb_ue_s1ap_id, enb_ue->mme_ue_s1ap_id);
+
+    mme_ue = mme_ue_find_by_id(enb_ue->mme_ue_id);
+    if (!mme_ue) {
+        /*
+         * Stale S1 context - see s1ap_handle_uplink_nas_transport()
+         * for the rationale. Send UEContextReleaseCommand so the eNB
+         * cleans up its end of the stale RAN context.
+         */
+        ogs_error("E-RABModifyResponse on stale S1 context "
+                "[MME_UE_S1AP_ID:%d] - sending UEContextReleaseCommand",
+                enb_ue->mme_ue_s1ap_id);
+        r = s1ap_send_ue_context_release_command(
+                enb_ue, S1AP_Cause_PR_radioNetwork,
+                S1AP_CauseRadioNetwork_unspecified,
+                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
+        return;
+    }
+
+    if (!ENB_UE_IS_SERVING(mme_ue, enb_ue)) {
+        ogs_error("E-RABModifyResponse on non-serving S1 context "
+                "[MME_UE_S1AP_ID:%d] [enb_ue:%d serving:%d rel_action:%d]",
+                enb_ue->mme_ue_s1ap_id,
+                enb_ue->id, mme_ue->enb_ue_id, enb_ue->ue_ctx_rel_action);
+        r = s1ap_send_error_indication1(enb_ue,
+                S1AP_Cause_PR_protocol,
+                S1AP_CauseProtocol_message_not_compatible_with_receiver_state);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
+        return;
+    }
+
+    if (E_RABModifyListBearerModRes) {
+        for (i = 0; i < OGS_ASN_LIST_COUNT(E_RABModifyListBearerModRes); i++) {
+            S1AP_E_RABModifyItemBearerModResIEs_t *item = NULL;
+            S1AP_E_RABModifyItemBearerModRes_t *e_rab = NULL;
+
+            item = OGS_ASN_LIST_GET(E_RABModifyListBearerModRes, i);
+            if (!item) {
+                ogs_error("No S1AP_E_RABModifyItemBearerModResIEs_t");
+                r = s1ap_send_error_indication2(mme_ue,
+                        S1AP_Cause_PR_protocol,
+                        S1AP_CauseProtocol_semantic_error);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+                return;
+            }
+
+            e_rab = item->value.choice.E_RABModifyItemBearerModRes;
+            if (!e_rab) {
+                ogs_error("No E_RABModifyItemBearerModRes");
+                r = s1ap_send_error_indication2(mme_ue,
+                        S1AP_Cause_PR_protocol,
+                        S1AP_CauseProtocol_semantic_error);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+                return;
+            }
+
+            bearer = mme_bearer_find_by_ue_ebi(mme_ue, e_rab->e_RAB_ID);
+            if (!bearer) {
+                ogs_error("No Bearer [%d]", (int)e_rab->e_RAB_ID);
+                r = s1ap_send_error_indication2(mme_ue,
+                        S1AP_Cause_PR_radioNetwork,
+                        S1AP_CauseRadioNetwork_unknown_E_RAB_ID);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+                return;
+            }
+
+            /*
+             * TS 36.413 8.2.2.2 and 10.4: the item answers an E-RAB MODIFY
+             * REQUEST for this bearer. Without one, ignore it.
+             */
+            if (bearer->e_rab_modify_request_pending == false) {
+                ogs_error("No E-RABModifyRequest to answer [EBI:%d]",
+                        bearer->ebi);
+                continue;
+            }
+            bearer->e_rab_modify_request_pending = false;
+
+            /* Note: Tx GTPv2C Update Bearer Response towards SGWC is triggered
+             * once UE answers at NAS layer, with Modify EPS bearer context accept */
+        }
+    }
+
+    if (E_RABFailedToModifyList) {
+        ogs_warn("E_RABFailedToModifyList");
+        for (i = 0; i < OGS_ASN_LIST_COUNT(E_RABFailedToModifyList); i++) {
+            S1AP_E_RABItemIEs_t *item = NULL;
+            S1AP_E_RABItem_t *e_rab = NULL;
+
+            item =
+                OGS_ASN_LIST_GET(E_RABFailedToModifyList, i);
+
+            if (!item) {
+                ogs_error("No S1AP_E_RABItemIEs_t");
+                r = s1ap_send_error_indication2(mme_ue,
+                        S1AP_Cause_PR_protocol,
+                        S1AP_CauseProtocol_semantic_error);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+                return;
+            }
+
+            e_rab = item->value.choice.E_RABItem;
+
+            if (!e_rab) {
+                ogs_error("No E_RABItem");
+                r = s1ap_send_error_indication2(mme_ue,
+                        S1AP_Cause_PR_protocol,
+                        S1AP_CauseProtocol_semantic_error);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+                return;
+            }
+
+            ogs_warn("RAB_ID: %x", (int)e_rab->e_RAB_ID);
+            if (e_rab->cause) {
+                ogs_warn("    Cause[Group:%d Cause:%d]",
+                    (int)e_rab->cause->present,
+                    (int)e_rab->cause->choice.radioNetwork);
+            } else
+                ogs_error("No Cause");
+
+            bearer = mme_bearer_find_by_ue_ebi(mme_ue, e_rab->e_RAB_ID);
+            if (!bearer) {
+                ogs_error("No Bearer [%d]", (int)e_rab->e_RAB_ID);
+                r = s1ap_send_error_indication2(mme_ue,
+                        S1AP_Cause_PR_radioNetwork,
+                        S1AP_CauseRadioNetwork_unknown_E_RAB_ID);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+                return;
+            }
+
+            if (bearer->e_rab_modify_request_pending == false) {
+                ogs_error("No E-RABModifyRequest to answer [EBI:%d]",
+                        bearer->ebi);
+                continue;
+            }
+            bearer->e_rab_modify_request_pending = false;
+
+            ogs_warn("Update bearer request failed [EBI:%d]", bearer->ebi);
+            r = mme_gtp_send_update_bearer_response(
+                    bearer, OGS_GTP2_CAUSE_NO_RESOURCES_AVAILABLE);
+            ogs_expect(r == OGS_OK);
+        }
+    }
+
+    if (CriticalityDiagnostics) {
+        ogs_debug("CriticalityDiagnostics");
+        S1AP_ProcedureCode_t *procedureCode =
+            CriticalityDiagnostics->procedureCode;
+        S1AP_TriggeringMessage_t *triggeringMessage =
+            CriticalityDiagnostics->triggeringMessage;
+        S1AP_Criticality_t *procedureCriticality =
+            CriticalityDiagnostics->procedureCriticality;
+        if (procedureCode)
+            ogs_debug("procedureCode: %lld", (long long)*procedureCode);
+        if (triggeringMessage)
+            ogs_debug("triggeringMessage: %lld", (long long)*triggeringMessage);
+        if (procedureCriticality)
+            ogs_debug("procedureCriticality: %lld",
+                    (long long)*procedureCriticality);
+    }
+}
 
 void s1ap_handle_ue_context_release_request(
         mme_enb_t *enb, ogs_s1ap_message_t *message)
