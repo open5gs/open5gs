@@ -1492,13 +1492,23 @@ void emm_state_security_mode(ogs_fsm_t *s, mme_event_t *e)
 
              /* Special path when SGSN (Gn interface) is involved: */
             if (mme_ue->gn.gtp_xact_id != OGS_INVALID_POOL_ID) {
+                mme_sess_t *sess;
                 ogs_gtp_xact_t *gtp_xact = ogs_gtp_xact_find_by_id(mme_ue->gn.gtp_xact_id);
                 if (!gtp_xact) {
                     ogs_warn("Not xact found!");
                     OGS_FSM_TRAN(s, &emm_state_exception);
                     break;
                 }
-                uint8_t pti = OGS_POINTER_TO_UINT(gtp_xact->data);
+                sess = mme_sess_find_by_id(OGS_POINTER_TO_UINT(gtp_xact->data));
+                if (!sess || sess->mme_ue_id != mme_ue->id) {
+                    ogs_error("Gn session is no longer available");
+                    rv = mme_gtp1_send_sgsn_context_ack(mme_ue,
+                            OGS_GTP1_CAUSE_SYSTEM_FAILURE, gtp_xact);
+                    ogs_expect(rv == OGS_OK);
+                    mme_ue->gn.gtp_xact_id = OGS_INVALID_POOL_ID;
+                    OGS_FSM_TRAN(s, &emm_state_exception);
+                    break;
+                }
                 rv = mme_gtp1_send_sgsn_context_ack(mme_ue, OGS_GTP1_CAUSE_REQUEST_ACCEPTED, gtp_xact);
                 if (rv != OGS_OK) {
                     ogs_warn("Tx SGSN Context Request failed(%d)", rv);
@@ -1507,8 +1517,6 @@ void emm_state_security_mode(ogs_fsm_t *s, mme_event_t *e)
                 }
                 mme_ue->gn.gtp_xact_id = OGS_INVALID_POOL_ID;
 
-                mme_sess_t *sess = mme_sess_find_by_pti(mme_ue, pti);
-                ogs_assert(sess);
                 mme_gtp_send_create_session_request(enb_ue, sess,
                                                     OGS_GTP_CREATE_IN_TRACKING_AREA_UPDATE);
                 OGS_FSM_TRAN(s, &emm_state_initial_context_setup);

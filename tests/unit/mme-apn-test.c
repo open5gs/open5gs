@@ -22,7 +22,7 @@ static struct {
     ogs_timer_mgr_t *timers;
     ogs_session_t profile[2];
     int creates, information_requests, rejects;
-    ogs_log_level_e log_level;
+    ogs_log_level_e esm_log_level, mme_log_level;
 } *f;
 
 static mme_ue_t *apn_ue(ogs_pool_id_t id)
@@ -55,6 +55,10 @@ static int apn_reject(mme_sess_t *sess, uint8_t cause, int action)
 #define esm_handle_bearer_resource_allocation_request apn_handle_allocation
 #define esm_handle_bearer_resource_modification_request apn_handle_modification
 #include "../../src/mme/esm-handler.c"
+
+/* esm-handler.c sets the ESM domain; Gn handlers use the MME domain. */
+#undef OGS_LOG_DOMAIN
+#define OGS_LOG_DOMAIN __mme_log_domain
 
 /* Reach the production Gn import helper with the same local session fixture. */
 #define mme_gn_handle_echo_request apn_gn_echo_request
@@ -158,9 +162,12 @@ static void fixture_init(void)
     f->bearer.t3489.timer = ogs_timer_add(f->timers, timer_unused, NULL);
     if (!__esm_log_domain)
         ogs_log_install_domain(&__esm_log_domain, "esm", OGS_LOG_ERROR);
-    f->log_level = ogs_log_get_domain_level(__esm_log_domain);
-    if (f->log_level >= OGS_LOG_ERROR && f->log_level < OGS_LOG_DEBUG)
+    f->esm_log_level = ogs_log_get_domain_level(__esm_log_domain);
+    if (f->esm_log_level >= OGS_LOG_ERROR && f->esm_log_level < OGS_LOG_DEBUG)
         ogs_log_set_domain_level(__esm_log_domain, OGS_LOG_FATAL);
+    f->mme_log_level = ogs_log_get_domain_level(__mme_log_domain);
+    if (f->mme_log_level >= OGS_LOG_ERROR && f->mme_log_level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__mme_log_domain, OGS_LOG_FATAL);
     f->profile[0] = apn_config("internet", 1, OGS_PDU_SESSION_TYPE_IPV4V6, 9);
     f->profile[1] = apn_config("ims", 2, OGS_PDU_SESSION_TYPE_IPV4, 5);
     ogs_assert(subscription(2, 1) == OGS_OK);
@@ -172,7 +179,8 @@ static void fixture_final(void)
     mme_session_remove_all(&f->ue);
     ogs_timer_delete(f->bearer.t3489.timer);
     ogs_timer_mgr_destroy(f->timers);
-    ogs_log_set_domain_level(__esm_log_domain, f->log_level);
+    ogs_log_set_domain_level(__mme_log_domain, f->mme_log_level);
+    ogs_log_set_domain_level(__esm_log_domain, f->esm_log_level);
     ogs_free(f);
     f = NULL;
 }
@@ -251,13 +259,9 @@ static void idr_removes_active_apn(abts_case *tc, void *data)
 
 static void idr_empty_profile(abts_case *tc, void *data)
 {
-    ogs_log_level_e level;
     fixture_init();
     ABTS_INT_EQUAL(tc, OGS_OK,
             request("ims", OGS_NAS_EPS_PDN_TYPE_IPV4, false));
-    level = ogs_log_get_domain_level(__mme_log_domain);
-    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
-        ogs_log_set_domain_level(__mme_log_domain, OGS_LOG_FATAL);
     ABTS_INT_EQUAL(tc, (uint8_t)OGS_ERROR, subscription(0, 1));
     ABTS_INT_EQUAL(tc, 0, f->ue.num_of_session);
     ABTS_PTR_EQUAL(tc, NULL, f->ue.session[0].name);
@@ -271,7 +275,6 @@ static void idr_empty_profile(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, 0, f->ue.num_of_session);
     ABTS_PTR_EQUAL(tc, NULL, f->ue.session[0].name);
     session_equal(tc, &f->profile[1], f->sess.session);
-    ogs_log_set_domain_level(__mme_log_domain, level);
     fixture_final();
 }
 
@@ -305,11 +308,13 @@ static void gn_import_preserves_pdn_type(abts_case *tc, void *data)
     int subscribed;
     for (subscribed = 0; subscribed < 2; subscribed++) {
         ogs_gtp1_pdp_context_decoded_t pdp = {0};
+        mme_sess_t ims = {0};
+        mme_bearer_t ims_bearer = {0};
         ogs_session_t expected;
         fixture_init();
         if (!subscribed)
             mme_session_remove_all(&f->ue);
-        f->sess.pti = 1;
+        f->sess.pti = 7;
         f->bearer.ebi = pdp.nsapi = 5;
         pdp.pdp_ctx_id = 1;
         pdp.pdp_type_num[0] = subscribed ?
@@ -319,8 +324,22 @@ static void gn_import_preserves_pdn_type(abts_case *tc, void *data)
         ogs_cpystrn(pdp.apn, subscribed ? "internet" : "roaming",
                 sizeof(pdp.apn));
 
+        expected = f->profile[0];
+        expected.name = pdp.apn;
+        mme_sess_set_session(&f->sess, &expected);
+
+        ims.pti = 1;
+        ims.pgw_s5c_teid = 123;
+        ims_bearer.ebi = 6;
+        mme_sess_set_session(&ims, &f->profile[1]);
+        ogs_list_add(&ims.bearer_list, &ims_bearer);
+        ogs_list_add(&f->ue.sess_list, &ims);
+
         ABTS_PTR_EQUAL(tc, &f->sess,
                 mme_ue_session_from_gtp1_pdp_ctx(&f->ue, &pdp));
+        ABTS_INT_EQUAL(tc, 7, f->sess.pti);
+        ABTS_INT_EQUAL(tc, 123, ims.pgw_s5c_teid);
+        session_equal(tc, &f->profile[1], ims.session);
         ABTS_TRUE(tc, f->sess.session != &f->ue.session[0]);
         ABTS_TRUE(tc, f->sess.session->name != f->ue.session[0].name);
         /* Fill a missing type on the snapshot only; preserve an existing
@@ -334,6 +353,8 @@ static void gn_import_preserves_pdn_type(abts_case *tc, void *data)
         session_equal(tc, &expected, f->sess.session);
         ABTS_INT_EQUAL(tc, OGS_OK, subscription(2, 1));
         session_equal(tc, &expected, f->sess.session);
+        ogs_list_remove(&f->ue.sess_list, &ims);
+        mme_sess_set_session(&ims, NULL);
         fixture_final();
     }
 }

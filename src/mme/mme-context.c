@@ -4946,7 +4946,6 @@ mme_sess_t *mme_sess_add(mme_ue_t *mme_ue, uint8_t pti)
     mme_bearer_t *bearer = NULL;
 
     ogs_assert(mme_ue);
-    ogs_assert(pti != OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED);
 
     ogs_pool_id_calloc(&mme_sess_pool, &sess);
     ogs_assert(sess);
@@ -4961,7 +4960,12 @@ mme_sess_t *mme_sess_add(mme_ue_t *mme_ue, uint8_t pti)
     sess->dns_id = OGS_INVALID_POOL_ID;
 
     bearer = mme_bearer_add(sess);
-    ogs_assert(bearer);
+    if (!bearer) {
+        ogs_error("[%s] Failed to add default bearer (sess_id=%d, PTI=%u)",
+                mme_ue->imsi_bcd, sess->id, pti);
+        ogs_pool_id_free(&mme_sess_pool, sess);
+        return NULL;
+    }
 
     ogs_list_add(&mme_ue->sess_list, sess);
 
@@ -5139,7 +5143,7 @@ mme_bearer_t *mme_bearer_add(mme_sess_t *sess)
     if (bearer->ebi == INVALID_EPS_BEARER_ID) {
         ogs_error("Bearer add failed: EBI pool exhausted (IMSI=%s)",
                 mme_ue->imsi_bcd);
-        ogs_pool_free(&mme_bearer_pool, bearer);
+        ogs_pool_id_free(&mme_bearer_pool, bearer);
         return NULL;
     }
 
