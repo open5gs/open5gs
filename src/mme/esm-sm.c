@@ -361,9 +361,11 @@ void esm_state_active(ogs_fsm_t *s, mme_event_t *e)
             ogs_debug("    IMSI[%s] PTI[%d] EBI[%d]",
                     mme_ue->imsi_bcd, sess->pti, bearer->ebi);
 
+            /* #3240: NAS accepts complete the outstanding updates in order. */
             ogs_assert(OGS_OK ==
-                mme_gtp_send_update_bearer_response(
-                    bearer, OGS_GTP2_CAUSE_REQUEST_ACCEPTED));
+                mme_gtp_send_update_bearer_response(bearer,
+                    mme_bearer_first_update_xact(bearer),
+                    OGS_GTP2_CAUSE_REQUEST_ACCEPTED));
             break;
         case OGS_NAS_EPS_DEACTIVATE_EPS_BEARER_CONTEXT_ACCEPT:
             ogs_debug("Deactivate EPS bearer "

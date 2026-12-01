@@ -46,7 +46,7 @@ void mme_gtp_send_delete_all_sessions(
 int mme_gtp_send_create_bearer_response(
         mme_bearer_t *bearer, uint8_t cause_value);
 int mme_gtp_send_update_bearer_response(
-        mme_bearer_t *bearer, uint8_t cause_value);
+        mme_bearer_t *bearer, ogs_gtp_xact_t *xact, uint8_t cause_value);
 int mme_gtp_send_delete_bearer_response(
         mme_bearer_t *bearer, uint8_t cause_value);
 int mme_gtp_send_release_access_bearers_request(

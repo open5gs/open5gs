@@ -91,7 +91,7 @@ static mme_bearer_t *attach_bearer(ogs_pool_id_t id)
 }
 static int attach_paging(mme_ue_t *ue, S1AP_CNDomain_t domain)
 { f->pages++; return OGS_OK; }
-static int attach_modify_bearer(mme_bearer_t *bearer, int qos, int tft)
+static int attach_modify_bearer(mme_bearer_t *bearer, ogs_gtp_xact_t *xact)
 { f->modifies++; return OGS_OK; }
 static int attach_commit(ogs_gtp_xact_t *xact)
 {

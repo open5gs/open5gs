@@ -736,9 +736,10 @@ void nas_eps_send_activate_all_dedicated_bearers(mme_bearer_t *default_bearer)
 }
 
 int nas_eps_send_modify_bearer_context_request(
-        mme_bearer_t *bearer, int qos_presence, int tft_presence)
+        mme_bearer_t *bearer, ogs_gtp_xact_t *xact)
 {
     int rv;
+    bool qos_presence, tft_presence;
     ogs_pkbuf_t *s1apbuf = NULL;
     ogs_pkbuf_t *esmbuf = NULL;
     mme_ue_t *mme_ue = NULL;
@@ -758,6 +759,10 @@ int nas_eps_send_modify_bearer_context_request(
         return OGS_NOTFOUND;
     }
 
+    ogs_assert(xact);
+    qos_presence = xact->update_flags & OGS_GTP_MODIFY_QOS_UPDATE;
+    tft_presence = xact->update_flags & OGS_GTP_MODIFY_TFT_UPDATE;
+
     esmbuf = esm_build_modify_bearer_context_request(
             bearer, qos_presence, tft_presence);
     if (!esmbuf) {
@@ -765,7 +770,9 @@ int nas_eps_send_modify_bearer_context_request(
         return OGS_ERROR;
     }
 
-    if (qos_presence == 1) {
+    if (qos_presence) {
+        mme_e_rab_modify_t *modify = &enb_ue->e_rab_modify[bearer->ebi];
+
         s1apbuf = s1ap_build_e_rab_modify_request(bearer, esmbuf);
         if (!s1apbuf) {
             ogs_error("s1ap_build_e_rab_modify_request() failed");
@@ -774,6 +781,19 @@ int nas_eps_send_modify_bearer_context_request(
 
         rv = nas_eps_send_to_enb(mme_ue, s1apbuf);
         ogs_expect(rv == OGS_OK);
+        if (rv == OGS_OK) {
+            /*
+             * TS 36.413 8.2.2.2: the eNB returns an E-RAB ID, with no
+             * transaction ID. If radio requests overlap on this EBI, none
+             * of their results can identify an individual GTP transaction.
+             * Count the replies until a new request can be matched again.
+             */
+            if (modify->pending == 0)
+                modify->xact_id = xact->id;
+            else
+                modify->xact_id = OGS_INVALID_POOL_ID;
+            modify->pending++;
+        }
     } else {
         rv = nas_eps_send_to_downlink_nas_transport(enb_ue, esmbuf);
         ogs_expect(rv == OGS_OK);

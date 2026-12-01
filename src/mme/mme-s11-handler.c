@@ -1429,9 +1429,7 @@ void mme_s11_handle_update_bearer_request(
                     ogs_local_conf()->time.message.gtp.t3_response_duration);
 
             MME_CLEAR_PAGING_INFO(mme_ue);
-            r = nas_eps_send_modify_bearer_context_request(bearer,
-                    req->bearer_contexts.bearer_level_qos.presence,
-                    req->bearer_contexts.tft.presence);
+            r = nas_eps_send_modify_bearer_context_request(bearer, xact);
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
         }
@@ -1451,7 +1449,7 @@ void mme_s11_handle_update_bearer_request(
 
         ogs_assert(OGS_OK ==
             mme_gtp_send_update_bearer_response(
-                bearer, OGS_GTP2_CAUSE_REQUEST_ACCEPTED));
+                bearer, xact, OGS_GTP2_CAUSE_REQUEST_ACCEPTED));
     }
 }
 

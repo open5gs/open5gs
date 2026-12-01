@@ -325,6 +325,16 @@ typedef struct mme_emerg_s {
 
 } mme_emerg_t;
 
+#define INVALID_EPS_BEARER_ID       0
+#define MIN_EPS_BEARER_ID           5
+#define MAX_EPS_BEARER_ID           15
+
+typedef struct mme_e_rab_modify_s {
+    /* Count radio requests until the eNB answers, even if GTP expires first. */
+    unsigned int    pending;
+    ogs_pool_id_t   xact_id; /* Identifiable only for a non-overlapping request */
+} mme_e_rab_modify_t;
+
 struct enb_ue_s {
     ogs_lnode_t     lnode;
     ogs_pool_id_t   id;
@@ -336,6 +346,9 @@ struct enb_ue_s {
     uint32_t        mme_ue_s1ap_id; /* MME-UE-S1AP-ID received from MME */
 
     uint16_t        enb_ostream_id; /* SCTP output stream id for eNB */
+
+    /* E-RAB Modify responses identify the S1 UE connection and E-RAB ID. */
+    mme_e_rab_modify_t e_rab_modify[MAX_EPS_BEARER_ID + 1];
 
     /* Handover Info */
     S1AP_HandoverType_t handover_type;
@@ -738,10 +751,6 @@ struct mme_ue_s {
 
     /* ESM Info */
     ogs_list_t      sess_list;
-
-#define INVALID_EPS_BEARER_ID       0
-#define MIN_EPS_BEARER_ID           5
-#define MAX_EPS_BEARER_ID           15
 
 #define CLEAR_EPS_BEARER_ID(__mME) \
     do { \
@@ -1147,7 +1156,6 @@ typedef struct mme_bearer_s {
 
     /* E-RABSetupRequest sent, its response not yet */
     bool            e_rab_setup_request_pending;
-    bool            e_rab_modify_request_pending;
 
     uint32_t        enb_dl_teid;
     ogs_ip_t        enb_dl_ip;
@@ -1425,6 +1433,7 @@ mme_bearer_t *mme_bearer_add(mme_sess_t *sess);
 void mme_bearer_remove(mme_bearer_t *bearer);
 void mme_bearer_remove_all(mme_sess_t *sess);
 mme_bearer_t *mme_bearer_find_by_sess_ebi(const mme_sess_t *sess, uint8_t ebi);
+ogs_gtp_xact_t *mme_bearer_first_update_xact(mme_bearer_t *bearer);
 mme_bearer_t *mme_bearer_find_by_ue_ebi(const mme_ue_t *mme_ue, uint8_t ebi);
 mme_bearer_t *mme_bearer_find_or_add_by_message(
         mme_ue_t *mme_ue, ogs_nas_eps_message_t *message, int create_action);

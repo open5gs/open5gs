@@ -1920,6 +1920,61 @@ void s1ap_handle_e_rab_setup_response(
                     (long long)*procedureCriticality);
     }
 }
+
+/* TS 36.413 8.2.2.2: a failed E-RAB's NAS PDU is not sent to the UE. */
+static bool handle_e_rab_modify_result(enb_ue_t *enb_ue, mme_ue_t *mme_ue,
+        long e_rab_id, uint8_t cause_value)
+{
+    int r;
+    mme_bearer_t *bearer = NULL;
+    ogs_gtp_xact_t *xact = NULL;
+    ogs_pool_id_t xact_id = OGS_INVALID_POOL_ID;
+
+    if (e_rab_id >= MIN_EPS_BEARER_ID && e_rab_id <= MAX_EPS_BEARER_ID) {
+        mme_e_rab_modify_t *modify = &enb_ue->e_rab_modify[e_rab_id];
+
+        bearer = mme_bearer_find_by_ue_ebi(mme_ue, e_rab_id);
+        if (modify->pending) {
+            modify->pending--;
+            xact_id = modify->xact_id;
+            modify->xact_id = OGS_INVALID_POOL_ID;
+        } else if (bearer) {
+            ogs_warn("No E-RABModifyRequest to answer [EBI:%ld]", e_rab_id);
+            return true;
+        }
+    }
+    if (!bearer) {
+        ogs_error("No Bearer [%ld]", e_rab_id);
+        r = s1ap_send_error_indication2(mme_ue, S1AP_Cause_PR_radioNetwork,
+                S1AP_CauseRadioNetwork_unknown_E_RAB_ID);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
+        return false;
+    }
+
+    /* A successful radio update still needs the UE's NAS Accept. */
+    if (cause_value == OGS_GTP2_CAUSE_REQUEST_ACCEPTED)
+        return true;
+    if (xact_id == OGS_INVALID_POOL_ID) {
+        ogs_warn("Cannot match overlapping E-RAB Modify requests [EBI:%ld]",
+                e_rab_id);
+        return true;
+    }
+
+    /* NAS or a timeout may already have removed this specific update. */
+    ogs_list_for_each_entry(&bearer->update.xact_list, xact, to_update_node) {
+        if (xact->id == xact_id) {
+            ogs_warn("Update bearer request failed [EBI:%ld]", e_rab_id);
+            r = mme_gtp_send_update_bearer_response(bearer, xact, cause_value);
+            ogs_expect(r == OGS_OK);
+            return true;
+        }
+    }
+    ogs_warn("Update Bearer transaction [%d] is no longer pending [EBI:%ld]",
+            xact_id, e_rab_id);
+    return true;
+}
+
 /* 3GPP TS 36.413  8.2.2.2  */
 void s1ap_handle_e_rab_modify_response(
         mme_enb_t *enb, ogs_s1ap_message_t *message)
@@ -1939,8 +1994,6 @@ void s1ap_handle_e_rab_modify_response(
 
     enb_ue_t *enb_ue = NULL;
     mme_ue_t *mme_ue = NULL;
-
-    mme_bearer_t *bearer = NULL;
 
     ogs_assert(enb);
     ogs_assert(enb->sctp.sock);
@@ -2051,30 +2104,9 @@ void s1ap_handle_e_rab_modify_response(
                 return;
             }
 
-            bearer = mme_bearer_find_by_ue_ebi(mme_ue, e_rab->e_RAB_ID);
-            if (!bearer) {
-                ogs_error("No Bearer [%d]", (int)e_rab->e_RAB_ID);
-                r = s1ap_send_error_indication2(mme_ue,
-                        S1AP_Cause_PR_radioNetwork,
-                        S1AP_CauseRadioNetwork_unknown_E_RAB_ID);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+            if (!handle_e_rab_modify_result(enb_ue, mme_ue, e_rab->e_RAB_ID,
+                        OGS_GTP2_CAUSE_REQUEST_ACCEPTED))
                 return;
-            }
-
-            /*
-             * TS 36.413 8.2.2.2 and 10.4: the item answers an E-RAB MODIFY
-             * REQUEST for this bearer. Without one, ignore it.
-             */
-            if (bearer->e_rab_modify_request_pending == false) {
-                ogs_error("No E-RABModifyRequest to answer [EBI:%d]",
-                        bearer->ebi);
-                continue;
-            }
-            bearer->e_rab_modify_request_pending = false;
-
-            /* Note: Tx GTPv2C Update Bearer Response towards SGWC is triggered
-             * once UE answers at NAS layer, with Modify EPS bearer context accept */
         }
     }
 
@@ -2117,28 +2149,9 @@ void s1ap_handle_e_rab_modify_response(
             } else
                 ogs_error("No Cause");
 
-            bearer = mme_bearer_find_by_ue_ebi(mme_ue, e_rab->e_RAB_ID);
-            if (!bearer) {
-                ogs_error("No Bearer [%d]", (int)e_rab->e_RAB_ID);
-                r = s1ap_send_error_indication2(mme_ue,
-                        S1AP_Cause_PR_radioNetwork,
-                        S1AP_CauseRadioNetwork_unknown_E_RAB_ID);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+            if (!handle_e_rab_modify_result(enb_ue, mme_ue, e_rab->e_RAB_ID,
+                        OGS_GTP2_CAUSE_NO_RESOURCES_AVAILABLE))
                 return;
-            }
-
-            if (bearer->e_rab_modify_request_pending == false) {
-                ogs_error("No E-RABModifyRequest to answer [EBI:%d]",
-                        bearer->ebi);
-                continue;
-            }
-            bearer->e_rab_modify_request_pending = false;
-
-            ogs_warn("Update bearer request failed [EBI:%d]", bearer->ebi);
-            r = mme_gtp_send_update_bearer_response(
-                    bearer, OGS_GTP2_CAUSE_NO_RESOURCES_AVAILABLE);
-            ogs_expect(r == OGS_OK);
         }
     }
 

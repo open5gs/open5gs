@@ -501,11 +501,10 @@ int mme_gtp_send_create_bearer_response(
 }
 
 int mme_gtp_send_update_bearer_response(
-        mme_bearer_t *bearer, uint8_t cause_value)
+        mme_bearer_t *bearer, ogs_gtp_xact_t *xact, uint8_t cause_value)
 {
     int rv;
 
-    ogs_gtp_xact_t *xact = NULL, *next_xact = NULL;
     mme_ue_t *mme_ue = NULL;
     sgw_ue_t *sgw_ue = NULL;
 
@@ -518,36 +517,12 @@ int mme_gtp_send_update_bearer_response(
     sgw_ue = sgw_ue_find_by_id(mme_ue->sgw_ue_id);
     ogs_assert(sgw_ue);
 
-    /*
-     * Issues #3240
-     *
-     * SMF->SGW-C->MME: First Update Bearer Request
-     * MME->UE:         First Modify EPS bearer context request
-     * SMF->SGW-C->MME: Second Update Bearer Request
-     * MME->UE:         Second Modify EPS bearer context request
-     * UE->MME:         First Modify EPS bearer context accept
-     * MME->SGW-C->SMF: First Update Bearer Response
-     * UE->MME:         Second Modify EPS bearer context accept
-     * MME->SGW-C->SMF: Second Update Bearer Response
-     *
-     * After sending the Update Bearer Response, remove the corresponding
-     * Transaction Node from the list managed by the Bearer Context.
-     */
-    ogs_list_for_each_entry_safe(
-            &bearer->update.xact_list, next_xact, xact, to_update_node) {
-        ogs_list_remove(&bearer->update.xact_list, &xact->to_update_node);
-        break;
-    }
     if (!xact) {
         ogs_warn("GTP transaction(UPDATE) has already been removed");
         return OGS_OK;
     }
 
-    /*
-     * eNB sends Modify EPS Bearer Accept to the MME
-     * MME can send Update Bearer Response to the SGW-C,
-     * so stop the peer waiting timer
-     */
+    ogs_list_remove(&bearer->update.xact_list, &xact->to_update_node);
     ogs_timer_stop(xact->tm_peer);
 
     memset(&h, 0, sizeof(ogs_gtp2_header_t));

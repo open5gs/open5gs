@@ -5247,6 +5247,13 @@ mme_bearer_t *mme_bearer_find_by_sess_ebi(const mme_sess_t *sess, uint8_t ebi)
     return NULL;
 }
 
+ogs_gtp_xact_t *mme_bearer_first_update_xact(mme_bearer_t *bearer)
+{
+    ogs_assert(bearer);
+    return ogs_list_entry(ogs_list_first(&bearer->update.xact_list),
+            ogs_gtp_xact_t, to_update_node);
+}
+
 mme_bearer_t *mme_bearer_find_by_ue_ebi(const mme_ue_t *mme_ue, uint8_t ebi)
 {
     mme_sess_t *sess = NULL;
