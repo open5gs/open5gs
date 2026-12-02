@@ -451,8 +451,11 @@ void mme_send_tau_accept_and_check_release(enb_ue_t *enb_ue, mme_ue_t *mme_ue)
 
     r = nas_eps_send_tau_accept(mme_ue,
             mme_ue->tracking_area_update_accept_proc);
-    ogs_expect(r == OGS_OK);
-    ogs_assert(r != OGS_ERROR);
+    if (r != OGS_OK) {
+        ogs_error("[%s] Cannot send TAU Accept", mme_ue->imsi_bcd);
+        /* The normal S1 release below assumes that TAU Accept was sent. */
+        return;
+    }
 
     /*
      * TS 24.301 Ch5.5.3.3

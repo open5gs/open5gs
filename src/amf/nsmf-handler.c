@@ -354,11 +354,15 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                             } else {
                                 CLEAR_AMF_UE_TIMER(amf_ue->t3550);
                                 r = nas_5gs_send_registration_accept(amf_ue);
-                                ogs_expect(r == OGS_OK);
-                                ogs_assert(r != OGS_ERROR);
-
-                                AMF_UE_CLEAR_N2_TRANSFER(amf_ue,
-                                        pdu_session_resource_setup_request);
+                                if (r != OGS_OK) {
+                                    ogs_error("[%s:%d] Cannot send "
+                                            "Registration Accept after "
+                                            "SM context update",
+                                            amf_ue->supi, sess->psi);
+                                } else {
+                                    AMF_UE_CLEAR_N2_TRANSFER(amf_ue,
+                                            pdu_session_resource_setup_request);
+                                }
                             }
                         } else {
                             ogs_warn("[%s] RAN-NG Context has already "
@@ -375,8 +379,10 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                         AMF_SESSION_SYNC_DONE(amf_ue,
                                 AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST)) {
                         r = nas_5gs_send_service_accept(amf_ue);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
+                        if (r != OGS_OK)
+                            ogs_error("[%s:%d] Cannot send Service Accept "
+                                    "after SM context update",
+                                    amf_ue->supi, sess->psi);
 
                         AMF_UE_CLEAR_N2_TRANSFER(
                                 amf_ue, pdu_session_resource_setup_request);
@@ -1185,8 +1191,10 @@ int amf_nsmf_pdusession_handle_update_sm_context(
             if (AMF_SESSION_SYNC_DONE(amf_ue,
                         AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST)) {
                 r = nas_5gs_send_service_accept(amf_ue);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK)
+                    ogs_error("[%s:%d] Cannot send Service Accept "
+                            "after SM context update failure",
+                            amf_ue->supi, sess->psi);
 
                 /* Reactivation may have succeeded for other sessions. */
                 AMF_UE_CLEAR_N2_TRANSFER(
@@ -1367,11 +1375,14 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                 } else {
                     CLEAR_AMF_UE_TIMER(amf_ue->t3550);
                     r = nas_5gs_send_registration_accept(amf_ue);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-
-                    AMF_UE_CLEAR_N2_TRANSFER(
-                            amf_ue, pdu_session_resource_setup_request);
+                    if (r != OGS_OK) {
+                        ogs_error("[%s] Cannot send Registration Accept "
+                                "after SM context release",
+                                amf_ue->supi);
+                    } else {
+                        AMF_UE_CLEAR_N2_TRANSFER(
+                                amf_ue, pdu_session_resource_setup_request);
+                    }
                 }
             } else {
                 ogs_warn("[%s] RAN-NG Context has already been removed",
@@ -1390,8 +1401,9 @@ int amf_nsmf_pdusession_handle_release_sm_context(
             AMF_SESSION_SYNC_DONE(amf_ue,
                 AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST)) {
             r = nas_5gs_send_service_accept(amf_ue);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("[%s] Cannot send Service Accept "
+                        "after SM context release", amf_ue->supi);
 
             AMF_UE_CLEAR_N2_TRANSFER(
                     amf_ue, pdu_session_resource_setup_request);

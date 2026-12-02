@@ -421,8 +421,11 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
             CLEAR_S1_CONTEXT(mme_ue);
 
             r = s1ap_send_initial_context_setup_request(mme_ue);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK) {
+                ogs_error("[%s] Cannot send Initial Context Setup Request "
+                        "for Service Request", mme_ue->imsi_bcd);
+                break;
+            }
             OGS_FSM_TRAN(s, &emm_state_registered);
             break;
         }
@@ -833,9 +836,8 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
              * INITIAL CONTEXT SETUP REQUEST, whose mandatory E-RAB list is
              * empty when every bearer is inactive (for example after the UE
              * rejected the default bearer activation in ATTACH COMPLETE).
-             * The Service Request and TAU branches already reject this
-             * state; do the same here instead of letting the S1AP builder
-             * fail and asserting on its return value.
+             * As with Service Request and TAU, reject this case before
+             * starting CS fallback.
              */
             if (!ACTIVE_EPS_BEARERS_IS_AVAIABLE(mme_ue)) {
                 ogs_error("No active EPS bearers : IMSI[%s]", mme_ue->imsi_bcd);
@@ -897,8 +899,9 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
                 }
 
                 r = s1ap_send_initial_context_setup_request(mme_ue);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK)
+                    ogs_error("[%s] Cannot send Initial Context Setup Request "
+                            "for Extended Service Request", mme_ue->imsi_bcd);
 
             } else if (e->s1ap_code ==
                     S1AP_ProcedureCode_id_uplinkNASTransport) {

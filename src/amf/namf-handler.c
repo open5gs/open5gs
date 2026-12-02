@@ -208,7 +208,11 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
                 } else {
                     ngapbuf = ngap_sess_build_initial_context_setup_request(
                             ran_ue, sess, gmmbuf, n2buf);
-                    ogs_assert(ngapbuf);
+                    if (!ngapbuf) {
+                        ogs_error("[%s:%d] Cannot build Initial Context "
+                                "Setup Request", supi, pdu_session_id);
+                        return OGS_ERROR;
+                    }
 
                     ran_ue->initial_context_setup_request_sent = true;
                 }
@@ -294,8 +298,13 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
 
             } else if (CM_CONNECTED(amf_ue)) {
                 r = nas_send_pdu_session_setup_request(sess, NULL, n2buf);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK) {
+                    ogs_error("[%s:%d] Cannot send PDU session setup "
+                            "to the gNB", supi, pdu_session_id);
+                    /* The send consumes n2buf even on failure.
+                     * paging_client_error would free it again. */
+                    return OGS_ERROR;
+                }
 
             } else {
 

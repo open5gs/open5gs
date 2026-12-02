@@ -184,8 +184,10 @@ uint8_t mme_s6a_handle_ula(
             ogs_info("[%s] TAU accept(Diameter ULA)", mme_ue->imsi_bcd);
             r = nas_eps_send_tau_accept(mme_ue,
                     mme_ue->tracking_area_update_accept_proc);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            /* The HSS update succeeded even if the local send failed. */
+            if (r != OGS_OK)
+                ogs_error("[%s] Cannot send TAU Accept after S6a ULA",
+                        mme_ue->imsi_bcd);
         }
     } else {
         ogs_error("Invalid Type[%d]", mme_ue->nas_eps.type);

@@ -1890,8 +1890,9 @@ static void common_register_state(ogs_fsm_t *s, amf_event_t *e,
 
                     CLEAR_AMF_UE_TIMER(amf_ue->t3550);
                     r = nas_5gs_send_registration_accept(amf_ue);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (r != OGS_OK)
+                        ogs_error("[%s] Cannot send Registration Accept",
+                                amf_ue->supi);
                 }
 
                 if (amf_ue->next.m_tmsi)
@@ -3630,8 +3631,13 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
                             OGS_NAS_5GS_REGISTRATION_REQUEST);
                     CLEAR_AMF_UE_TIMER(amf_ue->t3550);
                     r = nas_5gs_send_registration_accept(amf_ue);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (r != OGS_OK) {
+                        ogs_error("[%s] Cannot send Registration Accept",
+                                amf_ue->supi);
+                        /* Keep pending N2 setup transfers for a T3550 retry
+                         * and skip the transition to registered. */
+                        break;
+                    }
 
                     /* In nsmf-handler.c
                      *
@@ -3925,6 +3931,10 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
                  * abort registration without removing the UE context.
                  */
                 CLEAR_AMF_UE_TIMER(amf_ue->t3550);
+                /* A later Service Request must not reuse setup transfers
+                 * from this aborted registration. */
+                AMF_UE_CLEAR_N2_TRANSFER(
+                        amf_ue, pdu_session_resource_setup_request);
                 OGS_FSM_TRAN(s, &gmm_state_registered);
 
                 ran_ue = ran_ue_find_by_id(amf_ue->ran_ue_id);
@@ -3953,8 +3963,15 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
             } else {
                 amf_ue->t3550.retry_count++;
                 r = nas_5gs_send_registration_accept(amf_ue);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK) {
+                    ogs_error("[%s] Cannot retransmit Registration Accept "
+                            "(T3550 attempt %u)", amf_ue->supi,
+                            amf_ue->t3550.retry_count);
+                } else {
+                    /* The retry may have carried pending N2 setup transfers. */
+                    AMF_UE_CLEAR_N2_TRANSFER(
+                            amf_ue, pdu_session_resource_setup_request);
+                }
             }
             break;
         default:
@@ -4188,8 +4205,9 @@ void gmm_state_exception(ogs_fsm_t *s, amf_event_t *e)
 
                     CLEAR_AMF_UE_TIMER(amf_ue->t3550);
                     r = nas_5gs_send_registration_accept(amf_ue);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (r != OGS_OK)
+                        ogs_error("[%s] Cannot send Registration Accept",
+                                amf_ue->supi);
                 }
 
                 if (amf_ue->next.m_tmsi)
