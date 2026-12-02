@@ -595,7 +595,12 @@ void ngap_handle_initial_ue_message(amf_gnb_t *gnb, ogs_ngap_message_t *message)
         return;
     }
 
-    /* Find AMF_UE if 5G-S_TMSI included */
+    /*
+     * Issue #5217
+     *
+     * The NGAP 5G-S-TMSI is only a lookup hint. Leave the serving NG
+     * connection in place until NAS decides whether to reuse the UE context.
+     */
     if (FiveG_S_TMSI) {
         ogs_nas_5gs_guti_t nas_guti;
         uint8_t region;
@@ -681,58 +686,6 @@ void ngap_handle_initial_ue_message(amf_gnb_t *gnb, ogs_ngap_message_t *message)
         ogs_assert(r != OGS_ERROR);
         ran_ue_remove(ran_ue);
         return;
-    }
-
-    /*
-     * If the message is malformed, do not replace the old NG context
-     * or associate this RAN UE with the AMF UE.
-     */
-    if (amf_ue) {
-        if (amf_ue->registration_session_release_pending) {
-            ogs_error("[%s] Ignore new NG context while registration session "
-                    "release is pending", amf_ue->supi);
-            r = ngap_send_ran_ue_context_release_command(ran_ue,
-                    NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
-                    NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            return;
-        }
-        /* If NAS(amf_ue_t) has already been associated with
-         * older NG(ran_ue_t) context */
-        if (CM_CONNECTED(amf_ue)) {
-/*
- * Issue #2786
- *
- * In cases where the UE sends an Integrity Un-Protected Registration
- * Request or Service Request, there is an issue of sending
- * a UEContextReleaseCommand for the OLD RAN Context.
- *
- * For example, if the UE switchs off and power-on after
- * the first connection, the 5G Core sends a UEContextReleaseCommand.
- *
- * However, since there is no RAN context for this on the gNB,
- * the gNB does not send a UEContextReleaseComplete,
- * so the deletion of the RAN Context does not function properly.
- *
- * To solve this problem, the 5G Core has been modified to implicitly
- * delete the RAN Context instead of sending a UEContextReleaseCommand.
- */
-            HOLDING_NG_CONTEXT(amf_ue);
-        }
-        amf_ue_associate_ran_ue(amf_ue, ran_ue);
-
-        /*
-         * TS 24.501
-         * 5.3.7 Handling of the periodic registration update timer
-         *
-         * The mobile reachable timer shall be stopped
-         * when a NAS signalling connection is established for the UE.
-         * The implicit de-registration timer shall be stopped
-         * when a NAS signalling connection is established for the UE.
-         */
-        CLEAR_AMF_UE_TIMER(amf_ue->mobile_reachable);
-        CLEAR_AMF_UE_TIMER(amf_ue->implicit_deregistration);
     }
 
     ogs_ngap_ASN_to_nr_cgi(
