@@ -934,9 +934,6 @@ bool udr_nudr_dr_handle_subscription_provisioned(
                     continue;
                 }
 
-                dnnConfiguration = ogs_calloc(1, sizeof(*dnnConfiguration));
-                ogs_assert(dnnConfiguration);
-
                 pduSessionTypeList = ogs_calloc(1, sizeof(*pduSessionTypeList));
                 ogs_assert(pduSessionTypeList);
                 pduSessionTypeList->default_session_type =
@@ -963,11 +960,15 @@ bool udr_nudr_dr_handle_subscription_provisioned(
                             (void *)OpenAPI_pdu_session_type_IPV4V6);
                     break;
                 default:
-                    ogs_fatal("Unsupported PDN_TYPE[%d]",
-                            pduSessionTypeList->default_session_type);
-                    ogs_assert_if_reached();
+                    ogs_error("[%s] Skipping DNN[%s] with unsupported "
+                            "PDU session type [%d]",
+                            supi, session->name, session->session_type);
+                    OpenAPI_pdu_session_types_free(pduSessionTypeList);
+                    continue;
                 }
 
+                dnnConfiguration = ogs_calloc(1, sizeof(*dnnConfiguration));
+                ogs_assert(dnnConfiguration);
                 dnnConfiguration->pdu_session_types = pduSessionTypeList;
 
                 sscModeList = ogs_calloc(1, sizeof(*sscModeList));
