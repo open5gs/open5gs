@@ -151,7 +151,8 @@ void ogs_sbi_nf_fsm_fini(ogs_sbi_nf_instance_t *nf_instance)
     memset(&e, 0, sizeof(e));
     e.sbi.data = nf_instance;
 
-    if (NF_INSTANCE_TYPE_IS_NRF(nf_instance) &&
+    /* Removing a cached NRF must not deregister the local NF. */
+    if (nf_instance == ogs_sbi_self()->nrf_instance &&
         OGS_FSM_CHECK(&nf_instance->sm, ogs_sbi_nf_state_registered)) {
         ogs_expect(true ==
                 ogs_nnrf_nfm_send_nf_de_register(nf_instance));
@@ -197,7 +198,12 @@ void ogs_sbi_nf_state_initial(ogs_fsm_t *s, ogs_event_t *e)
             OGS_UINT_TO_POINTER(nf_instance->pool_id));
     ogs_assert(nf_instance->t_validity);
 
-    if (NF_INSTANCE_TYPE_IS_NRF(nf_instance)) {
+    /*
+     * The SBI context reserves one NRF instance for local NF registration.
+     * Discovery can also return an NRF profile (TS 29.510, clause 5.3.2.1).
+     * That entry follows the same cache lifetime as other discovered NFs.
+     */
+    if (nf_instance == ogs_sbi_self()->nrf_instance) {
         OGS_FSM_TRAN(s, &ogs_sbi_nf_state_will_register);
     } else {
         ogs_assert(nf_instance->id);
@@ -236,7 +242,7 @@ void ogs_sbi_nf_state_will_register(ogs_fsm_t *s, ogs_event_t *e)
 
     nf_instance = e->sbi.data;
     ogs_assert(nf_instance);
-    ogs_assert(NF_INSTANCE_TYPE_IS_NRF(nf_instance));
+    ogs_assert(nf_instance == ogs_sbi_self()->nrf_instance);
 
     switch (e->id) {
     case OGS_FSM_ENTRY_SIG:
@@ -328,7 +334,7 @@ void ogs_sbi_nf_state_registered(ogs_fsm_t *s, ogs_event_t *e)
 
     switch (e->id) {
     case OGS_FSM_ENTRY_SIG:
-        if (NF_INSTANCE_TYPE_IS_NRF(nf_instance)) {
+        if (nf_instance == ogs_sbi_self()->nrf_instance) {
             ogs_sbi_subscription_spec_t *subscription_spec = NULL;
 
             ogs_info("[%s] NF registered [Heartbeat:%ds]",
@@ -369,7 +375,7 @@ void ogs_sbi_nf_state_registered(ogs_fsm_t *s, ogs_event_t *e)
         break;
 
     case OGS_FSM_EXIT_SIG:
-        if (NF_INSTANCE_TYPE_IS_NRF(nf_instance)) {
+        if (nf_instance == ogs_sbi_self()->nrf_instance) {
             ogs_info("[%s] NF de-registered",
                     NF_INSTANCE_ID(ogs_sbi_self()->nf_instance));
 
@@ -501,7 +507,7 @@ void ogs_sbi_nf_state_registered(ogs_fsm_t *s, ogs_event_t *e)
             break;
 
         case OGS_TIMER_NF_INSTANCE_VALIDITY:
-            ogs_assert(!NF_INSTANCE_TYPE_IS_NRF(nf_instance));
+            ogs_assert(nf_instance != ogs_sbi_self()->nrf_instance);
             ogs_assert(nf_instance->id);
 
             ogs_info("[%s] NF expired [type:%s]",
@@ -577,7 +583,7 @@ void ogs_sbi_nf_state_exception(ogs_fsm_t *s, ogs_event_t *e)
 
     switch (e->id) {
     case OGS_FSM_ENTRY_SIG:
-        if (NF_INSTANCE_TYPE_IS_NRF(nf_instance)) {
+        if (nf_instance == ogs_sbi_self()->nrf_instance) {
             ogs_timer_start(nf_instance->t_registration_interval,
                 ogs_local_conf()->time.message.sbi.
                     reconnect_interval_in_exception);
@@ -585,7 +591,7 @@ void ogs_sbi_nf_state_exception(ogs_fsm_t *s, ogs_event_t *e)
         break;
 
     case OGS_FSM_EXIT_SIG:
-        if (NF_INSTANCE_TYPE_IS_NRF(nf_instance)) {
+        if (nf_instance == ogs_sbi_self()->nrf_instance) {
             ogs_timer_stop(nf_instance->t_registration_interval);
         }
         break;
