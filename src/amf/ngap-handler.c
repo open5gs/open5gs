@@ -4721,6 +4721,25 @@ void ngap_handle_handover_notification(
         return;
     }
 
+    /*
+     * TS 38.413 10.4: once the target is being released (e.g. after
+     * HandoverCancel), a late HandoverNotify must not complete the handover
+     * and release the source UE context.
+     */
+    if (target_ue->ue_ctx_rel_action != NGAP_UE_CTX_REL_INVALID_ACTION) {
+        ogs_error("Target is being released [AMF_UE_NGAP_ID:%lld, "
+                "Action:%d]", (long long)amf_ue_ngap_id,
+                target_ue->ue_ctx_rel_action);
+        r = ngap_send_error_indication_with_diagnostics(
+                gnb, &target_ue->ran_ue_ngap_id, &target_ue->amf_ue_ngap_id,
+                NGAP_Cause_PR_protocol,
+                NGAP_CauseProtocol_message_not_compatible_with_receiver_state,
+                ogs_ngap_build_criticality_diagnostics(initiatingMessage, -1));
+        if (r != OGS_OK)
+            ogs_error("Failed to send Error Indication [%d]", r);
+        return;
+    }
+
     if (!UserLocationInformation) {
         ogs_error("No UserLocationInformation");
         r = ngap_send_error_indication(gnb, &target_ue->ran_ue_ngap_id, NULL,
