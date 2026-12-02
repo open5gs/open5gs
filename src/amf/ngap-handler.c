@@ -1175,10 +1175,11 @@ void ngap_handle_initial_context_setup_response(
                 OpenAPI_service_name_nsmf_pdusession, NULL,
                 amf_nsmf_pdusession_build_update_sm_context,
                 ran_ue, sess, AMF_UPDATE_SM_CONTEXT_ACTIVATED, &param);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-
         ogs_pkbuf_free(param.n2smbuf);
+        /* The other sessions and the UE's pending NAS work are independent. */
+        if (r != OGS_OK)
+            ogs_error("[%s:%d] Failed to send Initial Context Setup Response "
+                    "to SMF [%d]", amf_ue->supi, sess->psi, r);
     }
 
     /*
@@ -2241,10 +2242,10 @@ void ngap_handle_pdu_session_resource_setup_response(
                     OpenAPI_service_name_nsmf_pdusession, NULL,
                     amf_nsmf_pdusession_build_update_sm_context,
                     ran_ue, sess, AMF_UPDATE_SM_CONTEXT_ACTIVATED, &param);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-
             ogs_pkbuf_free(param.n2smbuf);
+            if (r != OGS_OK)
+                ogs_error("[%s:%d] Failed to send PDU session setup response "
+                        "to SMF [%d]", amf_ue->supi, sess->psi, r);
         }
     } else if (PDUSessionFailedList) {
         for (i = 0; i < OGS_ASN_LIST_COUNT(PDUSessionFailedList); i++) {
@@ -2374,10 +2375,10 @@ void ngap_handle_pdu_session_resource_setup_response(
                     OpenAPI_service_name_nsmf_pdusession, NULL,
                     amf_nsmf_pdusession_build_update_sm_context,
                     ran_ue, sess, AMF_UPDATE_SM_CONTEXT_SETUP_FAIL, &param);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-
             ogs_pkbuf_free(param.n2smbuf);
+            if (r != OGS_OK)
+                ogs_error("[%s:%d] Failed to send PDU session setup failure "
+                        "to SMF [%d]", amf_ue->supi, sess->psi, r);
         }
     } else {
         ogs_error("No PDUSessionResourceList");
@@ -2546,10 +2547,10 @@ void ngap_handle_pdu_session_resource_modify_response(
                 OpenAPI_service_name_nsmf_pdusession, NULL,
                 amf_nsmf_pdusession_build_update_sm_context,
                 ran_ue, sess, AMF_UPDATE_SM_CONTEXT_MODIFIED, &param);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-
         ogs_pkbuf_free(param.n2smbuf);
+        if (r != OGS_OK)
+            ogs_error("[%s:%d] Failed to send PDU session modify response "
+                    "to SMF [%d]", amf_ue->supi, sess->psi, r);
     }
 }
 
@@ -2712,10 +2713,12 @@ void ngap_handle_pdu_session_resource_release_response(
                 OpenAPI_service_name_nsmf_pdusession, NULL,
                 amf_nsmf_pdusession_build_update_sm_context,
                 ran_ue, sess, AMF_UPDATE_SM_CONTEXT_N2_RELEASED, &param);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-
         ogs_pkbuf_free(param.n2smbuf);
+        if (r != OGS_OK) {
+            ogs_error("[%s:%d] Failed to send PDU session release response "
+                    "to SMF [%d]", amf_ue->supi, sess->psi, r);
+            continue;
+        }
 
         sess->pdu_session_resource_release_complete = true;
         if (sess->pdu_session_release_complete_received == true)
@@ -2875,6 +2878,7 @@ void ngap_handle_path_switch_request(
 {
     char buf[OGS_ADDRSTRLEN];
     int i, r;
+    bool smf_update_sent = false;
 
     amf_ue_t *amf_ue = NULL;
     ran_ue_t *ran_ue = NULL;
@@ -3354,11 +3358,17 @@ void ngap_handle_path_switch_request(
                 amf_nsmf_pdusession_build_update_sm_context,
                 ran_ue, sess,
                 AMF_UPDATE_SM_CONTEXT_PATH_SWITCH_REQUEST, &param);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-
         ogs_pkbuf_free(param.n2smbuf);
+        if (r == OGS_OK)
+            smf_update_sent = true;
+        else
+            ogs_error("[%s:%d] Failed to send Path Switch Request "
+                    "to SMF [%d]", amf_ue->supi, sess->psi, r);
     }
+
+    /* Advance the Next Hop only if an SMF reply can continue this procedure. */
+    if (!smf_update_sent)
+        return;
 
     /*
      * Update Security Context (NextHop)
@@ -3378,6 +3388,7 @@ void ngap_handle_handover_required(
 {
     char buf[OGS_ADDRSTRLEN];
     int i, r;
+    bool smf_update_sent = false;
 
     amf_ue_t *amf_ue = NULL;
     ran_ue_t *source_ue = NULL, *target_ue = NULL;
@@ -3797,10 +3808,21 @@ void ngap_handle_handover_required(
                 amf_nsmf_pdusession_build_update_sm_context,
                 source_ue, sess,
                 AMF_UPDATE_SM_CONTEXT_HANDOVER_REQUIRED, &param);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-
         ogs_pkbuf_free(param.n2smbuf);
+        if (r == OGS_OK)
+            smf_update_sent = true;
+        else
+            ogs_error("[%s:%d] Failed to send Handover Required "
+                    "to SMF [%d]", amf_ue->supi, sess->psi, r);
+    }
+
+    /* Advance the Next Hop only if an SMF reply can continue this procedure. */
+    if (!smf_update_sent) {
+        /* No request reached the target gNB. Drop its provisional context. */
+        source_ue_deassociate_target_ue(target_ue);
+        ran_ue_remove(target_ue);
+        OGS_ASN_CLEAR_DATA(&amf_ue->handover.container);
+        return;
     }
 
     /*
@@ -4097,10 +4119,10 @@ void ngap_handle_handover_request_ack(
                 amf_nsmf_pdusession_build_update_sm_context,
                 target_ue, sess,
                 AMF_UPDATE_SM_CONTEXT_HANDOVER_REQ_ACK, &param);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-
         ogs_pkbuf_free(param.n2smbuf);
+        if (r != OGS_OK)
+            ogs_error("[%s:%d] Failed to send Handover Request Acknowledge "
+                    "to SMF [%d]", amf_ue->supi, sess->psi, r);
     }
 }
 
@@ -4436,8 +4458,9 @@ void ngap_handle_handover_cancel(
                 OpenAPI_service_name_nsmf_pdusession, NULL,
                 amf_nsmf_pdusession_build_update_sm_context,
                 source_ue, sess, AMF_UPDATE_SM_CONTEXT_HANDOVER_CANCEL, &param);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("[%s:%d] Failed to send Handover Cancel "
+                    "to SMF [%d]", amf_ue->supi, sess->psi, r);
     }
 }
 
@@ -4837,8 +4860,9 @@ void ngap_handle_handover_notification(
                 OpenAPI_service_name_nsmf_pdusession, NULL,
                 amf_nsmf_pdusession_build_update_sm_context,
                 source_ue, sess, AMF_UPDATE_SM_CONTEXT_HANDOVER_NOTIFY, &param);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("[%s:%d] Failed to send Handover Notify "
+                    "to SMF [%d]", amf_ue->supi, sess->psi, r);
     }
 
     /*

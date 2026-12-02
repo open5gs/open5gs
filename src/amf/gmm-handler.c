@@ -417,7 +417,7 @@ ogs_nas_5gmm_cause_t gmm_handle_registration_update(
 {
     amf_sess_t *sess = NULL;
     uint16_t psimask;
-    int i = 0, served_tai_index = 0;
+    int i = 0, served_tai_index = 0, r;
 
     ogs_nas_5gs_tracking_area_identity_t *last_visited_registered_tai = NULL;
     ogs_nas_uplink_data_status_t *uplink_data_status = NULL;
@@ -552,9 +552,13 @@ ogs_nas_5gmm_cause_t gmm_handle_registration_update(
                         param.ue_location = true;
                         param.ue_timezone = true;
 
-                        amf_sbi_send_release_session(
+                        r = amf_sbi_send_release_session(
                             ran_ue, sess,
                             AMF_RELEASE_SM_CONTEXT_REGISTRATION_ACCEPT, &param);
+                        if (r != OGS_OK)
+                            ogs_error("[%s:%d] Cannot release SM context for "
+                                    "Registration Request [%d]",
+                                    amf_ue->supi, sess->psi, r);
                     }
                 }
             }
@@ -875,9 +879,13 @@ ogs_nas_5gmm_cause_t gmm_handle_service_update(
                     param.ue_location = true;
                     param.ue_timezone = true;
 
-                    amf_sbi_send_release_session(
+                    r = amf_sbi_send_release_session(
                         ran_ue, sess,
                         AMF_RELEASE_SM_CONTEXT_SERVICE_ACCEPT, &param);
+                    if (r != OGS_OK)
+                        ogs_error("[%s:%d] Cannot release SM context for "
+                                "Service Request [%d]",
+                                amf_ue->supi, sess->psi, r);
                 }
             }
         }
@@ -968,8 +976,13 @@ int gmm_handle_deregistration_request(amf_ue_t *amf_ue,
     param.ue_location = true;
     param.ue_timezone = true;
 
-    amf_sbi_send_release_all_sessions(ran_ue, amf_ue, state, &param);
+    r = amf_sbi_send_release_all_sessions(ran_ue, amf_ue, state, &param);
+    if (r != OGS_OK)
+        ogs_error("[UE:%d] Cannot release all SM contexts during "
+                "UE-initiated deregistration [%d]", amf_ue->id, r);
 
+    /* A pending SMF release can resume deregistration on its response.
+     * If none is pending and no request was started, continue here. */
     if (!AMF_SESSION_RELEASE_PENDING(amf_ue) &&
         amf_sess_xact_count(amf_ue) == xact_count) {
         if (UDM_SDM_SUBSCRIBED(amf_ue)) {
@@ -977,24 +990,27 @@ int gmm_handle_deregistration_request(amf_ue_t *amf_ue,
                     OpenAPI_service_name_nudm_sdm, NULL,
                     amf_nudm_sdm_build_subscription_delete,
                     amf_ue, state, NULL);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("[UE:%d] Cannot delete UDM SDM subscription "
+                        "during deregistration [%d]", amf_ue->id, r);
         } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
             r = amf_ue_sbi_discover_and_send(
                     OpenAPI_service_name_npcf_am_policy_control,
                     NULL,
                     amf_npcf_am_policy_control_build_delete,
                     amf_ue, state, NULL);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("[UE:%d] Cannot delete PCF AM policy association "
+                        "during deregistration [%d]", amf_ue->id, r);
         } else {
             r = nas_5gs_send_de_registration_accept(amf_ue);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("[UE:%d] nas_5gs_send_de_registration_accept() "
+                        "failed [%d]", amf_ue->id, r);
         }
     }
 
-    return OGS_OK;
+    return r;
 }
 
 int gmm_handle_authentication_response(amf_ue_t *amf_ue,
@@ -1669,10 +1685,13 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
                             OpenAPI_service_name_nnssf_nsselection, NULL,
                             amf_nnssf_nsselection_build_get,
                             ran_ue, sess, state, &param);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-
                     ogs_sbi_discovery_option_free(v_discovery_option);
+                    if (r != OGS_OK) {
+                        ogs_error("[%s:%d] Cannot request SMF selection "
+                                "from NSSF [state:%d,rv:%d]",
+                                amf_ue->supi, sess->psi, state, r);
+                        goto payload_not_forwarded;
+                    }
 
                 } else if (state == AMF_CREATE_SM_CONTEXT_NO_STATE) {
                     /********************************************
@@ -1687,8 +1706,11 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
                             v_discovery_option,
                             amf_nsmf_pdusession_build_create_sm_context,
                             ran_ue, sess, state, NULL);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (r != OGS_OK) {
+                        ogs_error("[%s:%d] Cannot send Create SM Context "
+                                "to SMF [%d]", amf_ue->supi, sess->psi, r);
+                        goto payload_not_forwarded;
+                    }
 
                 } else {
                     ogs_error("Invalid state [%d]", state);
@@ -1708,8 +1730,11 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
                         ran_ue, sess,
                         AMF_UPDATE_SM_CONTEXT_DUPLICATED_PDU_SESSION_ID,
                         &param);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK) {
+                    ogs_error("[%s:%d] Cannot request SM context release "
+                            "for duplicate PSI [%d]", amf_ue->supi, sess->psi, r);
+                    goto payload_not_forwarded;
+                }
             }
 
         } else {
@@ -1738,8 +1763,11 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
                         amf_nsmf_pdusession_build_update_sm_context,
                         ran_ue, sess,
                         AMF_UPDATE_SM_CONTEXT_N1_RELEASED, &param);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK) {
+                    ogs_error("[%s:%d] Cannot forward PDU Session Release "
+                            "Complete to SMF [%d]", amf_ue->supi, sess->psi, r);
+                    goto payload_not_forwarded;
+                }
             } else {
                 amf_nsmf_pdusession_sm_context_param_t param;
 
@@ -1750,8 +1778,12 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
                         OpenAPI_service_name_nsmf_pdusession, NULL,
                         amf_nsmf_pdusession_build_update_sm_context,
                         ran_ue, sess, AMF_UPDATE_SM_CONTEXT_MODIFIED, &param);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK) {
+                    ogs_error("[%s:%d] Cannot forward N1 SM message to SMF "
+                            "[type:%d,rv:%d]", amf_ue->supi, sess->psi,
+                            gsm_header->message_type, r);
+                    goto payload_not_forwarded;
+                }
             }
 
             switch (gsm_header->message_type) {
@@ -1811,6 +1843,20 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
     }
 
     return OGS_OK;
+
+payload_not_forwarded:
+    /* TS 24.501 5.4.5.3.2: return the original N1 SM payload to the UE
+     * when the AMF cannot forward it. */
+    r = nas_5gs_send_back_gsm_message(ran_ue, sess,
+            OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
+    if (r != OGS_OK)
+        ogs_error("[%s:%d] Cannot return N1 SM message to UE [%d]",
+                amf_ue->supi, sess->psi, r);
+    /* A new local session has no SMF context to keep. An existing
+     * session can still be used when the UE retries the N1 message. */
+    if (new_session)
+        amf_sess_remove(sess);
+    return OGS_ERROR;
 }
 
 static ogs_nas_5gmm_cause_t gmm_handle_nas_message_container(

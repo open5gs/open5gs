@@ -164,16 +164,27 @@ int amf_nnssf_nsselection_handle_get(
     if (scp_client) {
         /* SCP can only be used with Non-Roaming or LBO. */
         amf_nsmf_pdusession_sm_context_param_t param;
+        int rv;
 
         memset(&param, 0, sizeof(param));
         param.nrf_uri = sess->nssf.nrf_uri;
 
-        r = amf_sess_sbi_discover_and_send(
+        rv = amf_sess_sbi_discover_and_send(
                 OpenAPI_service_name_nsmf_pdusession, discovery_option,
                 amf_nsmf_pdusession_build_create_sm_context,
                 ran_ue, sess, AMF_CREATE_SM_CONTEXT_NO_STATE, &param);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (rv != OGS_OK) {
+            ogs_error("[%s:%d] Cannot send Create SM Context after "
+                    "NSSF selection [%d]", amf_ue->supi, sess->psi, rv);
+            /* Create SM Context would have carried the UE's saved N1 SM. */
+            r = nas_5gs_send_back_gsm_message(ran_ue, sess,
+                    OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
+                    AMF_NAS_BACKOFF_TIME);
+            if (r != OGS_OK)
+                ogs_error("[%s:%d] Cannot return N1 SM after NSSF selection "
+                        "[%d]", amf_ue->supi, sess->psi, r);
+            return rv;
+        }
     } else {
         /*
          * In Home Routed, obtaining NRF from NSSF and selecting SMF

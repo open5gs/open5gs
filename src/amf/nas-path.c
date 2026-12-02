@@ -1183,8 +1183,12 @@ int nas_5gs_send_back_gsm_message(
         return OGS_NOTFOUND;
     }
 
-    ogs_assert(sess->payload_container_type);
-    ogs_assert(sess->payload_container);
+    if (sess->payload_container_type != OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION ||
+        !sess->payload_container) {
+        ogs_error("[%s:%d] No saved N1 SM payload to return [type:%d]",
+                amf_ue->supi, sess->psi, sess->payload_container_type);
+        return OGS_NOTFOUND;
+    }
 
     pbuf = ogs_pkbuf_copy(sess->payload_container);
     if (!pbuf) {

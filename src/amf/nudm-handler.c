@@ -31,6 +31,8 @@ static int amf_nudm_sdm_handle_provisioned_internal(
     ogs_assert(amf_ue);
     ogs_assert(recvmsg);
 
+    /* The return value describes processing this UDM response. A failure
+     * to dispatch the next request is recorded separately. */
     SWITCH(recvmsg->h.resource.component[1])
     CASE(OGS_SBI_RESOURCE_NAME_AM_DATA)
 
@@ -215,8 +217,9 @@ static int amf_nudm_sdm_handle_provisioned_internal(
                 OpenAPI_service_name_nudm_sdm, NULL,
                 amf_nudm_sdm_build_get,
                 amf_ue, state, (char *)OGS_SBI_RESOURCE_NAME_SMF_SELECT_DATA);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("[%s] Cannot request SMF selection data from UDM [%d]",
+                    amf_ue->supi, r);
         break;
 
     CASE(OGS_SBI_RESOURCE_NAME_SMF_SELECT_DATA)
@@ -317,8 +320,9 @@ static int amf_nudm_sdm_handle_provisioned_internal(
                 amf_nudm_sdm_build_get,
                 amf_ue, state,
                 (char *)OGS_SBI_RESOURCE_NAME_UE_CONTEXT_IN_SMF_DATA);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("[%s] Cannot request UE context in SMF data from UDM [%d]",
+                    amf_ue->supi, r);
         break;
 
     CASE(OGS_SBI_RESOURCE_NAME_UE_CONTEXT_IN_SMF_DATA)
@@ -329,16 +333,18 @@ static int amf_nudm_sdm_handle_provisioned_internal(
                     OpenAPI_service_name_npcf_am_policy_control, NULL,
                     amf_npcf_am_policy_control_build_create,
                     amf_ue, state, NULL);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("[%s] Cannot create PCF AM policy association [%d]",
+                        amf_ue->supi, r);
         }
         else {
             r = amf_ue_sbi_discover_and_send(
                     OpenAPI_service_name_nudm_sdm, NULL,
                     amf_nudm_sdm_build_subscription,
                     amf_ue, state, (char *)OGS_SBI_RESOURCE_NAME_AM_DATA);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("[%s] Cannot subscribe to UDM SDM updates [%d]",
+                        amf_ue->supi, r);
         }
         break;
 
@@ -441,8 +447,9 @@ static int amf_nudm_sdm_handle_provisioned_internal(
         r = amf_ue_sbi_discover_and_send(
                 OpenAPI_service_name_npcf_am_policy_control, NULL,
                 amf_npcf_am_policy_control_build_create, amf_ue, state, NULL);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("[%s] Cannot create PCF AM policy association [%d]",
+                    amf_ue->supi, r);
         break;
 
     DEFAULT

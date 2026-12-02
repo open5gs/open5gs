@@ -753,16 +753,18 @@ int amf_namf_callback_handle_dereg_notify(
                 OpenAPI_service_name_nudm_sdm, NULL,
                 amf_nudm_sdm_build_subscription_delete,
                 amf_ue, state, NULL);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("[%s] Cannot send UDM SDM unsubscribe [%d]",
+                    amf_ue->supi, r);
     } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
         r = amf_ue_sbi_discover_and_send(
                 OpenAPI_service_name_npcf_am_policy_control,
                 NULL,
                 amf_npcf_am_policy_control_build_delete,
                 amf_ue, state, NULL);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("[%s] Cannot send AM policy association delete [%d]",
+                    amf_ue->supi, r);
     }
 
 cleanup:
@@ -1119,16 +1121,18 @@ int amf_namf_callback_handle_sdm_data_change_notify(
                         OpenAPI_service_name_nudm_sdm, NULL,
                         amf_nudm_sdm_build_subscription_delete,
                         amf_ue, state, NULL);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK)
+                    ogs_error("[%s] Cannot send UDM SDM unsubscribe [%d]",
+                            amf_ue->supi, r);
             } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
                 r = amf_ue_sbi_discover_and_send(
                         OpenAPI_service_name_npcf_am_policy_control,
                         NULL,
                         amf_npcf_am_policy_control_build_delete,
                         amf_ue, state, NULL);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK)
+                    ogs_error("[%s] Cannot send AM policy association delete [%d]",
+                            amf_ue->supi, r);
             }
 
         } else if (ambr_changed) {
@@ -2002,15 +2006,20 @@ int amf_namf_comm_handle_registration_status_update_request(
                 uint8_t psi = *(double *)node->data;
                 sess = amf_sess_find_by_psi(amf_ue, psi);
                 if (SESSION_CONTEXT_IN_SMF(sess)) {
+                    int r;
                     amf_nsmf_pdusession_sm_context_param_t param;
 
                     memset(&param, 0, sizeof(param));
                     param.ue_location = true;
                     param.ue_timezone = true;
 
-                    amf_sbi_send_release_session(
+                    r = amf_sbi_send_release_session(
                             ran_ue, sess,
                             AMF_RELEASE_SM_CONTEXT_NO_STATE, &param);
+                    if (r != OGS_OK)
+                        ogs_error("[%s:%d] Cannot send SM context release "
+                                "after registration status update [%d]",
+                                amf_ue->supi, psi, r);
                 } else {
                     ogs_error("[%s] No Session Context PSI[%d]",
                             amf_ue->supi, psi);

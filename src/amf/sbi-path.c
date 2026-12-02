@@ -116,8 +116,7 @@ int amf_ue_sbi_discover_and_send(
         ogs_sbi_request_t *(*build)(amf_ue_t *amf_ue, void *data),
         amf_ue_t *amf_ue, int state, void *data)
 {
-    int r;
-    int rv;
+    int r, rv;
     ogs_sbi_xact_t *xact = NULL;
     OpenAPI_nf_type_e target_nf_type = OpenAPI_nf_type_NULL;
 
@@ -160,6 +159,8 @@ int amf_ue_sbi_discover_and_send(
             amf_ue->id, &amf_ue->sbi, service_name, discovery_option,
             (ogs_sbi_build_f)build, amf_ue, data);
     if (!xact) {
+        ogs_error("[UE:%d] Cannot create %s transaction [state:%d]",
+                amf_ue->id, OpenAPI_service_name_ToString(service_name), state);
         rv = OGS_ERROR;
         goto failure;
     }
@@ -167,6 +168,9 @@ int amf_ue_sbi_discover_and_send(
     xact->state = state;
     rv = ogs_sbi_discover_and_send(xact);
     if (rv != OGS_OK) {
+        ogs_error("[UE:%d] Cannot dispatch %s request [state:%d,rv:%d]",
+                amf_ue->id, OpenAPI_service_name_ToString(service_name),
+                state, rv);
         ogs_sbi_xact_remove(xact);
         goto failure;
     }
@@ -176,7 +180,6 @@ int amf_ue_sbi_discover_and_send(
     return OGS_OK;
 
 failure:
-    ogs_error("amf_ue_sbi_discover_and_send() failed");
     if (AMF_AUTH_XACT_STATE(service_name, state)) {
         amf_ue->confirmation_for_5g_aka.xact_id = OGS_INVALID_POOL_ID;
         if (state != AMF_AUTH_VECTOR)
@@ -185,10 +188,14 @@ failure:
         if (AMF_AUTH_FAILURE_REPORT(state))
             return rv;
     }
-    r = nas_5gs_send_gmm_reject_from_sbi(
-            amf_ue, OGS_SBI_HTTP_STATUS_GATEWAY_TIMEOUT);
-    ogs_expect(r == OGS_OK);
-    ogs_assert(r != OGS_ERROR);
+
+    /* Discovery or dispatch failed locally. Return the existing NAS cause
+     * to the UE without assuming an HTTP response from the peer. */
+    r = nas_5gs_send_gmm_reject(ran_ue_find_by_id(amf_ue->ran_ue_id),
+            amf_ue, OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED);
+    if (r != OGS_OK)
+        ogs_error("[UE:%d] Cannot send NAS reject after %s request failed [%d]",
+                amf_ue->id, OpenAPI_service_name_ToString(service_name), r);
     return rv;
 }
 
@@ -230,7 +237,6 @@ int amf_sess_sbi_discover_and_send(
         ogs_sbi_request_t *(*build)(amf_sess_t *sess, void *data),
         ran_ue_t *ran_ue, amf_sess_t *sess, int state, void *data)
 {
-    int r;
     int rv;
     ogs_sbi_xact_t *xact = NULL;
 
@@ -273,12 +279,10 @@ int amf_sess_sbi_discover_and_send(
             sess->id, &sess->sbi, service_name, discovery_option,
             (ogs_sbi_build_f)build, sess, data);
     if (!xact) {
-        ogs_error("amf_sess_sbi_discover_and_send() failed");
-        r = nas_5gs_send_back_gsm_message(
-                ran_ue, sess,
-                OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        /* The caller knows whether the failed request carried UE NAS or N2. */
+        ogs_error("[UE:%d PSI:%d] Cannot create %s transaction [state:%d]",
+                sess->amf_ue_id, sess->psi,
+                OpenAPI_service_name_ToString(service_name), state);
         return OGS_ERROR;
     }
 
@@ -287,7 +291,15 @@ int amf_sess_sbi_discover_and_send(
         amf_sbi_xact_ctx_t *ctx = NULL;
 
         ctx = ogs_calloc(1, sizeof(*ctx));
-        ogs_assert(ctx);
+        if (!ctx) {
+            /* Without this snapshot, a reply could be routed to a later
+             * RAN connection. Discard the unsent transaction and its timer. */
+            ogs_error("[UE:%d PSI:%d] Cannot save RAN context for %s "
+                    "transaction [state:%d]", sess->amf_ue_id, sess->psi,
+                    OpenAPI_service_name_ToString(service_name), state);
+            ogs_sbi_xact_remove(xact);
+            return OGS_ERROR;
+        }
 
         ctx->ran_ue_id = ran_ue->id;
         ctx->target_ue_id = ran_ue->target_ue_id;
@@ -300,18 +312,17 @@ int amf_sess_sbi_discover_and_send(
 
     rv = ogs_sbi_discover_and_send(xact);
     if (rv != OGS_OK) {
-        ogs_error("amf_sess_sbi_discover_and_send() failed");
+        /* No reply will complete this transaction. Removing it also stops
+         * the response timer and unlinks it from the session's pending list. */
+        ogs_error("[UE:%d PSI:%d] Cannot dispatch %s request [state:%d,rv:%d]",
+                sess->amf_ue_id, sess->psi,
+                OpenAPI_service_name_ToString(service_name), state, rv);
         ogs_sbi_xact_remove(xact);
-        r = nas_5gs_send_back_gsm_message(
-                ran_ue, sess,
-                OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return rv;
     }
 
-    return OGS_OK;
+    return rv;
 }
+
 static int client_discover_cb(
         int status, ogs_sbi_response_t *response, void *data)
 {
@@ -565,10 +576,13 @@ static int client_discover_cb(
                 OpenAPI_service_name_nnssf_nsselection, NULL,
                 amf_nnssf_nsselection_build_get, ran_ue, sess,
                 AMF_SMF_SELECTION_IN_HPLMN_IN_HOME_ROUTED, &param);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
 
         ogs_sbi_discovery_option_free(v_discovery_option);
+        if (r != OGS_OK) {
+            ogs_error("[%s:%d] Cannot request HPLMN slice selection "
+                    "from NSSF [%d]", amf_ue->supi, sess->psi, r);
+            goto payload_not_forwarded;
+        }
 
     } else if (next_state == AMF_CREATE_SM_CONTEXT_NO_STATE) {
 
@@ -576,8 +590,11 @@ static int client_discover_cb(
                 service_name, v_discovery_option,
                 amf_nsmf_pdusession_build_create_sm_context,
                 ran_ue, sess, next_state, NULL);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK) {
+            ogs_error("[%s:%d] Cannot send Create SM Context after "
+                    "SMF discovery [%d]", amf_ue->supi, sess->psi, r);
+            goto payload_not_forwarded;
+        }
 
     } else {
         ogs_error("Invalid NEXT state [%d]", next_state);
@@ -590,6 +607,14 @@ static int client_discover_cb(
     ogs_sbi_response_free(response);
 
     return OGS_OK;
+
+payload_not_forwarded:
+    /* The failed follow-up request was needed to forward the saved N1 SM. */
+    r = nas_5gs_send_back_gsm_message(ran_ue, sess,
+            OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
+    if (r != OGS_OK)
+        ogs_error("[%s:%d] Cannot return N1 SM after SMF discovery [%d]",
+                amf_ue->supi, sess->psi, r);
 
 cleanup:
     ogs_sbi_xact_remove(xact);
@@ -672,8 +697,9 @@ void amf_sbi_send_activating_session(
             OpenAPI_service_name_nsmf_pdusession, NULL,
             amf_nsmf_pdusession_build_update_sm_context,
             ran_ue, sess, state, &param);
-    ogs_expect(r == OGS_OK);
-    ogs_assert(r != OGS_ERROR);
+    if (r != OGS_OK)
+        ogs_error("[UE:%d PSI:%d] Cannot activate user plane [state:%d,rv:%d]",
+                sess->amf_ue_id, sess->psi, state, r);
 }
 
 void amf_sbi_send_deactivate_session(
@@ -695,8 +721,9 @@ void amf_sbi_send_deactivate_session(
             OpenAPI_service_name_nsmf_pdusession, NULL,
             amf_nsmf_pdusession_build_update_sm_context,
             ran_ue, sess, state, &param);
-    ogs_expect(r == OGS_OK);
-    ogs_assert(r != OGS_ERROR);
+    if (r != OGS_OK)
+        ogs_error("[UE:%d PSI:%d] Cannot deactivate user plane [state:%d,rv:%d]",
+                sess->amf_ue_id, sess->psi, state, r);
 }
 
 void amf_sbi_send_deactivate_all_sessions(
@@ -924,7 +951,7 @@ void amf_sbi_send_deactivate_all_ue_in_gnb(amf_gnb_t *gnb, int state)
     }
 }
 
-void amf_sbi_send_release_session(
+int amf_sbi_send_release_session(
         ran_ue_t *ran_ue, amf_sess_t *sess, int state, void *data)
 {
     int r;
@@ -935,8 +962,12 @@ void amf_sbi_send_release_session(
             OpenAPI_service_name_nsmf_pdusession, NULL,
             amf_nsmf_pdusession_build_release_sm_context,
             ran_ue, sess, state, data);
-    ogs_expect(r == OGS_OK);
-    ogs_assert(r != OGS_ERROR);
+    if (r != OGS_OK) {
+        /* The SMF still owns the context. Keep the reference for a later release. */
+        ogs_error("[UE:%d PSI:%d] Cannot release SM context [state:%d,rv:%d]",
+                sess->amf_ue_id, sess->psi, state, r);
+        return r;
+    }
 
     /* Prevent to invoke SMF for this session */
     CLEAR_SESSION_CONTEXT(sess);
@@ -947,6 +978,8 @@ void amf_sbi_send_release_session(
                 sess->psi);
         sess->stale_ran_ue_id = OGS_INVALID_POOL_ID;
     }
+
+    return OGS_OK;
 }
 
 void amf_sbi_cancel_registration_session_release(amf_ue_t *amf_ue)
@@ -999,17 +1032,23 @@ void amf_sbi_fail_registration_session_release(
     ogs_assert(r != OGS_ERROR);
 }
 
-void amf_sbi_send_release_all_sessions(
+int amf_sbi_send_release_all_sessions(
         ran_ue_t *ran_ue, amf_ue_t *amf_ue, int state, void *data)
 {
+    int r, rv = OGS_OK;
     amf_sess_t *sess = NULL;
 
     ogs_assert(amf_ue);
 
     ogs_list_for_each(&amf_ue->sess_list, sess) {
-        if (SESSION_CONTEXT_IN_SMF(sess))
-            amf_sbi_send_release_session(ran_ue, sess, state, data);
+        if (!SESSION_CONTEXT_IN_SMF(sess))
+            continue;
+        r = amf_sbi_send_release_session(ran_ue, sess, state, data);
+        if (r != OGS_OK)
+            rv = r;
     }
+
+    return rv;
 }
 
 static int client_notify_cb(

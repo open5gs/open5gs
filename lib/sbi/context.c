@@ -2637,7 +2637,11 @@ ogs_sbi_xact_t *ogs_sbi_xact_add(
 
     ogs_pool_id_calloc(&xact_pool, &xact);
     if (!xact) {
-        ogs_error("ogs_pool_id_calloc() failed");
+        ogs_error("No free SBI transaction for %s [object:%d]",
+                OpenAPI_service_name_ToString(service_name), sbi_object_id);
+        /* The caller transfers ownership even if allocation fails. */
+        if (discovery_option)
+            ogs_sbi_discovery_option_free(discovery_option);
         return NULL;
     }
 

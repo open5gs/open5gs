@@ -34,6 +34,7 @@ static struct {
     ogs_sbi_xact_t unrelated_xact;
     ogs_sbi_xact_t confirmation_xact;
     int null_confirmations, sbi_reject_status;
+    int local_sbi_error, session_nas_replies;
     uint8_t retry_auts[OGS_AUTS_LEN];
     amf_sbi_xact_ctx_t xact_context[2];
     ogs_timer_mgr_t *timers;
@@ -46,6 +47,7 @@ static struct {
     ogs_nas_key_set_identifier_t auth_ngksi;
     int eir_result;
     ogs_nas_5gmm_cause_t reject_cause;
+    ogs_fsm_handler_t state_at_reject;
     int num_of_integrity_order;
     uint8_t integrity_order;
     bool eir_enabled;
@@ -121,7 +123,7 @@ static int registration_send(OpenAPI_service_name_e service,
 }
 static int registration_eir(amf_ue_t *ue)
 { f->eir++; return f->eir_result; }
-static void registration_release(ran_ue_t *ran, amf_ue_t *ue,
+static int registration_release(ran_ue_t *ran, amf_ue_t *ue,
         int state, void *data)
 {
     int i;
@@ -129,6 +131,8 @@ static void registration_release(ran_ue_t *ran, amf_ue_t *ue,
     f->releases++;
     ogs_list_for_each(&ue->sess_list, sess) {
         i = sess->id - 3;
+        if (i == 0 && f->local_sbi_error)
+            continue;
         f->xact[i].state = state;
         f->xact[i].service_name = OpenAPI_service_name_nsmf_pdusession;
         f->xact[i].requester_nf_type = OpenAPI_nf_type_AMF;
@@ -138,20 +142,58 @@ static void registration_release(ran_ue_t *ran, amf_ue_t *ue,
         f->xact[i].user_data = &f->xact_context[i];
         ogs_list_add(&sess->sbi.xact_list, &f->xact[i]);
     }
+    return f->local_sbi_error;
 }
 static int registration_reject(amf_ue_t *ue)
 { f->rejects++; return OGS_OK; }
 static int registration_gmm_reject(ran_ue_t *ran, amf_ue_t *ue,
         ogs_nas_5gmm_cause_t cause)
-{ f->rejects++; f->reject_cause = cause; return OGS_OK; }
+{
+    f->rejects++;
+    f->reject_cause = cause;
+    f->state_at_reject = OGS_FSM_STATE(&ue->sm);
+    return OGS_OK;
+}
 static int registration_smc(amf_ue_t *ue)
 {
     f->smc++;
     ue->security_context_available = 1;
     return OGS_OK;
 }
+static ogs_sbi_xact_t *registration_xact_add(ogs_pool_id_t id,
+        ogs_sbi_object_t *object, OpenAPI_service_name_e service,
+        ogs_sbi_discovery_option_t *option, ogs_sbi_build_f build,
+        void *context, void *data)
+{
+    if (!f->local_sbi_error)
+        return ogs_sbi_xact_add(id, object, service, option, build, context, data);
+    if (f->local_sbi_error == OGS_ERROR)
+        return NULL;
+
+    f->xact[0].sbi_object = object;
+    ogs_list_add(&object->xact_list, &f->xact[0]);
+    return &f->xact[0];
+}
+static int registration_discover_and_send(ogs_sbi_xact_t *xact)
+{
+    if (f->local_sbi_error)
+        return f->local_sbi_error;
+    return ogs_sbi_discover_and_send(xact);
+}
+static int registration_send_back_gsm_message(ran_ue_t *ran, amf_sess_t *sess,
+        ogs_nas_5gmm_cause_t cause, uint8_t backoff_time)
+{
+    if (!f->local_sbi_error)
+        return nas_5gs_send_back_gsm_message(ran, sess, cause, backoff_time);
+    f->session_nas_replies++;
+    return OGS_OK;
+}
 static void registration_xact_remove(ogs_sbi_xact_t *xact)
-{ ogs_list_remove(&xact->sbi_object->xact_list, xact); }
+{
+    if (xact->user_data_free)
+        xact->user_data_free(xact->user_data);
+    ogs_list_remove(&xact->sbi_object->xact_list, xact);
+}
 static int registration_ran_release(ran_ue_t *ran,
         NGAP_Cause_PR group, long cause, uint8_t action, ogs_time_t duration)
 {
@@ -234,8 +276,10 @@ void gmm_state_exception(ogs_fsm_t *s, amf_event_t *e);
 #undef AMF_NSMF_HANDLER_H
 #include "amf/nsmf-handler.h"
 
-/* Keep cancellation and the timeout/discovery-failure decisions real. The
- * fixture owns its transaction storage; pool removal is the only substitute. */
+/* Inject local creation and dispatch failures into the actual SBI helpers. */
+#define ogs_sbi_xact_add registration_xact_add
+#define ogs_sbi_discover_and_send registration_discover_and_send
+#define nas_5gs_send_back_gsm_message registration_send_back_gsm_message
 #define ogs_sbi_xact_remove registration_xact_remove
 #define amf_ue_cancel_auth_xact registration_cancel_auth_xact
 #define amf_sbi_open registration_sbi_open
@@ -263,8 +307,21 @@ void gmm_state_exception(ogs_fsm_t *s, amf_event_t *e);
 #undef AMF_SBI_PATH_H
 #include "amf/sbi-path.h"
 #include "../../src/amf/sbi-path.c"
+#undef nas_5gs_send_back_gsm_message
+#undef ogs_sbi_discover_and_send
+#undef ogs_sbi_xact_add
 #undef amf_ue_sbi_discover_and_send
-#define amf_ue_sbi_discover_and_send registration_send
+/* Keep the FSM's real transaction cleanup on injected AUSF failures. */
+static int registration_fsm_send(OpenAPI_service_name_e service,
+        ogs_sbi_discovery_option_t *option,
+        ogs_sbi_request_t *(*build)(amf_ue_t *, void *),
+        amf_ue_t *ue, int state, void *data)
+{
+    if (service == OpenAPI_service_name_nausf_auth && f->local_sbi_error)
+        return registration_real_ue_send(service, option, build, ue, state, data);
+    return registration_send(service, option, build, ue, state, data);
+}
+#define amf_ue_sbi_discover_and_send registration_fsm_send
 #undef amf_sbi_send_release_all_sessions
 #define amf_sbi_send_release_all_sessions registration_release
 #undef amf_ue_sbi_discover_and_send_eir
@@ -429,10 +486,12 @@ static void dispatch_ngksi(uint8_t type, bool protected, bool invalid,
         message.gmm.deregistration_request_from_ue.de_registration_type.access_type =
             OGS_ACCESS_TYPE_3GPP;
     } else if (type == OGS_NAS_5GS_AUTHENTICATION_RESPONSE) {
-        message.gmm.authentication_response.authentication_response_parameter
-            .length = OGS_MAX_RES_LEN;
-        memset(message.gmm.authentication_response.authentication_response_parameter
-                .res, 0xff, OGS_MAX_RES_LEN);
+        ogs_nas_authentication_response_parameter_t *res =
+            &message.gmm.authentication_response.authentication_response_parameter;
+        res->length = OGS_MAX_RES_LEN;
+        memset(res->res, 0xff, OGS_MAX_RES_LEN);
+        if (!invalid)
+            ogs_kdf_hxres_star(f->ue.rand, res->res, f->ue.hxres_star);
     } else if (type == OGS_NAS_5GS_AUTHENTICATION_FAILURE)
         message.gmm.authentication_failure.gmm_cause = OGS_5GMM_CAUSE_MAC_FAILURE;
     else if (type == OGS_NAS_5GS_SECURITY_MODE_COMPLETE && !invalid) {
@@ -682,6 +741,71 @@ static void retry_after_failure_confirmation(abts_case *tc, void *data)
             ABTS_TRUE(tc, !memcmp(f->retry_auts, parameter->auts, OGS_AUTS_LEN));
         fixture_final();
     }
+}
+
+static void local_ausf_failure_rejects_before_restore(abts_case *tc, void *data)
+{
+    const int states[] = {
+        AMF_AUTH_CONFIRM, AMF_AUTH_FAILURE_RESYNC, AMF_AUTH_FAILURE_RETRY
+    };
+    ogs_log_level_e level = ogs_log_get_domain_level(__gmm_log_domain);
+    int i;
+
+    for (i = 0; i < OGS_ARRAY_SIZE(states); i++) {
+        fixture_init(1);
+        dispatch(OGS_NAS_5GS_REGISTRATION_REQUEST, false, false);
+        provide_confirmation_uri();
+        if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+            ogs_log_set_domain_level(__gmm_log_domain, OGS_LOG_FATAL);
+
+        if (states[i] == AMF_AUTH_CONFIRM) {
+            /* The UE supplied a valid RES*, but the PUT cannot be created. */
+            f->local_sbi_error = OGS_ERROR;
+            dispatch(OGS_NAS_5GS_AUTHENTICATION_RESPONSE, false, false);
+        } else if (states[i] == AMF_AUTH_FAILURE_RESYNC) {
+            /* The old challenge was reported. Fail the next vector POST
+             * after its transaction has been added to the UE. */
+            report_authentication_failure(&f->ue.sm, &f->ue, states[i]);
+            ABTS_INT_EQUAL(tc, 1, f->null_confirmations);
+            f->local_sbi_error = OGS_NOTFOUND;
+            failure_confirmation_response(OGS_SBI_HTTP_STATUS_OK);
+        } else {
+            /* Both the null PUT and the retry POST fail. Only the POST
+             * should reject the pending Registration Request. */
+            f->local_sbi_error = OGS_NOTFOUND;
+            report_authentication_failure(&f->ue.sm, &f->ue, states[i]);
+        }
+        ogs_log_set_domain_level(__gmm_log_domain, level);
+
+        ABTS_INT_EQUAL(tc, 1, f->rejects);
+        ABTS_INT_EQUAL(tc, OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
+                f->reject_cause);
+        ABTS_TRUE(tc, f->state_at_reject ==
+                (ogs_fsm_handler_t)gmm_state_authentication);
+        ABTS_INT_EQUAL(tc, 0, ogs_list_count(&f->ue.sbi.xact_list));
+        assert_restored(tc, 1);
+        fixture_final();
+    }
+}
+
+static void initial_vector_not_found_rejects_registration(
+        abts_case *tc, void *data)
+{
+    ogs_log_level_e level = ogs_log_get_domain_level(__gmm_log_domain);
+
+    fixture_init(0);
+    OGS_FSM_TRAN(&f->ue.sm, gmm_state_de_registered);
+    f->local_sbi_error = OGS_NOTFOUND;
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__gmm_log_domain, OGS_LOG_FATAL);
+    dispatch(OGS_NAS_5GS_REGISTRATION_REQUEST, false, false);
+    ogs_log_set_domain_level(__gmm_log_domain, level);
+
+    ABTS_INT_EQUAL(tc, 1, f->rejects);
+    ABTS_INT_EQUAL(tc, OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, f->reject_cause);
+    ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, gmm_state_de_registered));
+    ABTS_INT_EQUAL(tc, 0, ogs_list_count(&f->ue.sbi.xact_list));
+    fixture_final();
 }
 
 static void ausf_transport_failure_rejects_with_gateway_timeout(
@@ -1449,16 +1573,86 @@ static void aka_allocates_native_ngksi(abts_case *tc, void *data)
     }
 }
 
+static void partial_release_does_not_resume_registration(abts_case *tc, void *data)
+{
+    ogs_log_level_e level = ogs_log_get_domain_level(__gmm_log_domain);
+
+    fixture_init(2);
+    start_security_mode();
+    /* The first release cannot start. The second can still complete. */
+    f->local_sbi_error = OGS_ERROR;
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__gmm_log_domain, OGS_LOG_FATAL);
+    dispatch(OGS_NAS_5GS_SECURITY_MODE_COMPLETE, true, false);
+    ABTS_TRUE(tc, !f->ue.registration_session_release_pending);
+    ABTS_TRUE(tc, f->ue.registration_session_release_after_authentication);
+    ABTS_INT_EQUAL(tc, 0, f->continuation);
+    ABTS_INT_EQUAL(tc, 1, amf_sess_xact_count(&f->ue));
+    release_response(1);
+    ogs_log_set_domain_level(__gmm_log_domain, level);
+    ABTS_INT_EQUAL(tc, 0, f->rejects);
+    ABTS_INT_EQUAL(tc, 0, f->continuation);
+    ABTS_INT_EQUAL(tc, 1, ogs_list_count(&f->ue.sess_list));
+    ABTS_PTR_EQUAL(tc, &f->sess[0], ogs_list_first(&f->ue.sess_list));
+
+    /* Retry after the local failure. Only the remaining session needs release. */
+    f->local_sbi_error = OGS_OK;
+    dispatch(OGS_NAS_5GS_SECURITY_MODE_COMPLETE, true, false);
+    ABTS_INT_EQUAL(tc, 1, amf_sess_xact_count(&f->ue));
+    ABTS_INT_EQUAL(tc, 0, f->continuation);
+    release_response(0);
+    ABTS_INT_EQUAL(tc, 0, ogs_list_count(&f->ue.sess_list));
+    ABTS_INT_EQUAL(tc, 1, f->continuation);
+    fixture_final();
+}
+
+static void local_sbi_failures_return_to_caller(abts_case *tc, void *data)
+{
+    /* Transaction creation fails first, then discovery fails after linking. */
+    const int errors[] = { OGS_ERROR, OGS_NOTFOUND };
+    ogs_log_level_e level = ogs_log_get_domain_level(__gmm_log_domain);
+    int i, rv;
+
+    for (i = 0; i < OGS_ARRAY_SIZE(errors); i++) {
+        fixture_init(1);
+        f->local_sbi_error = errors[i];
+        if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+            ogs_log_set_domain_level(__gmm_log_domain, OGS_LOG_FATAL);
+
+        rv = registration_real_ue_send(OpenAPI_service_name_npcf_am_policy_control,
+                NULL, amf_npcf_am_policy_control_build_create, &f->ue, 0, NULL);
+        ABTS_INT_EQUAL(tc, errors[i], rv);
+        ABTS_INT_EQUAL(tc, 0, ogs_list_count(&f->ue.sbi.xact_list));
+        ABTS_INT_EQUAL(tc, 1, f->rejects);
+        ABTS_INT_EQUAL(tc, OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
+                f->reject_cause);
+
+        /* N2 updates have no NAS payload to return to the UE. */
+        rv = registration_real_sess_send(OpenAPI_service_name_nsmf_pdusession,
+                NULL, amf_nsmf_pdusession_build_update_sm_context, &f->ran,
+                &f->sess[0], AMF_UPDATE_SM_CONTEXT_ACTIVATED, NULL);
+        ogs_log_set_domain_level(__gmm_log_domain, level);
+        ABTS_INT_EQUAL(tc, errors[i], rv);
+        ABTS_INT_EQUAL(tc, 0, ogs_list_count(&f->sess[0].sbi.xact_list));
+        ABTS_INT_EQUAL(tc, 0, f->session_nas_replies);
+        fixture_final();
+    }
+}
+
 abts_suite *test_amf_registration(abts_suite *suite)
 {
     int sessions[] = { 1, 2 };
     int report_status[] = { OGS_SBI_HTTP_STATUS_OK, OGS_SBI_HTTP_STATUS_NOT_FOUND, 0 };
     int i;
     suite = ADD_SUITE(suite)
+    abts_run_test(suite, initial_vector_not_found_rejects_registration, NULL);
+    abts_run_test(suite, local_sbi_failures_return_to_caller, NULL);
+    abts_run_test(suite, partial_release_does_not_resume_registration, NULL);
     abts_run_test(suite, aka_allocates_native_ngksi, NULL);
     for (i = 0; i < OGS_ARRAY_SIZE(report_status); i++)
         abts_run_test(suite, retry_after_failure_confirmation, &report_status[i]);
     abts_run_test(suite, ausf_transport_failure_rejects_with_gateway_timeout, NULL);
+    abts_run_test(suite, local_ausf_failure_rejects_before_restore, NULL);
     abts_run_test(suite, namf_transfer_update_ignores_auth_tag, NULL);
     abts_run_test(suite, not_transferred_response_releases_ran, NULL);
     abts_run_test(suite, exhausted_challenge_reports_failure, NULL);

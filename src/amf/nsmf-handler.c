@@ -262,7 +262,7 @@ int amf_nsmf_pdusession_handle_update_sm_context(
         amf_ue_t *amf_ue, ran_ue_t *ran_ue, amf_sess_t *sess,
         int state, ogs_pool_id_t target_ue_id, ogs_sbi_message_t *recvmsg)
 {
-    int r;
+    int r, rv = OGS_OK;
 
     ogs_assert(recvmsg);
 
@@ -344,13 +344,14 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                             AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST)) {
                         if (ran_ue) {
                             if (!PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                                r = amf_ue_sbi_discover_and_send(
+                                rv = amf_ue_sbi_discover_and_send(
                                         OpenAPI_service_name_npcf_am_policy_control,
                                         NULL,
                                         amf_npcf_am_policy_control_build_create,
                                         amf_ue, 0, NULL);
-                                ogs_expect(r == OGS_OK);
-                                ogs_assert(r != OGS_ERROR);
+                                if (rv != OGS_OK)
+                                    ogs_error("[%s] Cannot create PCF AM policy association [%d]",
+                                            amf_ue->supi, rv);
                             } else {
                                 CLEAR_AMF_UE_TIMER(amf_ue->t3550);
                                 r = nas_5gs_send_registration_accept(amf_ue);
@@ -768,12 +769,24 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                     ogs_warn("SUPI is NULL. Skipping update SM context for "
                             "duplicated PDU Session (psi: %d)", sess->psi);
                 } else if (ran_ue) {
-                    r = amf_sess_sbi_discover_and_send(
+                    rv = amf_sess_sbi_discover_and_send(
                             OpenAPI_service_name_nsmf_pdusession, NULL,
                             amf_nsmf_pdusession_build_create_sm_context,
                             ran_ue, sess, AMF_CREATE_SM_CONTEXT_NO_STATE, NULL);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (rv != OGS_OK) {
+                        ogs_error("[%s:%d] Cannot send Create SM Context "
+                                "after duplicate PSI release [%d]",
+                                amf_ue->supi, sess->psi, rv);
+                        /* Return the pending N1 SM, then finish processing
+                         * the previous SM context's release below. */
+                        r = nas_5gs_send_back_gsm_message(ran_ue, sess,
+                                OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
+                                AMF_NAS_BACKOFF_TIME);
+                        if (r != OGS_OK)
+                            ogs_error("[%s:%d] Cannot return N1 SM after "
+                                    "duplicate PSI release [%d]",
+                                    amf_ue->supi, sess->psi, r);
+                    }
                 } else {
                     ogs_warn("[%s] RAN-NG Context has already been removed",
                             amf_ue->supi);
@@ -1264,7 +1277,7 @@ int amf_nsmf_pdusession_handle_update_sm_context(
         return OGS_ERROR;
     }
 
-    return OGS_OK;
+    return rv;
 }
 
 int amf_nsmf_pdusession_handle_release_sm_context(
@@ -1308,8 +1321,10 @@ int amf_nsmf_pdusession_handle_release_sm_context(
             r = amf_ue_sbi_discover_and_send(
                     OpenAPI_service_name_nudm_uecm, NULL,
                     amf_nudm_uecm_build_registration, amf_ue, 0, NULL);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("[%s] Cannot send UDM registration [%d]",
+                        amf_ue->supi, r);
+            return r;
         }
         return OGS_OK;
     }
@@ -1370,8 +1385,10 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                             OpenAPI_service_name_npcf_am_policy_control, NULL,
                             amf_npcf_am_policy_control_build_create,
                             amf_ue, 0, NULL);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (r != OGS_OK)
+                        ogs_error("[%s] Cannot create PCF AM policy association [%d]",
+                                amf_ue->supi, r);
+                    return r;
                 } else {
                     CLEAR_AMF_UE_TIMER(amf_ue->t3550);
                     r = nas_5gs_send_registration_accept(amf_ue);
@@ -1443,8 +1460,10 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                                 OpenAPI_service_name_nudm_sdm, NULL,
                                 amf_nudm_sdm_build_subscription_delete,
                                 amf_ue, state, NULL);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
+                        if (r != OGS_OK)
+                            ogs_error("[%s] Cannot unsubscribe from UDM SDM updates [%d]",
+                                    amf_ue->supi, r);
+                        return r;
                     } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
                         ogs_info("[%s] PCF_AM_POLICY_ASSOCIATED "
                                 "in de_registered", amf_ue->supi);
@@ -1453,8 +1472,10 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                                 NULL,
                                 amf_npcf_am_policy_control_build_delete,
                                 amf_ue, state, NULL);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
+                        if (r != OGS_OK)
+                            ogs_error("[%s] Cannot delete PCF AM policy association [%d]",
+                                    amf_ue->supi, r);
+                        return r;
                     } else {
                         ogs_info("[%s] Deregistration Accept in de_registered", amf_ue->supi);
                         r = nas_5gs_send_de_registration_accept(amf_ue);
@@ -1517,16 +1538,20 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                                 OpenAPI_service_name_nudm_sdm, NULL,
                                 amf_nudm_sdm_build_subscription_delete,
                                 amf_ue, state, NULL);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
+                        if (r != OGS_OK)
+                            ogs_error("[%s] Cannot unsubscribe from UDM SDM updates [%d]",
+                                    amf_ue->supi, r);
+                        return r;
                     } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
                         r = amf_ue_sbi_discover_and_send(
                                 OpenAPI_service_name_npcf_am_policy_control,
                                 NULL,
                                 amf_npcf_am_policy_control_build_delete,
                                 amf_ue, state, NULL);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
+                        if (r != OGS_OK)
+                            ogs_error("[%s] Cannot delete PCF AM policy association [%d]",
+                                    amf_ue->supi, r);
+                        return r;
                     }
 
                 } else if (OGS_FSM_CHECK(&amf_ue->sm, gmm_state_exception)) {
@@ -1555,16 +1580,20 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                                 OpenAPI_service_name_nudm_sdm, NULL,
                                 amf_nudm_sdm_build_subscription_delete,
                                 amf_ue, state, NULL);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
+                        if (r != OGS_OK)
+                            ogs_error("[%s] Cannot unsubscribe from UDM SDM updates [%d]",
+                                    amf_ue->supi, r);
+                        return r;
                     } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
                         r = amf_ue_sbi_discover_and_send(
                                 OpenAPI_service_name_npcf_am_policy_control,
                                 NULL,
                                 amf_npcf_am_policy_control_build_delete,
                                 amf_ue, state, NULL);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
+                        if (r != OGS_OK)
+                            ogs_error("[%s] Cannot delete PCF AM policy association [%d]",
+                                    amf_ue->supi, r);
+                        return r;
                     } else {
                         r = nas_5gs_send_de_registration_accept(amf_ue);
                         ogs_expect(r == OGS_OK);
@@ -1580,8 +1609,10 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                                 OpenAPI_service_name_nausf_auth, NULL,
                                 amf_nausf_auth_build_authenticate,
                                 amf_ue, 0, NULL);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
+                        if (r != OGS_OK)
+                            ogs_error("[%s] Cannot request AUSF authentication [%d]",
+                                    amf_ue->supi, r);
+                        return r;
                     }
 
                 } else if (OGS_FSM_CHECK(
