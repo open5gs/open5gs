@@ -545,7 +545,15 @@ void s1ap_handle_initial_ue_message(mme_enb_t *enb, ogs_s1ap_message_t *message)
          * torn down by a malformed/duplicated message. */
         enb_ue_new = true;
 
-        /* Find MME_UE if S_TMSI included */
+        /*
+         * Issue #5217
+         *
+         * The S1AP S-TMSI is only a lookup hint. Leave the serving S1
+         * connection in place until NAS decides whether to reuse the UE context.
+         *
+         * SERVICE REQUEST has no identity of its own, so NAS uses this hint
+         * to find the UE whose keys check the short MAC.
+         */
         if (S_TMSI) {
             served_gummei_t *served_gummei = &mme_self()->served_gummei[0];
             ogs_nas_eps_guti_t nas_guti;
@@ -707,46 +715,6 @@ void s1ap_handle_initial_ue_message(mme_enb_t *enb, ogs_s1ap_message_t *message)
         return;
     }
 
-    if (mme_ue_from_stmsi) {
-        if (mme_ue_from_stmsi->attach_session_delete_pending) {
-            /* Keep the authenticated Attach's serving S1 association. */
-            if (enb_ue_new) {
-                r = s1ap_send_ue_context_release_command(enb_ue,
-                        S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release,
-                        S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
-            }
-            return;
-        }
-        /* If NAS(mme_ue_t) has already been associated with
-         * older S1(enb_ue_t) context */
-        if (ECM_CONNECTED(mme_ue_from_stmsi)) {
-/*
- * Issue #2786
- *
- * In cases where the UE sends an Integrity Un-Protected Attach
- * Request or Service Request, there is an issue of sending
- * a UEContextReleaseCommand for the OLD ENB Context.
- *
- * For example, if the UE switchs off and power-on after
- * the first connection, the EPC sends a UEContextReleaseCommand.
- *
- * However, since there is no ENB context for this on the eNB,
- * the eNB does not send a UEContextReleaseComplete,
- * so the deletion of the ENB Context does not function properly.
- *
- * To solve this problem, the EPC has been modified to implicitly
- * delete the ENB Context instead of sending a UEContextReleaseCommand.
- */
-            HOLDING_S1_CONTEXT(mme_ue_from_stmsi);
-        }
-
-        enb_ue_associate_mme_ue(enb_ue, mme_ue_from_stmsi);
-        ogs_debug("Mobile Reachable timer stopped for IMSI[%s]",
-                mme_ue_from_stmsi->imsi_bcd);
-        CLEAR_MME_UE_TIMER(mme_ue_from_stmsi->t_mobile_reachable);
-    }
     memcpy(&enb_ue->saved.e_cgi.plmn_id, pLMNidentity->buf,
             sizeof(enb_ue->saved.e_cgi.plmn_id));
     memcpy(&enb_ue->saved.e_cgi.cell_id, cell_ID->buf,
@@ -758,7 +726,8 @@ void s1ap_handle_initial_ue_message(mme_enb_t *enb, ogs_s1ap_message_t *message)
         enb_ue->saved.tai.tac, enb_ue->saved.e_cgi.cell_id);
 
     if (s1ap_send_to_nas(enb_ue,
-                S1AP_ProcedureCode_id_initialUEMessage, NAS_PDU) != OGS_OK) {
+                S1AP_ProcedureCode_id_initialUEMessage, NAS_PDU,
+                mme_ue_from_stmsi) != OGS_OK) {
         if (enb_ue_new) enb_ue_remove(enb_ue);
     }
 }
@@ -1001,7 +970,8 @@ void s1ap_handle_uplink_nas_transport(
     mme_ue->ue_location_timestamp = ogs_time_now();
 
     ogs_expect(OGS_OK == s1ap_send_to_nas(
-                enb_ue, S1AP_ProcedureCode_id_uplinkNASTransport, NAS_PDU));
+                enb_ue, S1AP_ProcedureCode_id_uplinkNASTransport, NAS_PDU,
+                NULL));
 }
 
 void s1ap_handle_ue_capability_info_indication(

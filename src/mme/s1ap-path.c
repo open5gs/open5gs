@@ -158,7 +158,8 @@ int s1ap_send_to_esm(
 }
 
 int s1ap_send_to_nas(enb_ue_t *enb_ue,
-        S1AP_ProcedureCode_t procedureCode, S1AP_NAS_PDU_t *nasPdu)
+        S1AP_ProcedureCode_t procedureCode, S1AP_NAS_PDU_t *nasPdu,
+        mme_ue_t *mme_ue_from_stmsi)
 {
     int rv;
 
@@ -198,6 +199,12 @@ int s1ap_send_to_nas(enb_ue_t *enb_ue,
     case OGS_NAS_SECURITY_HEADER_PLAIN_NAS_MESSAGE:
         break;
     case OGS_NAS_SECURITY_HEADER_FOR_SERVICE_REQUEST_MESSAGE:
+        /* TS 24.301 Table 8.2.25.1: header, KSI/sequence number, short MAC. */
+        if (nasbuf->len < 4) {
+            ogs_error("NAS Service Request too short [%d]", (int)nasbuf->len);
+            ogs_pkbuf_free(nasbuf);
+            return OGS_ERROR;
+        }
         security_header_type.service_request = 1;
         break;
     case OGS_NAS_SECURITY_HEADER_INTEGRITY_PROTECTED:
@@ -305,6 +312,8 @@ int s1ap_send_to_nas(enb_ue_t *enb_ue,
             return OGS_ERROR;
         }
         e->enb_ue_id = enb_ue->id;
+        if (security_header_type.service_request && mme_ue_from_stmsi)
+            e->mme_ue_id_from_stmsi = mme_ue_from_stmsi->id;
         e->s1ap_code = procedureCode;
         e->nas_type = security_header_type.type;
         e->mac_failed = mac_failed;

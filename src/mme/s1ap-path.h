@@ -43,7 +43,8 @@ int s1ap_send_to_enb_ue(enb_ue_t *enb_ue, ogs_pkbuf_t *pkbuf);
 int s1ap_delayed_send_to_enb_ue(enb_ue_t *enb_ue,
         ogs_pkbuf_t *pkbuf, ogs_time_t duration);
 int s1ap_send_to_nas(enb_ue_t *enb_ue,
-        S1AP_ProcedureCode_t procedureCode, S1AP_NAS_PDU_t *nasPdu);
+        S1AP_ProcedureCode_t procedureCode, S1AP_NAS_PDU_t *nasPdu,
+        mme_ue_t *mme_ue_from_stmsi);
 int s1ap_send_to_esm(
         mme_ue_t *mme_ue, ogs_pkbuf_t *esmbuf,
         uint8_t nas_type, int mac_failed, int create_action);
