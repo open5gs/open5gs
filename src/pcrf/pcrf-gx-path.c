@@ -1195,7 +1195,8 @@ int pcrf_gx_send_rar(
         ogs_error("No session data");
         ret = fd_msg_free(req);
         ogs_assert(ret == 0);
-        rx_message->result_code = OGS_DIAM_UNKNOWN_PEER;
+        rx_message->experimental_result_code =
+            OGS_DIAM_RX_DIAMETER_IP_CAN_SESSION_NOT_AVAILABLE;
         return OGS_ERROR;
     }
 

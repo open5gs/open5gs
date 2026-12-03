@@ -2464,7 +2464,7 @@ static int mme_s6a_idr_cb(struct msg **msg, struct avp *avp,
                 mme_ue, &subdatamask);
             if (ret != 0) {
                 ogs_error("Failed to parse subscription data");
-                result_code = OGS_DIAM_UNABLE_TO_DELIVER;
+                result_code = OGS_DIAM_UNABLE_TO_COMPLY;
                 goto error_out;
             }
             idr_message->subdatamask = subdatamask;

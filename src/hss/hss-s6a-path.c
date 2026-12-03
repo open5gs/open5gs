@@ -1141,7 +1141,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
     rv = hss_db_update_mme(imsi_bcd, mme_host, mme_realm, false);
     if (rv != OGS_OK) {
         ogs_error("Failed to update MME info for IMSI: %s", imsi_bcd);
-        result_code = OGS_DIAM_UNABLE_TO_DELIVER;
+        result_code = OGS_DIAM_UNABLE_TO_COMPLY;
         error_occurred = 1;
         goto out;
     }

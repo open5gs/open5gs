@@ -1543,7 +1543,7 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
             ogs_free(gx_message);
             ogs_event_free(e);
             error = 1;
-            result_code = OGS_DIAM_UNABLE_TO_DELIVER;
+            result_code = OGS_DIAM_UNABLE_TO_COMPLY;
             goto out;
         } else {
             ogs_pollset_notify(ogs_app()->pollset);
