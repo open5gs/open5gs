@@ -451,13 +451,13 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
             ogs_assert(sbi_object_id >= OGS_MIN_POOL_ID &&
                     sbi_object_id <= OGS_MAX_POOL_ID);
 
-            ogs_sbi_xact_remove(sbi_xact);
-
             amf_ue = amf_ue_find_by_id(sbi_object_id);
             if (!amf_ue) {
                 ogs_error("UE(amf_ue) Context has already been removed");
+                ogs_sbi_xact_free(sbi_xact);
                 break;
             }
+            ogs_sbi_xact_remove(sbi_xact);
 
             if (AMF_AUTH_XACT_STATE(service_name_id, state)) {
                 /* A later registration may already be using the same URI. */
@@ -509,8 +509,6 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
                     target_ue_id = ctx->target_ue_id;
             }
 
-            ogs_sbi_xact_remove(sbi_xact);
-
             sess = amf_sess_find_by_id(sbi_object_id);
             if (!sess) {
             /*
@@ -546,8 +544,10 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
              * I WILL MODIFY THE ASSERTS BELOW.
              */
                 ogs_error("Session has already been removed");
+                ogs_sbi_xact_free(sbi_xact);
                 break;
             }
+            ogs_sbi_xact_remove(sbi_xact);
 
             amf_ue = amf_ue_find_by_id(sess->amf_ue_id);
             if (!amf_ue) {
@@ -648,13 +648,13 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
 
             state = sbi_xact->state;
 
-            ogs_sbi_xact_remove(sbi_xact);
-
             sess = amf_sess_find_by_id(sbi_object_id);
             if (!sess) {
                 ogs_error("Session has already been removed");
+                ogs_sbi_xact_free(sbi_xact);
                 break;
             }
+            ogs_sbi_xact_remove(sbi_xact);
 
             amf_ue = amf_ue_find_by_id(sess->amf_ue_id);
             if (!amf_ue) {

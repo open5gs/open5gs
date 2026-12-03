@@ -177,7 +177,6 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
     ogs_sbi_message_t sbi_message;
     ogs_sbi_xact_t *sbi_xact = NULL;
     ogs_pool_id_t sbi_xact_id = OGS_INVALID_POOL_ID;
-    ogs_sbi_object_t *sbi_object = NULL;
     ogs_pool_id_t sbi_object_id = OGS_INVALID_POOL_ID;
 
     ogs_nas_5gs_message_t nas_message;
@@ -1100,11 +1099,15 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
 
             e->h.sbi.state = sbi_xact->state;
 
-            ogs_sbi_xact_remove(sbi_xact);
-
             sess = smf_sess_find_by_id(sbi_object_id);
-            if (!sess || sess->replacement_create) {
-                ogs_error("Session has been removed or is being replaced");
+            if (!sess) {
+                ogs_error("Session [%d] has already been removed", sbi_object_id);
+                ogs_sbi_xact_free(sbi_xact);
+                break;
+            }
+            ogs_sbi_xact_remove(sbi_xact);
+            if (sess->replacement_create) {
+                ogs_error("Session is being replaced");
                 break;
             }
             smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
@@ -1142,11 +1145,15 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
             state = sbi_xact->state;
             ogs_assert(state);
 
-            ogs_sbi_xact_remove(sbi_xact);
-
             sess = smf_sess_find_by_id(sbi_object_id);
-            if (!sess || sess->replacement_create) {
-                ogs_error("Session has been removed or is being replaced");
+            if (!sess) {
+                ogs_error("Session [%d] has already been removed", sbi_object_id);
+                ogs_sbi_xact_free(sbi_xact);
+                break;
+            }
+            ogs_sbi_xact_remove(sbi_xact);
+            if (sess->replacement_create) {
+                ogs_error("Session is being replaced");
                 break;
             }
             smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
@@ -1483,20 +1490,21 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
             /* Here, we should not use ogs_assert(stream)
              * since 'namf-comm' service has no an associated stream. */
 
-            sbi_object = sbi_xact->sbi_object;
-            ogs_assert(sbi_object);
-
             sbi_object_id = sbi_xact->sbi_object_id;
             ogs_assert(sbi_object_id >= OGS_MIN_POOL_ID &&
                     sbi_object_id <= OGS_MAX_POOL_ID);
 
             service_name_id = sbi_xact->service_name;
 
-            ogs_sbi_xact_remove(sbi_xact);
-
             sess = smf_sess_find_by_id(sbi_object_id);
-            if (!sess || sess->replacement_create) {
-                ogs_error("Session has been removed or is being replaced");
+            if (!sess) {
+                ogs_error("Session [%d] has already been removed", sbi_object_id);
+                ogs_sbi_xact_free(sbi_xact);
+                break;
+            }
+            ogs_sbi_xact_remove(sbi_xact);
+            if (sess->replacement_create) {
+                ogs_error("Session is being replaced");
                 break;
             }
             smf_ue = smf_ue_find_by_id(sess->smf_ue_id);

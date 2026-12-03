@@ -490,13 +490,13 @@ void udm_state_operational(ogs_fsm_t *s, udm_event_t *e)
                         e->h.sbi.data =
                             OGS_UINT_TO_POINTER(OGS_INVALID_POOL_ID);
 
-                    ogs_sbi_xact_remove(sbi_xact);
-
                     sess = udm_sess_find_by_id(sess_id);
                     if (!sess) {
                         ogs_error("SESS Context has already been removed");
+                        ogs_sbi_xact_free(sbi_xact);
                         break;
                     }
+                    ogs_sbi_xact_remove(sbi_xact);
 
                     udm_ue = udm_ue_find_by_id(sess->udm_ue_id);
                     if (!udm_ue) {
@@ -557,13 +557,13 @@ void udm_state_operational(ogs_fsm_t *s, udm_event_t *e)
 
                     e->h.sbi.state = sbi_xact->state;
 
-                    ogs_sbi_xact_remove(sbi_xact);
-
                     udm_ue = udm_ue_find_by_id(udm_ue_id);
                     if (!udm_ue) {
                         ogs_error("UE Context has already been removed");
+                        ogs_sbi_xact_free(sbi_xact);
                         break;
                     }
+                    ogs_sbi_xact_remove(sbi_xact);
 
                     e->udm_ue_id = udm_ue->id;
                     e->h.sbi.message = &message;
@@ -706,17 +706,44 @@ void udm_state_operational(ogs_fsm_t *s, udm_event_t *e)
                 break;
             }
 
-            ogs_assert(sbi_xact->assoc_stream_id >= OGS_MIN_POOL_ID &&
-                    sbi_xact->assoc_stream_id <= OGS_MAX_POOL_ID);
-            stream = ogs_sbi_stream_find_by_id(sbi_xact->assoc_stream_id);
+            stream_id = sbi_xact->assoc_stream_id;
+            ogs_assert(stream_id >= OGS_MIN_POOL_ID &&
+                    stream_id <= OGS_MAX_POOL_ID);
+            stream = ogs_sbi_stream_find_by_id(stream_id);
 
-            ogs_sbi_xact_remove(sbi_xact);
+            switch (sbi_xact->sbi_object_type) {
+            case OGS_SBI_OBJ_UE_TYPE:
+                udm_ue_id = sbi_xact->sbi_object_id;
+                udm_ue = udm_ue_find_by_id(udm_ue_id);
+                if (!udm_ue) {
+                    ogs_error("UE context [%d] has already been removed",
+                            udm_ue_id);
+                    ogs_sbi_xact_free(sbi_xact);
+                    break;
+                }
+                ogs_sbi_xact_remove(sbi_xact);
+                break;
+            case OGS_SBI_OBJ_SESS_TYPE:
+                sess_id = sbi_xact->sbi_object_id;
+                sess = udm_sess_find_by_id(sess_id);
+                if (!sess) {
+                    ogs_error("Session [%d] has already been removed", sess_id);
+                    ogs_sbi_xact_free(sbi_xact);
+                    break;
+                }
+                ogs_sbi_xact_remove(sbi_xact);
+                break;
+            default:
+                ogs_fatal("Not implemented [%s:%d]",
+                        OpenAPI_service_name_ToString(sbi_xact->service_name),
+                        sbi_xact->sbi_object_type);
+                ogs_assert_if_reached();
+            }
 
             ogs_error("Cannot receive SBI message");
 
             if (!stream) {
-                ogs_error("STREAM has already been removed [%d]",
-                        sbi_xact->assoc_stream_id);
+                ogs_error("STREAM has already been removed [%d]", stream_id);
                 break;
             }
             ogs_assert(true ==

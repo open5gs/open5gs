@@ -2646,6 +2646,7 @@ ogs_sbi_xact_t *ogs_sbi_xact_add(
     }
 
     xact->sbi_object_id = sbi_object_id;
+    xact->sbi_object_type = sbi_object->type;
     xact->sbi_object = sbi_object;
     xact->service_name = service_name;
     xact->requester_nf_type = NF_INSTANCE_TYPE(ogs_sbi_self()->nf_instance);
@@ -2736,12 +2737,16 @@ ogs_sbi_xact_t *ogs_sbi_xact_add(
 
 void ogs_sbi_xact_remove(ogs_sbi_xact_t *xact)
 {
-    ogs_sbi_object_t *sbi_object = NULL;
-
     ogs_assert(xact);
+    ogs_assert(xact->sbi_object);
 
-    sbi_object = xact->sbi_object;
-    ogs_assert(sbi_object);
+    ogs_list_remove(&xact->sbi_object->xact_list, xact);
+    ogs_sbi_xact_free(xact);
+}
+
+void ogs_sbi_xact_free(ogs_sbi_xact_t *xact)
+{
+    ogs_assert(xact);
 
     if (xact->discovery_option)
         ogs_sbi_discovery_option_free(xact->discovery_option);
@@ -2765,7 +2770,6 @@ void ogs_sbi_xact_remove(ogs_sbi_xact_t *xact)
             xact->user_data_free(xact->user_data);
     }
 
-    ogs_list_remove(&sbi_object->xact_list, xact);
     ogs_pool_id_free(&xact_pool, xact);
 }
 
