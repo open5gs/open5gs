@@ -127,11 +127,17 @@ int amf_nausf_auth_handle_authenticate(
         return OGS_ERROR;
     }
 
+    /*
+     * TS 29.509 clause 6.1.6.3.5.2 defines the 5g-aka href as the
+     * confirmation PUT target. Keep a client for that endpoint so the
+     * AMF can also use it later to delete the authentication result.
+     */
     rc = ogs_sbi_getaddr_from_uri(
-            &scheme, &fqdn, &fqdn_port, &addr, &addr6, message->http.location);
+            &scheme, &fqdn, &fqdn_port, &addr, &addr6,
+            LinksValueSchemeValue->href);
     if (rc == false || scheme == OpenAPI_uri_scheme_NULL) {
         ogs_error("[%s] Invalid URI [%s]",
-                amf_ue->suci, message->http.location);
+                amf_ue->suci, LinksValueSchemeValue->href);
         return OGS_ERROR;
     }
 
