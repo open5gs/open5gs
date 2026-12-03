@@ -33,15 +33,15 @@ extern "C" {
 #define OGS_DIAM_AVP_CODE_FRAME_IP_ADDRESS          8
 #define OGS_DIAM_AVP_CODE_FRAME_IPV6_PREFIX         97
 
-/* Result-Code AVP */
+/* Result-Code AVP (RFC 6733 7.1, RFC 4006 9.1) */
 #define OGS_DIAM_UNABLE_TO_DELIVER                  3002
 #define OGS_DIAM_UNKNOWN_PEER                       3010
 #define OGS_DIAM_OUT_OF_SPACE                       4002
 #define OGS_DIAM_AVP_UNSUPPORTED                    5001
 #define OGS_DIAM_UNKNOWN_SESSION_ID                 5002
 #define OGS_DIAM_AUTHORIZATION_REJECTED             5003
-#define OGS_DIAM_MISSING_AVP                        5004
-#define OGS_DIAM_INVALID_AVP_VALUE                  5005
+#define OGS_DIAM_INVALID_AVP_VALUE                  5004
+#define OGS_DIAM_MISSING_AVP                        5005
 #define OGS_DIAM_USER_UNKNOWN                       5030
 
 extern struct dict_object *ogs_diam_session_id;
@@ -113,6 +113,7 @@ int ogs_diam_message_init(void);
 int ogs_diam_message_session_id_set(struct msg *msg, uint8_t *sid, size_t sidlen);
 int ogs_diam_message_experimental_rescode_set(
         struct msg *msg, uint32_t result_code);
+int ogs_diam_message_result_code_set(struct msg *msg, uint32_t result_code);
 int ogs_diam_message_vendor_specific_appid_set(struct msg *msg, uint32_t app_id);
 
 #ifdef __cplusplus

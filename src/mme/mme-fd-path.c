@@ -2684,7 +2684,7 @@ error_out:
     }
 
     /* Set appropriate error result code */
-    ret = ogs_diam_message_experimental_rescode_set(ans, result_code);
+    ret = ogs_diam_message_result_code_set(ans, result_code);
     ogs_assert(ret == 0);
 
 outnoexp:

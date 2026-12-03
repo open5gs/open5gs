@@ -570,7 +570,7 @@ out:
             ret = fd_msg_rescode_set(ans,
                         (char *)"DIAMETER_MISSING_AVP", NULL, NULL, 1);
         } else {
-            ret = ogs_diam_message_experimental_rescode_set(ans, result_code);
+            ret = ogs_diam_message_result_code_set(ans, result_code);
         }
 
         if (ret != 0) {

@@ -355,11 +355,55 @@ static void test1_func(abts_case *tc, void *data)
     test_ue_remove(test_ue);
 }
 
+/*
+ * A UAR whose User-Name has no IMSI/MSISDN digits is answered with the
+ * base protocol error DIAMETER_INVALID_AVP_VALUE (5004) in Result-Code
+ * (RFC 6733 7.1.5), not in Experimental-Result, where 3GPP code 5004 is
+ * DIAMETER_ERROR_ROAMING_NOT_ALLOWED (TS 29.229).
+ */
+static void test2_func(abts_case *tc, void *data)
+{
+    ogs_nas_5gs_mobile_identity_suci_t mobile_identity_suci;
+    test_ue_t *test_ue = NULL;
+    char *user_name = NULL;
+    int i;
+
+    memset(&mobile_identity_suci, 0, sizeof(mobile_identity_suci));
+
+    mobile_identity_suci.h.supi_format = OGS_NAS_5GS_SUPI_FORMAT_IMSI;
+    mobile_identity_suci.h.type = OGS_NAS_5GS_MOBILE_IDENTITY_SUCI;
+    mobile_identity_suci.routing_indicator1 = 0;
+    mobile_identity_suci.routing_indicator2 = 0xf;
+    mobile_identity_suci.routing_indicator3 = 0xf;
+    mobile_identity_suci.routing_indicator4 = 0xf;
+    mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
+    mobile_identity_suci.home_network_pki_value = 0;
+
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "1032548692");
+    ogs_assert(test_ue);
+
+    user_name = ogs_msprintf("invalid@%s", fd_g_config->cnf_diamrlm);
+    ogs_assert(user_name);
+
+    test_cx_send_uar_with_user_name(test_ue, user_name);
+
+    for (i = 0; i < 50 && !test_cx_uaa_received; i++)
+        ogs_msleep(20);
+
+    ABTS_TRUE(tc, test_cx_uaa_received);
+    ABTS_TRUE(tc, !test_cx_uaa_experimental);
+    ABTS_INT_EQUAL(tc, ER_DIAMETER_INVALID_AVP_VALUE, test_cx_uaa_result_code);
+
+    ogs_free(user_name);
+    test_ue_remove(test_ue);
+}
+
 abts_suite *test_cx(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
 
     abts_run_test(suite, test1_func, NULL);
+    abts_run_test(suite, test2_func, NULL);
 
     return suite;
 }

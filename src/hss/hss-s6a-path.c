@@ -484,9 +484,9 @@ out:
     /* Error handling */
     if (ans) {
         if (result_code != 0) {
-            ret = ogs_diam_message_experimental_rescode_set(ans, result_code);
+            ret = ogs_diam_message_result_code_set(ans, result_code);
             if (ret != 0) {
-                ogs_error("Failed to set experimental result code");
+                ogs_error("Failed to set result code");
             }
         }
 
@@ -1501,9 +1501,9 @@ out:
     /* Error handling */
     if (ans) {
         if (result_code != 0) {
-            ret = ogs_diam_message_experimental_rescode_set(ans, result_code);
+            ret = ogs_diam_message_result_code_set(ans, result_code);
             if (ret != 0) {
-                ogs_error("Failed to set experimental result code");
+                ogs_error("Failed to set result code");
             }
         }
 
@@ -1789,12 +1789,12 @@ static int hss_ogs_diam_s6a_pur_cb(struct msg **msg, struct avp *avp,
     }
 
 out:
-    /* Error handling with experimental result code */
+    /* Error handling with a Result-Code or Experimental-Result */
     if (ans && use_experimental_code) {
         if (result_code != 0) {
-            ret = ogs_diam_message_experimental_rescode_set(ans, result_code);
+            ret = ogs_diam_message_result_code_set(ans, result_code);
             if (ret != 0) {
-                ogs_error("Failed to set experimental result code");
+                ogs_error("Failed to set result code");
             }
         }
     }

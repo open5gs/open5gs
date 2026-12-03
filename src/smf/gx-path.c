@@ -1587,7 +1587,7 @@ out:
                     (char *)"DIAMETER_UNKNOWN_SESSION_ID", NULL, NULL, 1);
         ogs_assert(ret == 0);
     } else {
-        ret = ogs_diam_message_experimental_rescode_set(ans, result_code);
+        ret = ogs_diam_message_result_code_set(ans, result_code);
         ogs_assert(ret == 0);
     }
 
