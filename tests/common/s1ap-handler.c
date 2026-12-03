@@ -258,6 +258,9 @@ void tests1ap_handle_e_rab_setup_request(
         bearer = test_bearer_find_by_ue_ebi(test_ue, e_rab->e_RAB_ID);
         ogs_assert(bearer);
 
+        if (e_rab->e_RABlevelQoSParameters)
+            bearer->qos.index = e_rab->e_RABlevelQoSParameters->qCI;
+
         memcpy(&bearer->sgw_s1u_teid, e_rab->gTP_TEID.buf,
                 sizeof(bearer->sgw_s1u_teid));
         bearer->sgw_s1u_teid = be32toh(bearer->sgw_s1u_teid);

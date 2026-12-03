@@ -30,7 +30,8 @@ pcf:
 # Maps AF-supplied qosReference strings to configured 5QI/QoS index values.
 # Required only when AFs send qosReference in MediaComponent.
 # If absent, the PCF falls back to media-type mapping (AUDIO->1, VIDEO->2,
-# CONTROL->5). Unknown qosReference values result in 403 Forbidden.
+# CONTROL->5, APPLICATION->2, or 1 if the subscriber has no 5QI 2 rule).
+# Unknown qosReference values result in 403 Forbidden.
 #
 #  qos_profiles:
 #    - reference: "conversational-voice"

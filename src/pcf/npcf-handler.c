@@ -21,20 +21,34 @@
 
 #include "npcf-handler.h"
 
-static uint8_t pcf_qos_index_from_media(
+/*
+ * 5QI candidates for a media component, most preferred first: the
+ * configured qosReference profile, or the example derivation from the
+ * media type in TS 29.513 clause 7.3.3. The PCC rule is taken from the
+ * first candidate the subscriber has a rule for.
+ * CONTROL keeps 5QI 5, the default flow used for IMS signalling.
+ * Returns the number of candidates, or 0 with *err_out set.
+ */
+#define PCF_MAX_NUM_OF_QOS_CANDIDATE 2
+static int pcf_qos_candidates_from_media(
         const char *qos_reference,
         OpenAPI_media_type_e media_type,
+        uint8_t *qos_index,
         const char **err_out)
 {
     int i;
 
+    ogs_assert(qos_index);
     ogs_assert(err_out);
     *err_out = NULL;
 
     if (qos_reference) {
         for (i = 0; i < pcf_self()->num_of_qos_profile; i++) {
-            if (!strcmp(pcf_self()->qos_profile[i].reference, qos_reference))
-                return pcf_self()->qos_profile[i].qos_index;
+            if (!strcmp(pcf_self()->qos_profile[i].reference,
+                        qos_reference)) {
+                qos_index[0] = pcf_self()->qos_profile[i].qos_index;
+                return 1;
+            }
         }
 
         *err_out = "Unknown qosReference - check PCF qos_profiles config";
@@ -43,11 +57,19 @@ static uint8_t pcf_qos_index_from_media(
 
     switch (media_type) {
     case OpenAPI_media_type_AUDIO:
-        return OGS_QOS_INDEX_1;
+        qos_index[0] = OGS_QOS_INDEX_1;
+        return 1;
     case OpenAPI_media_type_VIDEO:
-        return OGS_QOS_INDEX_2;
+        qos_index[0] = OGS_QOS_INDEX_2;
+        return 1;
     case OpenAPI_media_type_CONTROL:
-        return OGS_QOS_INDEX_5;
+        qos_index[0] = OGS_QOS_INDEX_5;
+        return 1;
+    case OpenAPI_media_type_APPLICATION:
+        /* 5QI 1 or 2; 2 first, as on Rx (TS 29.213 Table 6.3.1 NOTE 6) */
+        qos_index[0] = OGS_QOS_INDEX_2;
+        qos_index[1] = OGS_QOS_INDEX_1;
+        return 2;
     case OpenAPI_media_type_NULL:
         *err_out = "Media-Type is Required";
         return 0;
@@ -55,6 +77,21 @@ static uint8_t pcf_qos_index_from_media(
         *err_out = "Unknown Media-Type";
         return 0;
     }
+}
+
+static ogs_pcc_rule_t *pcf_find_db_pcc_rule(ogs_session_data_t *session_data,
+        uint8_t *qos_index, int num_of_qos_index)
+{
+    int i, j;
+
+    for (i = 0; i < num_of_qos_index; i++) {
+        for (j = 0; j < session_data->num_of_pcc_rule; j++) {
+            if (session_data->pcc_rule[j].qos.index == qos_index[i])
+                return &session_data->pcc_rule[j];
+        }
+    }
+
+    return NULL;
 }
 
 /* Keep the ARP requested by the AF in the media component */
@@ -1014,6 +1051,8 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
         ogs_pcc_rule_t *pcc_rule = NULL;
         ogs_pcc_rule_t *db_pcc_rule = NULL;
         uint8_t qos_index = 0;
+        uint8_t qos_candidate[PCF_MAX_NUM_OF_QOS_CANDIDATE];
+        int num_of_qos_candidate = 0;
         ogs_media_component_t *media_component = &ims_data.media_component[i];
         const char *reference = qos_reference[i];
         const char *err_str = NULL;
@@ -1024,9 +1063,10 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
             continue;
         }
 
-        qos_index = pcf_qos_index_from_media(
-                reference, media_component->media_type, &err_str);
-        if (qos_index == 0) {
+        num_of_qos_candidate = pcf_qos_candidates_from_media(
+                reference, media_component->media_type,
+                qos_candidate, &err_str);
+        if (num_of_qos_candidate == 0) {
             strerror = ogs_msprintf("[%s:%d] %s",
                     pcf_ue_sm->supi, sess->psi, err_str);
             status = reference ?
@@ -1035,12 +1075,9 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
             goto cleanup;
         }
 
-        for (j = 0; j < session_data.num_of_pcc_rule; j++) {
-            if (session_data.pcc_rule[j].qos.index == qos_index) {
-                db_pcc_rule = &session_data.pcc_rule[j];
-                break;
-            }
-        }
+        db_pcc_rule = pcf_find_db_pcc_rule(
+                &session_data, qos_candidate, num_of_qos_candidate);
+        qos_index = db_pcc_rule ? db_pcc_rule->qos.index : qos_candidate[0];
 
         if (!db_pcc_rule && !reference &&
             (media_component->media_type == OpenAPI_media_type_CONTROL)) {
@@ -1536,6 +1573,8 @@ bool pcf_npcf_policyauthorization_handle_update(
         ogs_pcc_rule_t *pcc_rule = NULL;
         ogs_pcc_rule_t *db_pcc_rule = NULL;
         uint8_t qos_index = 0;
+        uint8_t qos_candidate[PCF_MAX_NUM_OF_QOS_CANDIDATE];
+        int num_of_qos_candidate = 0;
         ogs_media_component_t *media_component = &ims_data.media_component[i];
         const char *reference = qos_reference[i];
         const char *err_str = NULL;
@@ -1546,9 +1585,10 @@ bool pcf_npcf_policyauthorization_handle_update(
             continue;
         }
 
-        qos_index = pcf_qos_index_from_media(
-                reference, media_component->media_type, &err_str);
-        if (qos_index == 0) {
+        num_of_qos_candidate = pcf_qos_candidates_from_media(
+                reference, media_component->media_type,
+                qos_candidate, &err_str);
+        if (num_of_qos_candidate == 0) {
             strerror = ogs_msprintf("[%s:%d] %s",
                     pcf_ue_sm->supi, sess->psi, err_str);
             status = reference ?
@@ -1557,12 +1597,9 @@ bool pcf_npcf_policyauthorization_handle_update(
             goto cleanup;
         }
 
-        for (j = 0; j < session_data.num_of_pcc_rule; j++) {
-            if (session_data.pcc_rule[j].qos.index == qos_index) {
-                db_pcc_rule = &session_data.pcc_rule[j];
-                break;
-            }
-        }
+        db_pcc_rule = pcf_find_db_pcc_rule(
+                &session_data, qos_candidate, num_of_qos_candidate);
+        qos_index = db_pcc_rule ? db_pcc_rule->qos.index : qos_candidate[0];
 
         if (!db_pcc_rule && !reference &&
             (media_component->media_type == OpenAPI_media_type_CONTROL)) {
