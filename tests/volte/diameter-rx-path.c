@@ -74,6 +74,14 @@ static int pcscf_rx_fb_cb(struct msg **msg, struct avp *avp,
 void test_rx_send_aar_audio(uint8_t **rx_sid,
         test_sess_t *sess, int id_type, int qos_type, int flow_type)
 {
+    test_rx_send_aar_media(rx_sid, sess, id_type, qos_type, flow_type,
+            OGS_DIAM_RX_MEDIA_TYPE_AUDIO);
+}
+
+void test_rx_send_aar_media(uint8_t **rx_sid,
+        test_sess_t *sess, int id_type, int qos_type, int flow_type,
+        uint32_t media_type)
+{
     int rv;
     int ret;
 
@@ -293,7 +301,7 @@ void test_rx_send_aar_audio(uint8_t **rx_sid,
 
     ret = fd_msg_avp_new(ogs_diam_rx_media_type, 0, &avpch1);
     ogs_assert(ret == 0);
-    val.i32 = OGS_DIAM_RX_MEDIA_TYPE_AUDIO;
+    val.i32 = media_type;
     ret = fd_msg_avp_setvalue (avpch1, &val);
     ogs_assert(ret == 0);
     ret = fd_msg_avp_add (avp, MSG_BRW_LAST_CHILD, avpch1);

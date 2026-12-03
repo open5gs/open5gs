@@ -4885,6 +4885,39 @@ static void test13_func(abts_case *tc, void *data)
 }
 
 
+static void test_media_type_application_func(abts_case *tc, void *data)
+{
+    ogs_socknode_t *ngap = NULL;
+    ogs_socknode_t *gtpu = NULL;
+    test_ue_t *test_ue = NULL;
+    test_sess_t *sess = NULL;
+    test_bearer_t *qos_flow = NULL;
+    af_sess_t *af_sess = NULL;
+    af_npcf_policyauthorization_param_t af_param;
+
+    test_af_qos_reference_setup(tc, "0000000014",
+            &test_ue, &sess, &af_sess, &ngap, &gtpu);
+
+    /*
+     * Media type APPLICATION: 5QI 1 or 2 (TS 29.513 clause 7.3.3),
+     * 2 when the subscriber has PCC rules for both
+     */
+    memset(&af_param, 0, sizeof(af_param));
+    af_param.med_type = OpenAPI_media_type_APPLICATION;
+    af_param.qos_type = 1;
+    af_param.flow_type = 99;
+
+    af_local_send_to_pcf(af_sess, &af_param,
+            af_npcf_policyauthorization_build_create);
+
+    qos_flow = test_af_complete_qos_flow_modify(tc, test_ue, sess, ngap);
+    ogs_assert(qos_flow);
+    ABTS_INT_EQUAL(tc, OGS_QOS_INDEX_2, qos_flow->qos.index);
+
+    test_af_qos_reference_delete(tc, test_ue, sess, af_sess, ngap);
+    test_af_qos_reference_cleanup(tc, test_ue, ngap, gtpu);
+}
+
 static void test_issue4672_func(abts_case *tc, void *data)
 {
     int rv;
@@ -5148,6 +5181,7 @@ abts_suite *test_af(abts_suite *suite)
     abts_run_test(suite, test11_func, NULL);
     abts_run_test(suite, test12_func, NULL);
     abts_run_test(suite, test13_func, NULL);
+    abts_run_test(suite, test_media_type_application_func, NULL);
     abts_run_test(suite, test_issue4672_func, NULL);
     abts_run_test(suite, test_arp_update_func, NULL);
     abts_run_test(suite, test_issue4899_func, NULL);

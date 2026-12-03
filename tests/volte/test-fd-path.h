@@ -37,6 +37,9 @@ void test_cx_final(void);
 
 void test_rx_send_aar_audio(uint8_t **rx_sid,
         test_sess_t *sess, int id_type, int qos_type, int flow_type);
+void test_rx_send_aar_media(uint8_t **rx_sid,
+        test_sess_t *sess, int id_type, int qos_type, int flow_type,
+        uint32_t media_type);
 void test_rx_send_aar_video(uint8_t **rx_sid, test_sess_t *sess, int id_type);
 void test_rx_send_aar_ctrl(uint8_t **rx_sid, test_sess_t *sess, int id_type);
 void test_rx_send_str(uint8_t *rx_sid);
