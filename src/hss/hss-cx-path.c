@@ -351,9 +351,9 @@ out:
         ret = ogs_diam_message_vendor_specific_appid_set(
                 ans, OGS_DIAM_CX_APPLICATION_ID);
 
-        /* Set the Experimental-Result, Origin-Host and Origin-Realm AVPs */
+        /* Set the result, Origin-Host and Origin-Realm AVPs */
         if (result_code != 0) {
-            ret = ogs_diam_message_experimental_rescode_set(ans, result_code);
+            ret = ogs_diam_message_result_code_set(ans, result_code);
         }
 
         /* Set the Auth-Session-State AVP */
@@ -1034,9 +1034,9 @@ out:
         ret = ogs_diam_message_vendor_specific_appid_set(
                 ans, OGS_DIAM_CX_APPLICATION_ID);
 
-        /* Set the Experimental-Result, Origin-Host and Origin-Realm AVPs */
+        /* Set the result, Origin-Host and Origin-Realm AVPs */
         if (result_code != 0) {
-            ret = ogs_diam_message_experimental_rescode_set(ans, result_code);
+            ret = ogs_diam_message_result_code_set(ans, result_code);
         }
 
         /* Set the Auth-Session-State AVP */
@@ -1516,9 +1516,9 @@ out:
         ret = ogs_diam_message_vendor_specific_appid_set(
                 ans, OGS_DIAM_CX_APPLICATION_ID);
 
-        /* Set the Experimental-Result, Origin-Host and Origin-Realm AVPs */
+        /* Set the result, Origin-Host and Origin-Realm AVPs */
         if (result_code != 0) {
-            ret = ogs_diam_message_experimental_rescode_set(ans, result_code);
+            ret = ogs_diam_message_result_code_set(ans, result_code);
         }
 
         /* Set the Auth-Session-State AVP */
@@ -1729,11 +1729,11 @@ out:
             ogs_warn("Failed to set Vendor-Specific-Application-Id in error");
         }
 
-        /* Set the Experimental-Result, Origin-Host and Origin-Realm AVPs */
+        /* Set the result, Origin-Host and Origin-Realm AVPs */
         if (result_code != 0) {
-            ret = ogs_diam_message_experimental_rescode_set(ans, result_code);
+            ret = ogs_diam_message_result_code_set(ans, result_code);
             if (ret != 0) {
-                ogs_warn("Failed to set experimental result code");
+                ogs_warn("Failed to set result code");
             }
         }
 

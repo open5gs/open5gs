@@ -151,6 +151,44 @@ int ogs_diam_message_experimental_rescode_set(
     return 0;
 }
 
+/*
+ * Set the result of an answer: Result-Code for the base protocol errors
+ * below (RFC 6733 7.1), Experimental-Result with the 3GPP Vendor-Id for
+ * any other value. Several of these numbers are also 3GPP
+ * Experimental-Result-Code values (TS 29.229 and TS 29.272 use 5001-5005,
+ * e.g. 5004 DIAMETER_ERROR_ROAMING_NOT_ALLOWED), so only the codes
+ * listed here go into Result-Code. To answer with a 3GPP code that has
+ * the same number, call ogs_diam_message_experimental_rescode_set().
+ */
+int ogs_diam_message_result_code_set(struct msg *msg, uint32_t result_code)
+{
+    const char *name = NULL;
+
+    switch (result_code) {
+    case OGS_DIAM_UNABLE_TO_DELIVER:
+        name = "DIAMETER_UNABLE_TO_DELIVER";
+        break;
+    case OGS_DIAM_UNKNOWN_PEER:
+        name = "DIAMETER_UNKNOWN_PEER";
+        break;
+    case OGS_DIAM_OUT_OF_SPACE:
+        name = "DIAMETER_OUT_OF_SPACE";
+        break;
+    case OGS_DIAM_INVALID_AVP_VALUE:
+        name = "DIAMETER_INVALID_AVP_VALUE";
+        break;
+    case OGS_DIAM_MISSING_AVP:
+        name = "DIAMETER_MISSING_AVP";
+        break;
+    default:
+        return ogs_diam_message_experimental_rescode_set(msg, result_code);
+    }
+
+    CHECK_FCT( fd_msg_rescode_set(msg, (char *)name, NULL, NULL, 1) );
+
+    return 0;
+}
+
 int ogs_diam_message_vendor_specific_appid_set(struct msg *msg, uint32_t app_id)
 {
     struct avp *avp;
