@@ -38,8 +38,6 @@ void udm_nnrf_handle_nf_discover(
 
     ogs_assert(recvmsg);
     ogs_assert(xact);
-    sbi_object = xact->sbi_object;
-    ogs_assert(sbi_object);
     service_name = xact->service_name;
     ogs_assert(service_name);
     target_nf_type = ogs_sbi_service_name_to_nf_type(service_name);
@@ -67,17 +65,30 @@ void udm_nnrf_handle_nf_discover(
         return;
     }
 
-    if (sbi_object->type == OGS_SBI_OBJ_UE_TYPE) {
+    /*
+     * If the context disappeared during discovery, leave the transaction
+     * to CLIENT_WAIT so it can reply to the original SBI stream.
+     */
+    if (xact->sbi_object_type == OGS_SBI_OBJ_UE_TYPE) {
         udm_ue = udm_ue_find_by_id(sbi_object_id);
-        ogs_assert(udm_ue);
-    } else if (sbi_object->type == OGS_SBI_OBJ_SESS_TYPE) {
+        if (!udm_ue) {
+            ogs_error("UE context [%d] has already been removed", sbi_object_id);
+            return;
+        }
+        sbi_object = &udm_ue->sbi;
+    } else if (xact->sbi_object_type == OGS_SBI_OBJ_SESS_TYPE) {
         sess = udm_sess_find_by_id(sbi_object_id);
-        ogs_assert(sess);
+        if (!sess) {
+            ogs_error("Session [%d] has already been removed", sbi_object_id);
+            return;
+        }
+        sbi_object = &sess->sbi;
         udm_ue = udm_ue_find_by_id(sess->udm_ue_id);
         ogs_assert(udm_ue);
     } else {
         ogs_fatal("(NF discover) Not implemented [%s:%d]",
-            OpenAPI_service_name_ToString(service_name), sbi_object->type);
+                OpenAPI_service_name_ToString(service_name),
+                xact->sbi_object_type);
         ogs_assert_if_reached();
     }
 

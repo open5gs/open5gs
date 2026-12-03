@@ -24,7 +24,7 @@ void nssf_nnrf_handle_nf_discover(
         ogs_sbi_xact_t *xact, ogs_sbi_message_t *recvmsg)
 {
     ogs_sbi_nf_instance_t *nf_instance = NULL;
-    ogs_sbi_object_t *sbi_object = NULL;
+    nssf_home_t *home = NULL;
     OpenAPI_service_name_e service_name = OpenAPI_service_name_NULL;
     ogs_sbi_discovery_option_t *discovery_option = NULL;
 
@@ -34,8 +34,13 @@ void nssf_nnrf_handle_nf_discover(
 
     ogs_assert(recvmsg);
     ogs_assert(xact);
-    sbi_object = xact->sbi_object;
-    ogs_assert(sbi_object);
+    home = nssf_home_find_by_id(xact->sbi_object_id);
+    if (!home) {
+        /* CLIENT_WAIT will finish the original NSSelection request. */
+        ogs_error("Home Network context [%d] has already been removed",
+                xact->sbi_object_id);
+        return;
+    }
     service_name = xact->service_name;
     ogs_assert(service_name);
     target_nf_type = ogs_sbi_service_name_to_nf_type(service_name);
@@ -71,7 +76,7 @@ void nssf_nnrf_handle_nf_discover(
     }
 
     OGS_SBI_SETUP_NF_INSTANCE(
-            sbi_object->service_name_array[service_name], nf_instance);
+            home->sbi.service_name_array[service_name], nf_instance);
 
     ogs_expect(true == nssf_sbi_send_request(nf_instance, xact));
 }

@@ -48,7 +48,6 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
     ogs_sbi_message_t message;
     OpenAPI_policy_association_request_t *PolicyAssociationRequest = NULL;
 
-    ogs_sbi_object_t *sbi_object = NULL;
     ogs_sbi_xact_t *sbi_xact = NULL;
     ogs_pool_id_t sbi_xact_id = OGS_INVALID_POOL_ID;
 
@@ -551,14 +550,14 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
                         e->h.sbi.data =
                             OGS_UINT_TO_POINTER(OGS_INVALID_POOL_ID);
 
-                    ogs_sbi_xact_remove(sbi_xact);
-
                     pcf_ue_am = pcf_ue_am_find_by_id(pcf_ue_am_id);
                     if (!pcf_ue_am) {
                         ogs_error("UE(pcf_ue_am) Context "
                                     "has already been removed");
+                        ogs_sbi_xact_free(sbi_xact);
                         break;
                     }
+                    ogs_sbi_xact_remove(sbi_xact);
 
                     e->pcf_ue_am_id = pcf_ue_am->id;
                     e->h.sbi.message = &message;
@@ -603,13 +602,13 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
                         e->h.sbi.data =
                             OGS_UINT_TO_POINTER(OGS_INVALID_POOL_ID);
 
-                    ogs_sbi_xact_remove(sbi_xact);
-
                     sess = pcf_sess_find_by_id(sess_id);
                     if (!sess) {
                         ogs_error("Session has already been removed");
+                        ogs_sbi_xact_free(sbi_xact);
                         break;
                     }
+                    ogs_sbi_xact_remove(sbi_xact);
 
                     pcf_ue_sm = pcf_ue_sm_find_by_id(sess->pcf_ue_sm_id);
                     ogs_assert(pcf_ue_sm);
@@ -674,13 +673,13 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
                     e->h.sbi.data =
                         OGS_UINT_TO_POINTER(OGS_INVALID_POOL_ID);
 
-                ogs_sbi_xact_remove(sbi_xact);
-
                 sess = pcf_sess_find_by_id(sess_id);
                 if (!sess) {
                     ogs_error("Session has already been removed");
+                    ogs_sbi_xact_free(sbi_xact);
                     break;
                 }
+                ogs_sbi_xact_remove(sbi_xact);
 
                 pcf_ue_sm = pcf_ue_sm_find_by_id(sess->pcf_ue_sm_id);
                 ogs_assert(pcf_ue_sm);
@@ -821,21 +820,14 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
                 break;
             }
 
-            sbi_object = sbi_xact->sbi_object;
-            ogs_assert(sbi_object);
-
-            ogs_assert(sbi_xact->assoc_stream_id >= OGS_MIN_POOL_ID &&
-                    sbi_xact->assoc_stream_id <= OGS_MAX_POOL_ID);
-            stream = ogs_sbi_stream_find_by_id(sbi_xact->assoc_stream_id);
+            stream_id = sbi_xact->assoc_stream_id;
+            ogs_assert(stream_id >= OGS_MIN_POOL_ID &&
+                    stream_id <= OGS_MAX_POOL_ID);
+            stream = ogs_sbi_stream_find_by_id(stream_id);
 
             service_name = sbi_xact->service_name;
 
-            ogs_sbi_xact_remove(sbi_xact);
-
-            ogs_assert(sbi_object->type > OGS_SBI_OBJ_BASE &&
-                        sbi_object->type < OGS_SBI_OBJ_TOP);
-
-            switch(sbi_object->type) {
+            switch (sbi_xact->sbi_object_type) {
             case OGS_SBI_OBJ_UE_TYPE:
                 pcf_ue_am_id = sbi_xact->sbi_object_id;
                 ogs_assert(pcf_ue_am_id >= OGS_MIN_POOL_ID &&
@@ -843,9 +835,12 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
 
                 pcf_ue_am = pcf_ue_am_find_by_id(pcf_ue_am_id);
                 if (!pcf_ue_am) {
-                    ogs_error("UE(pcf_ue_am) has already been removed");
+                    ogs_error("UE context [%d] has already been removed",
+                            pcf_ue_am_id);
+                    ogs_sbi_xact_free(sbi_xact);
                     break;
                 }
+                ogs_sbi_xact_remove(sbi_xact);
                 ogs_error("[%s] Cannot receive SBI message", pcf_ue_am->supi);
                 break;
 
@@ -856,24 +851,25 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
 
                 sess = pcf_sess_find_by_id(sess_id);
                 if (!sess) {
-                    ogs_error("Session has already been removed");
+                    ogs_error("Session [%d] has already been removed", sess_id);
+                    ogs_sbi_xact_free(sbi_xact);
                     break;
                 }
+                ogs_sbi_xact_remove(sbi_xact);
                 ogs_error("[%d] Cannot receive SBI message", sess->psi);
                 break;
 
             default:
                 ogs_fatal("Not implemented [%s:%d]",
                     OpenAPI_service_name_ToString(service_name),
-                    sbi_object->type);
+                    sbi_xact->sbi_object_type);
                 ogs_assert_if_reached();
             }
 
             ogs_error("Cannot receive SBI message");
 
             if (!stream) {
-                ogs_error("STREAM has already been removed [%d]",
-                        sbi_xact->assoc_stream_id);
+                ogs_error("STREAM has already been removed [%d]", stream_id);
                 break;
             }
             ogs_assert(true ==

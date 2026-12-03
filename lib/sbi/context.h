@@ -310,6 +310,8 @@ typedef struct ogs_sbi_xact_s {
 
     ogs_sbi_object_t *sbi_object;
     ogs_pool_id_t sbi_object_id;
+    /* Keep the type with the ID for responses that outlive their owner. */
+    ogs_sbi_obj_type_e sbi_object_type;
 
 } ogs_sbi_xact_t;
 
@@ -661,6 +663,8 @@ ogs_sbi_xact_t *ogs_sbi_xact_add(
         OpenAPI_service_name_e service_name,
         ogs_sbi_discovery_option_t *discovery_option,
         ogs_sbi_build_f build, void *context, void *data);
+/* Use directly only when the owner and its transaction list are gone. */
+void ogs_sbi_xact_free(ogs_sbi_xact_t *xact);
 void ogs_sbi_xact_remove(ogs_sbi_xact_t *xact);
 void ogs_sbi_xact_remove_all(ogs_sbi_object_t *sbi_object);
 ogs_sbi_xact_t *ogs_sbi_xact_find_by_id(ogs_pool_id_t id);

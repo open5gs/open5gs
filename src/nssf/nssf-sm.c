@@ -308,17 +308,17 @@ void nssf_state_operational(ogs_fsm_t *s, nssf_event_t *e)
                     sbi_xact->assoc_stream_id <= OGS_MAX_POOL_ID);
             stream = ogs_sbi_stream_find_by_id(sbi_xact->assoc_stream_id);
 
+            home = nssf_home_find_by_id(sbi_object_id);
+            if (!home) {
+                ogs_error("Home Network Context has already been removed");
+                ogs_sbi_xact_free(sbi_xact);
+                break;
+            }
             ogs_sbi_xact_remove(sbi_xact);
 
             if (!stream) {
                 ogs_warn("Original NSSelection stream has been removed "
                         "before Home-NSSF response arrived");
-                break;
-            }
-
-            home = nssf_home_find_by_id(sbi_object_id);
-            if (!home) {
-                ogs_error("Home Network Context has already been removed");
                 break;
             }
 
@@ -442,17 +442,24 @@ void nssf_state_operational(ogs_fsm_t *s, nssf_event_t *e)
                 break;
             }
 
-            ogs_assert(sbi_xact->assoc_stream_id >= OGS_MIN_POOL_ID &&
-                    sbi_xact->assoc_stream_id <= OGS_MAX_POOL_ID);
-            stream = ogs_sbi_stream_find_by_id(sbi_xact->assoc_stream_id);
+            stream_id = sbi_xact->assoc_stream_id;
+            ogs_assert(stream_id >= OGS_MIN_POOL_ID &&
+                    stream_id <= OGS_MAX_POOL_ID);
+            stream = ogs_sbi_stream_find_by_id(stream_id);
 
-            ogs_sbi_xact_remove(sbi_xact);
+            home = nssf_home_find_by_id(sbi_xact->sbi_object_id);
+            if (home) {
+                ogs_sbi_xact_remove(sbi_xact);
+            } else {
+                ogs_error("Home Network context [%d] has already been removed",
+                        sbi_xact->sbi_object_id);
+                ogs_sbi_xact_free(sbi_xact);
+            }
 
             ogs_error("Cannot receive SBI message");
 
             if (!stream) {
-                ogs_error("STREAM has alreadt been removed [%d]",
-                        sbi_xact->assoc_stream_id);
+                ogs_error("STREAM has alreadt been removed [%d]", stream_id);
                 break;
             }
             ogs_assert(true ==

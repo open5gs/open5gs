@@ -140,8 +140,6 @@ void amf_nnrf_handle_nf_discover(
 
     ogs_assert(recvmsg);
     ogs_assert(xact);
-    sbi_object = xact->sbi_object;
-    ogs_assert(sbi_object);
     state = xact->state;
     service_name = xact->service_name;
     ogs_assert(service_name);
@@ -181,9 +179,18 @@ void amf_nnrf_handle_nf_discover(
         return;
     }
 
-    if (sbi_object->type == OGS_SBI_OBJ_UE_TYPE) {
+    if (xact->sbi_object_type == OGS_SBI_OBJ_UE_TYPE) {
         amf_ue = amf_ue_find_by_id(sbi_object_id);
-        ogs_assert(amf_ue);
+        if (!amf_ue) {
+            /*
+             * The UE can disappear during discovery. Its transaction list
+             * went away with it, so only free the transaction itself.
+             */
+            ogs_error("UE context [%d] has already been removed", sbi_object_id);
+            ogs_sbi_xact_free(xact);
+            return;
+        }
+        sbi_object = &amf_ue->sbi;
         if (AMF_AUTH_XACT_STATE(service_name, state) &&
                 (amf_ue->confirmation_for_5g_aka.xact_id != xact->id ||
                  !OGS_FSM_CHECK(&amf_ue->sm, gmm_state_authentication))) {
@@ -191,9 +198,14 @@ void amf_nnrf_handle_nf_discover(
             ogs_sbi_xact_remove(xact);
             return;
         }
-    } else if (sbi_object->type == OGS_SBI_OBJ_SESS_TYPE) {
+    } else if (xact->sbi_object_type == OGS_SBI_OBJ_SESS_TYPE) {
         sess = amf_sess_find_by_id(sbi_object_id);
-        ogs_assert(sess);
+        if (!sess) {
+            ogs_error("Session [%d] has already been removed", sbi_object_id);
+            ogs_sbi_xact_free(xact);
+            return;
+        }
+        sbi_object = &sess->sbi;
         amf_ue = amf_ue_find_by_id(sess->amf_ue_id);
         ogs_assert(amf_ue);
 
@@ -211,7 +223,8 @@ void amf_nnrf_handle_nf_discover(
          */
     } else {
         ogs_fatal("(NF discover) Not implemented [%s:%d]",
-                OpenAPI_service_name_ToString(service_name), sbi_object->type);
+                OpenAPI_service_name_ToString(service_name),
+                xact->sbi_object_type);
         ogs_assert_if_reached();
     }
 
@@ -288,7 +301,6 @@ void amf_nnrf_handle_failed_amf_discovery(
     OpenAPI_nf_type_e requester_nf_type = OpenAPI_nf_type_NULL;
     bool guami_presence = false;
     OpenAPI_service_name_e service_name = OpenAPI_service_name_NULL;
-    ogs_sbi_object_t *sbi_object = NULL;
     ogs_pool_id_t sbi_object_id = OGS_INVALID_POOL_ID;
     ogs_pool_id_t ran_ue_id = OGS_INVALID_POOL_ID;
     ogs_pool_id_t xact_id;
@@ -298,8 +310,6 @@ void amf_nnrf_handle_failed_amf_discovery(
     amf_sess_t *sess = NULL;
 
     ogs_assert(sbi_xact);
-    sbi_object = sbi_xact->sbi_object;
-    ogs_assert(sbi_object);
     service_name = sbi_xact->service_name;
     ogs_assert(service_name);
     requester_nf_type = sbi_xact->requester_nf_type;
@@ -326,18 +336,15 @@ void amf_nnrf_handle_failed_amf_discovery(
             ran_ue_id = ctx->ran_ue_id;
     }
 
-    ogs_assert(sbi_object->type > OGS_SBI_OBJ_BASE &&
-                sbi_object->type < OGS_SBI_OBJ_TOP);
-
-    ogs_sbi_xact_remove(sbi_xact);
-
-    switch(sbi_object->type) {
+    switch(sbi_xact->sbi_object_type) {
     case OGS_SBI_OBJ_UE_TYPE:
         amf_ue = amf_ue_find_by_id(sbi_object_id);
         if (!amf_ue) {
-            ogs_error("UE(amf_ue) Context has already been removed");
+            ogs_error("UE context [%d] has already been removed", sbi_object_id);
+            ogs_sbi_xact_free(sbi_xact);
             break;
         }
+        ogs_sbi_xact_remove(sbi_xact);
 
         ogs_error("[%s:%s] Cannot receive SBI message "
                 "[type:%d,value:%d]", amf_ue->supi, amf_ue->suci,
@@ -388,9 +395,11 @@ void amf_nnrf_handle_failed_amf_discovery(
     case OGS_SBI_OBJ_SESS_TYPE:
         sess = amf_sess_find_by_id(sbi_object_id);
         if (!sess) {
-            ogs_error("Session has already been removed");
+            ogs_error("Session [%d] has already been removed", sbi_object_id);
+            ogs_sbi_xact_free(sbi_xact);
             break;
         }
+        ogs_sbi_xact_remove(sbi_xact);
 
         amf_ue = amf_ue_find_by_id(sess->amf_ue_id);
         if (!amf_ue) {
@@ -428,7 +437,8 @@ void amf_nnrf_handle_failed_amf_discovery(
 
     default:
         ogs_fatal("Not implemented [%s:%d]",
-                OpenAPI_service_name_ToString(service_name), sbi_object->type);
+                OpenAPI_service_name_ToString(service_name),
+                sbi_xact->sbi_object_type);
         ogs_assert_if_reached();
     }
 }

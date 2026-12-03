@@ -341,13 +341,13 @@ void ausf_state_operational(ogs_fsm_t *s, ausf_event_t *e)
             e->h.sbi.state = sbi_xact->state;
             e->h.sbi.data = OGS_UINT_TO_POINTER(sbi_xact->assoc_stream_id);
 
-            ogs_sbi_xact_remove(sbi_xact);
-
             ausf_ue = ausf_ue_find_by_id(ausf_ue_id);
             if (!ausf_ue) {
                 ogs_error("UE(ausf-ue) Context has already been removed");
+                ogs_sbi_xact_free(sbi_xact);
                 break;
             }
+            ogs_sbi_xact_remove(sbi_xact);
 
             e->ausf_ue_id = ausf_ue->id;
             e->h.sbi.message = &message;
@@ -483,9 +483,15 @@ void ausf_state_operational(ogs_fsm_t *s, ausf_event_t *e)
             stream = ogs_sbi_stream_find_by_id(stream_id);
             ausf_ue = ausf_ue_find_by_id(sbi_xact->sbi_object_id);
 
-            ogs_sbi_xact_remove(sbi_xact);
-            if (ausf_ue && failed_authentication_is_complete(ausf_ue))
-                ausf_ue_remove(ausf_ue);
+            if (ausf_ue) {
+                ogs_sbi_xact_remove(sbi_xact);
+                if (failed_authentication_is_complete(ausf_ue))
+                    ausf_ue_remove(ausf_ue);
+            } else {
+                ogs_error("UE context [%d] has already been removed",
+                        sbi_xact->sbi_object_id);
+                ogs_sbi_xact_free(sbi_xact);
+            }
 
             ogs_error("Cannot receive SBI message");
 
