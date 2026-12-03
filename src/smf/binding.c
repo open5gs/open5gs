@@ -583,6 +583,15 @@ void smf_qos_flow_binding(smf_sess_t *sess)
                 qos_flow_created = true;
             }
 
+            /* A PCC rule may switch to a different QoS decision. */
+            if (!qos_flow->pcc_rule.qos_id ||
+                strcmp(qos_flow->pcc_rule.qos_id, pcc_rule->qos_id) != 0) {
+                if (qos_flow->pcc_rule.qos_id)
+                    ogs_free(qos_flow->pcc_rule.qos_id);
+                qos_flow->pcc_rule.qos_id = ogs_strdup(pcc_rule->qos_id);
+                ogs_assert(qos_flow->pcc_rule.qos_id);
+            }
+
         /*
          * We only use the method of adding a flow to an existing tft.
          *
@@ -672,6 +681,11 @@ void smf_qos_flow_binding(smf_sess_t *sess)
             if (qos_flow_created == false) {
                 ogs_assert(strcmp(qos_flow->pcc_rule.id, pcc_rule->id) == 0);
 
+                if (qos_flow->qos.index != pcc_rule->qos.index) {
+                    qos_flow->qos.index = pcc_rule->qos.index;
+                    qos_presence = true;
+                }
+
                 /*
                  * ARP can change on its own (e.g. AF resPrio/preemptCap/
                  * preemptVuln over N5), regardless of MBR/GBR.
@@ -690,7 +704,8 @@ void smf_qos_flow_binding(smf_sess_t *sess)
                             pcc_rule->qos.arp.priority_level,
                             pcc_rule->qos.arp.pre_emption_capability,
                             pcc_rule->qos.arp.pre_emption_vulnerability);
-                    qos_flow->qos.arp = pcc_rule->qos.arp;
+                    memcpy(&qos_flow->qos.arp, &pcc_rule->qos.arp,
+                            sizeof(qos_flow->qos.arp));
                     qos_presence = true;
                 }
 

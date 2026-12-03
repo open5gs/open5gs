@@ -3070,6 +3070,8 @@ int smf_bearer_remove(smf_bearer_t *bearer)
         ogs_free(bearer->pcc_rule.name);
     if (bearer->pcc_rule.id)
         ogs_free(bearer->pcc_rule.id);
+    if (bearer->pcc_rule.qos_id)
+        ogs_free(bearer->pcc_rule.qos_id);
     if (bearer->pgw_s5u_addr)
         ogs_freeaddrinfo(bearer->pgw_s5u_addr);
     if (bearer->pgw_s5u_addr6)

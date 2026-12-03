@@ -148,6 +148,8 @@ static void update_authorized_pcc_rule_and_qos(
 
         OpenAPI_list_for_each(SmPolicyDecision->pcc_rules, node) {
             ogs_pcc_rule_t *pcc_rule = NULL;
+            smf_bearer_t *qos_flow = NULL;
+            bool same_qos_decision = false;
 
             if (sess->policy.num_of_pcc_rule >= OGS_MAX_NUM_OF_PCC_RULE) {
                 ogs_error("Too many PccRules [%d:%d]",
@@ -238,9 +240,56 @@ static void update_authorized_pcc_rule_and_qos(
                 continue;
             }
 
+            /*
+             * TS 29.512 4.2.6.2.10 requires binding to the default
+             * flow. Do not install a dedicated flow for this rule.
+             */
+            if (QosData->def_qos_flow_indication) {
+                ogs_error("Default QoS Flow binding not supported [QosId:%s]",
+                        QosId);
+                continue;
+            }
+
+            /*
+             * TS 29.512 4.2.6.2.1 and Table 5.6.2.8-1:
+             * A partial update may omit unchanged 5QI and ARP. Only
+             * reuse them for the same QoS decision. The PCC rule alone
+             * does not identify it, as refQosData may have changed.
+             */
+            qos_flow = smf_qos_flow_find_by_pcc_rule_id(
+                    sess, PccRule->pcc_rule_id);
+            if (qos_flow && qos_flow->pcc_rule.qos_id &&
+                strcmp(qos_flow->pcc_rule.qos_id, QosId) == 0)
+                same_qos_decision = true;
+
+            if (!QosData->arp && !same_qos_decision) {
+                ogs_error("No ARP [QosId:%s]", QosId);
+                continue;
+            }
+            /* TS 38.413 9.3.1.19, Priority Level ARP */
+            if (QosData->arp &&
+                (QosData->arp->priority_level < 1 ||
+                 QosData->arp->priority_level > 15)) {
+                ogs_error("Invalid ARP priority level [%d] [QosId:%s]",
+                        QosData->arp->priority_level, QosId);
+                continue;
+            }
+
+            if (!QosData->is__5qi && !same_qos_decision) {
+                ogs_error("No 5QI [QosId:%s]", QosId);
+                continue;
+            }
+            if (QosData->is__5qi &&
+                (QosData->_5qi < 0 || QosData->_5qi > UINT8_MAX)) {
+                ogs_error("Invalid 5QI [%d] [QosId:%s]", QosData->_5qi, QosId);
+                continue;
+            }
+
             pcc_rule->type = OGS_PCC_RULE_TYPE_INSTALL;
             pcc_rule->id = ogs_strdup(PccRule->pcc_rule_id);
             ogs_assert(pcc_rule->id);
+            pcc_rule->qos_id = ogs_strdup(QosId);
+            ogs_assert(pcc_rule->qos_id);
             pcc_rule->precedence = PccRule->precedence;
 
             if (PccRule->flow_infos) {
@@ -293,9 +342,12 @@ static void update_authorized_pcc_rule_and_qos(
                 }
             }
 
-            pcc_rule->qos.index = QosData->_5qi;
-            pcc_rule->qos.arp.priority_level = QosData->priority_level;
+            if (QosData->is__5qi)
+                pcc_rule->qos.index = QosData->_5qi;
+            else
+                pcc_rule->qos.index = qos_flow->qos.index;
 
+            /* QoS priorityLevel is not the ARP priority level. */
             if (QosData->arp) {
                 pcc_rule->qos.arp.priority_level = QosData->arp->priority_level;
                 if (QosData->arp->preempt_cap ==
@@ -329,6 +381,9 @@ static void update_authorized_pcc_rule_and_qos(
                     pcc_rule->qos.arp.pre_emption_vulnerability =
                         OGS_5GC_PRE_EMPTION_DISABLED;
                 }
+            } else {
+                memcpy(&pcc_rule->qos.arp, &qos_flow->qos.arp,
+                        sizeof(pcc_rule->qos.arp));
             }
 
             if (QosData->maxbr_ul)

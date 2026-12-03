@@ -272,6 +272,7 @@ typedef struct smf_bearer_s {
     struct {
         char        *name;          /* EPC: PCC Rule Name */
         char        *id;            /* 5GC: PCC Rule Id */
+        char        *qos_id;        /* 5GC: referenced QoS Data Id */
     } pcc_rule;
     ogs_qos_t       qos;            /* QoS Information */
 

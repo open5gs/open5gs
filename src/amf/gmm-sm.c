@@ -3378,7 +3378,7 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
                 CASE(OGS_SBI_HTTP_METHOD_PATCH)
                     /* Purge from a deregistration that the new
                      * registration has overtaken */
-                    ogs_error("[%s] Ignore SBI message", amf_ue->supi);
+                    ogs_warn("[%s] Ignore SBI message", amf_ue->supi);
                     break;
                 DEFAULT
                     ogs_error("[%s] Invalid HTTP method [%s]",
@@ -3586,7 +3586,7 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
                 CASE(OGS_SBI_HTTP_METHOD_PATCH)
                     /* Purge from a deregistration that the new
                      * registration has overtaken */
-                    ogs_error("[%s] Ignore SBI message", amf_ue->supi);
+                    ogs_warn("[%s] Ignore SBI message", amf_ue->supi);
                     break;
 
                 DEFAULT
