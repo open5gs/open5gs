@@ -738,9 +738,14 @@ int ogs_fqdn_parse(char *dst, const char *src, int length)
 
     while (i+1 <= length) {
         len = src[i++];
-        if ((j + len + 1) > length) {
-            ogs_error("Invalid FQDN encoding[j:%d+len:%d] + 1 > length[%d]",
-                    j, len, length);
+        /*
+         * Check the INPUT offset as well: near the end of the input the '.'
+         * separator is not written, so j can lag behind i and j + len + 1
+         * alone does not bound the read of src[i..i+len).
+         */
+        if ((j + len + 1) > length || (i + len) > length) {
+            ogs_error("Invalid FQDN encoding[i:%d j:%d+len:%d] > length[%d]",
+                    i, j, len, length);
             ogs_log_hexdump(OGS_LOG_ERROR, (unsigned char *)src, length);
             return -EINVAL;
         }
