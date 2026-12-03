@@ -100,6 +100,7 @@ static int registration_send(OpenAPI_service_name_e service,
             ue->confirmation_for_5g_aka.xact_id = f->confirmation_xact.id = 1;
             f->confirmation_xact.service_name = service;
             f->confirmation_xact.sbi_object = &ue->sbi;
+            f->confirmation_xact.sbi_object_type = OGS_SBI_OBJ_UE_TYPE;
             f->confirmation_xact.sbi_object_id = ue->id;
             f->confirmation_xact.requester_nf_type = OpenAPI_nf_type_AMF;
             f->confirmation_xact.state = state;
@@ -137,6 +138,7 @@ static int registration_release(ran_ue_t *ran, amf_ue_t *ue,
         f->xact[i].service_name = OpenAPI_service_name_nsmf_pdusession;
         f->xact[i].requester_nf_type = OpenAPI_nf_type_AMF;
         f->xact[i].sbi_object = &sess->sbi;
+        f->xact[i].sbi_object_type = OGS_SBI_OBJ_SESS_TYPE;
         f->xact[i].sbi_object_id = sess->id;
         f->xact_context[i].ran_ue_id = ran ? ran->id : OGS_INVALID_POOL_ID;
         f->xact[i].user_data = &f->xact_context[i];
@@ -171,6 +173,7 @@ static ogs_sbi_xact_t *registration_xact_add(ogs_pool_id_t id,
         return NULL;
 
     f->xact[0].sbi_object = object;
+    f->xact[0].sbi_object_type = object->type;
     ogs_list_add(&object->xact_list, &f->xact[0]);
     return &f->xact[0];
 }
@@ -821,6 +824,7 @@ static void ausf_transport_failure_rejects_with_gateway_timeout(
         dispatch(OGS_NAS_5GS_REGISTRATION_REQUEST, false, false);
         f->ue.confirmation_for_5g_aka.xact_id = xact.id = 1;
         xact.sbi_object = &f->ue.sbi;
+        xact.sbi_object_type = OGS_SBI_OBJ_UE_TYPE;
         xact.sbi_object_id = f->ue.id;
         xact.requester_nf_type = OpenAPI_nf_type_AMF;
         xact.service_name = OpenAPI_service_name_nausf_auth;
@@ -848,6 +852,7 @@ static void namf_transfer_update_ignores_auth_tag(abts_case *tc, void *data)
      * Discovery must still take the old-AMF fallback for the Namf service. */
     xact.id = 1;
     xact.sbi_object = &f->ue.sbi;
+    xact.sbi_object_type = OGS_SBI_OBJ_UE_TYPE;
     xact.sbi_object_id = f->ue.id;
     xact.requester_nf_type = OpenAPI_nf_type_AMF;
     xact.service_name = OpenAPI_service_name_namf_comm;
@@ -1182,6 +1187,7 @@ static void cancel_removes_only_registration_transactions(abts_case *tc, void *d
     dispatch(OGS_NAS_5GS_SECURITY_MODE_COMPLETE, true, false);
     f->unrelated_xact.state = AMF_UPDATE_SM_CONTEXT_MODIFIED;
     f->unrelated_xact.sbi_object = &f->sess[0].sbi;
+    f->unrelated_xact.sbi_object_type = OGS_SBI_OBJ_SESS_TYPE;
     ogs_list_add(&f->sess[0].sbi.xact_list, &f->unrelated_xact);
     amf_sbi_cancel_registration_session_release(&f->ue);
     ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, gmm_state_initial_context_setup));
@@ -1269,6 +1275,7 @@ static void pending_activation_allows_registration(abts_case *tc, void *data)
          * Registration Request or release the established sessions. */
         f->unrelated_xact.state = AMF_UPDATE_SM_CONTEXT_ACTIVATED;
         f->unrelated_xact.sbi_object = &f->sess[0].sbi;
+        f->unrelated_xact.sbi_object_type = OGS_SBI_OBJ_SESS_TYPE;
         ogs_list_add(&f->sess[0].sbi.xact_list, &f->unrelated_xact);
         dispatch(OGS_NAS_5GS_REGISTRATION_REQUEST, false, false);
         ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, gmm_state_authentication));
@@ -1287,6 +1294,7 @@ static void pending_activation_allows_registration(abts_case *tc, void *data)
     fixture_init(sessions);
     f->unrelated_xact.state = AMF_UPDATE_SM_CONTEXT_ACTIVATED;
     f->unrelated_xact.sbi_object = &f->sess[0].sbi;
+    f->unrelated_xact.sbi_object_type = OGS_SBI_OBJ_SESS_TYPE;
     ogs_list_add(&f->sess[0].sbi.xact_list, &f->unrelated_xact);
     dispatch(OGS_NAS_5GS_REGISTRATION_REQUEST, true, false);
     ABTS_INT_EQUAL(tc, 0, f->auth);
@@ -1309,6 +1317,7 @@ static void late_release_does_not_restart_authentication(abts_case *tc, void *da
         for (i = 0; i < sessions; i++) {
             f->xact[i].state = AMF_RELEASE_SM_CONTEXT_NO_STATE;
             f->xact[i].sbi_object = &f->sess[i].sbi;
+            f->xact[i].sbi_object_type = OGS_SBI_OBJ_SESS_TYPE;
             ogs_list_add(&f->sess[i].sbi.xact_list, &f->xact[i]);
         }
         if (started) {
