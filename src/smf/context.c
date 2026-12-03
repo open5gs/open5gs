@@ -2628,11 +2628,24 @@ smf_bearer_t *smf_vcn_tunnel_add(smf_sess_t *sess)
     return qos_flow;
 }
 
-void smf_sess_create_indirect_data_forwarding(smf_sess_t *sess)
+int smf_sess_create_indirect_data_forwarding(smf_sess_t *sess)
 {
     smf_bearer_t *qos_flow = NULL;
+    ogs_pfcp_outer_header_creation_t outer_header_creation;
+    int outer_header_creation_len;
+    int r;
 
     ogs_assert(sess);
+
+    /* Prepare the shared tunnel before allocating any PDRs or FARs. */
+    r = ogs_pfcp_ip_to_outer_header_creation(&sess->handover.remote_dl_ip,
+            &outer_header_creation, &outer_header_creation_len);
+    if (r != OGS_OK) {
+        ogs_error("[PSI:%d] Invalid indirect forwarding tunnel address",
+                sess->psi);
+        return OGS_ERROR;
+    }
+    outer_header_creation.teid = sess->handover.remote_dl_teid;
 
     ogs_list_for_each(&sess->bearer_list, qos_flow) {
         ogs_pfcp_pdr_t *pdr = NULL;
@@ -2742,17 +2755,15 @@ void smf_sess_create_indirect_data_forwarding(smf_sess_t *sess)
             pdr->f_teid.teid = sess->handover.local_dl_teid;
         }
 
-        ogs_assert(OGS_OK ==
-            ogs_pfcp_ip_to_outer_header_creation(
-                    &sess->handover.remote_dl_ip,
-                    &far->outer_header_creation,
-                    &far->outer_header_creation_len));
-        far->outer_header_creation.teid = sess->handover.remote_dl_teid;
+        far->outer_header_creation = outer_header_creation;
+        far->outer_header_creation_len = outer_header_creation_len;
 
         /* Indirect Data Forwarding PDRs is set to highest precedence
          * (lowest precedence value) */
         pdr->precedence = OGS_PFCP_INDIRECT_PDR_PRECEDENCE;
     }
+
+    return OGS_OK;
 }
 
 bool smf_sess_have_indirect_data_forwarding(smf_sess_t *sess)

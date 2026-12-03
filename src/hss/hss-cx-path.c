@@ -153,7 +153,7 @@ static int hss_ogs_diam_cx_uar_cb(struct msg **msg, struct avp *avp,
 
     if (hss_cx_user_name_to_bcd(user_name,
                 imsi_or_msisdn_bcd, sizeof(imsi_or_msisdn_bcd)) == false) {
-        ogs_error("Invalid User-Name BCD");
+        ogs_warn("Invalid User-Name BCD");
         result_code = OGS_DIAM_INVALID_AVP_VALUE;
         error_occurred = 1;
         goto out;

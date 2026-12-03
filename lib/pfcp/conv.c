@@ -432,6 +432,14 @@ int ogs_pfcp_ip_to_outer_header_creation(ogs_ip_t *ip,
 
     ogs_assert(ip);
     ogs_assert(outer_header_creation);
+
+    /* Validate before memset() so a failed update preserves the
+     * existing FAR header and length. */
+    if (!ip->ipv4 && !ip->ipv6) {
+        ogs_error("No IPv4 or IPv6");
+        return OGS_ERROR;
+    }
+
     memset(outer_header_creation, 0, sizeof *outer_header_creation);
 
     if (ip->ipv4 && ip->ipv6) {
@@ -445,14 +453,11 @@ int ogs_pfcp_ip_to_outer_header_creation(ogs_ip_t *ip,
         outer_header_creation->gtpu6 = 0;
         outer_header_creation->addr = ip->addr;
         *len = OGS_IPV4_LEN + hdr_len;
-    } else if (ip->ipv6) {
+    } else {
         outer_header_creation->gtpu4 = 0;
         outer_header_creation->gtpu6 = 1;
         memcpy(outer_header_creation->addr6, ip->addr6, OGS_IPV6_LEN);
         *len = OGS_IPV6_LEN + hdr_len;
-    } else {
-        ogs_error("No IPv4 or IPv6");
-        return OGS_ERROR;
     }
 
     return OGS_OK;

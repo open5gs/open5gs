@@ -30,7 +30,7 @@ uint32_t smf_gx_handle_cca_initial_request(
         smf_sess_t *sess, ogs_diam_gx_message_t *gx_message,
         ogs_gtp_xact_t *gtp_xact)
 {
-    int i;
+    int rv, i;
 
     smf_bearer_t *bearer = NULL;
 
@@ -187,15 +187,26 @@ uint32_t smf_gx_handle_cca_initial_request(
     up2cp_far = sess->up2cp_far;
     ogs_assert(up2cp_far);
 
-    dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-
-    /* Set Outer Header Creation to the Default DL FAR */
-    ogs_assert(OGS_OK ==
-        ogs_pfcp_ip_to_outer_header_creation(
-            &bearer->sgw_s5u_ip,
+    /* Both tunnels must be ready before enabling downlink forwarding. */
+    rv = ogs_pfcp_ip_to_outer_header_creation(&bearer->sgw_s5u_ip,
             &dl_far->outer_header_creation,
-            &dl_far->outer_header_creation_len));
+            &dl_far->outer_header_creation_len);
+    if (rv != OGS_OK) {
+        ogs_error("Cannot set the downlink outer header [EBI:%d]", bearer->ebi);
+        return ER_DIAMETER_UNABLE_TO_COMPLY;
+    }
     dl_far->outer_header_creation.teid = bearer->sgw_s5u_teid;
+
+    rv = ogs_pfcp_ip_to_outer_header_creation(&ogs_gtp_self()->gtpu_ip,
+            &up2cp_far->outer_header_creation,
+            &up2cp_far->outer_header_creation_len);
+    if (rv != OGS_OK) {
+        ogs_error("Cannot set the UP-to-CP outer header");
+        return ER_DIAMETER_UNABLE_TO_COMPLY;
+    }
+    up2cp_far->outer_header_creation.teid = sess->index;
+
+    dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
 
     /* Setup PDR */
     dl_pdr = bearer->dl_pdr;
@@ -279,18 +290,11 @@ uint32_t smf_gx_handle_cca_initial_request(
         }
     }
 
-    /* Set UE-to-CP Flow-Description and Outer-Header-Creation */
+    /* Set UE-to-CP Flow-Description */
     up2cp_pdr->flow[up2cp_pdr->num_of_flow].fd = 1;
     up2cp_pdr->flow[up2cp_pdr->num_of_flow].description =
         (char *)"permit out 58 from ff02::2/128 to assigned";
     up2cp_pdr->num_of_flow++;
-
-    ogs_assert(OGS_OK ==
-        ogs_pfcp_ip_to_outer_header_creation(
-            &ogs_gtp_self()->gtpu_ip,
-            &up2cp_far->outer_header_creation,
-            &up2cp_far->outer_header_creation_len));
-    up2cp_far->outer_header_creation.teid = sess->index;
 
     /* Set F-TEID */
     ogs_assert(sess->pfcp_node);

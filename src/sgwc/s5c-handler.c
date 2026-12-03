@@ -314,11 +314,14 @@ void sgwc_s5c_handle_create_session_response(
         far = ul_tunnel->far;
         ogs_assert(far);
 
+        rv = ogs_pfcp_ip_to_outer_header_creation(&ul_tunnel->remote_ip,
+                &far->outer_header_creation, &far->outer_header_creation_len);
+        if (rv != OGS_OK) {
+            ogs_error("No IPv4 or IPv6 in UL-Tunnel");
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            goto cleanup;
+        }
         far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-
-        ogs_assert(OGS_OK ==
-            ogs_pfcp_ip_to_outer_header_creation(&ul_tunnel->remote_ip,
-                &far->outer_header_creation, &far->outer_header_creation_len));
         far->outer_header_creation.teid = ul_tunnel->remote_teid;
     }
 
@@ -735,10 +738,9 @@ void sgwc_s5c_handle_create_bearer_request(
 
     rv = ogs_gtp2_f_teid_to_ip(pgw_s5u_teid, &ul_tunnel->remote_ip);
     if (rv != OGS_OK) {
-        ogs_gtp_send_error_message(s5c_xact, sess ? sess->pgw_s5c_teid : 0,
-                OGS_GTP2_CREATE_BEARER_RESPONSE_TYPE,
-                OGS_GTP2_CAUSE_MANDATORY_IE_MISSING);
-        return;
+        ogs_error("ogs_gtp2_f_teid_to_ip() failed");
+        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+        goto cleanup;
     }
 
     pdr = ul_tunnel->pdr;
@@ -751,11 +753,14 @@ void sgwc_s5c_handle_create_bearer_request(
     far = ul_tunnel->far;
     ogs_assert(far);
 
+    rv = ogs_pfcp_ip_to_outer_header_creation(&ul_tunnel->remote_ip,
+            &far->outer_header_creation, &far->outer_header_creation_len);
+    if (rv != OGS_OK) {
+        ogs_error("No IPv4 or IPv6 in UL-Tunnel");
+        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+        goto cleanup;
+    }
     far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-
-    ogs_assert(OGS_OK ==
-        ogs_pfcp_ip_to_outer_header_creation(&ul_tunnel->remote_ip,
-            &far->outer_header_creation, &far->outer_header_creation_len));
     far->outer_header_creation.teid = ul_tunnel->remote_teid;
 
     ogs_info("    bearer[EBI=%d] xact=%p", bearer->ebi, s5c_xact);
@@ -763,6 +768,13 @@ void sgwc_s5c_handle_create_bearer_request(
         sgwc_pfcp_send_bearer_modification_request(
             bearer, s5c_xact->id, gtpbuf,
             OGS_PFCP_MODIFY_UL_ONLY|OGS_PFCP_MODIFY_CREATE));
+    return;
+
+cleanup:
+    /* No PFCP request has been sent for this new bearer yet. */
+    sgwc_bearer_remove(bearer);
+    ogs_gtp_send_error_message(s5c_xact, sess->pgw_s5c_teid,
+            OGS_GTP2_CREATE_BEARER_RESPONSE_TYPE, cause_value);
 }
 
 void sgwc_s5c_handle_update_bearer_request(

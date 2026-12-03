@@ -537,6 +537,35 @@ static void test_far_f_teid_owner(abts_case *tc, void *data)
     ogs_pfcp_pool_final(&sess);
 }
 
+static void test_outer_header_creation(abts_case *tc, void *data)
+{
+    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_pfcp_domain);
+    ogs_ip_t ip = {0};
+    ogs_pfcp_outer_header_creation_t header = {0}, saved;
+    int rv, len = 0, saved_len;
+
+    ip.ipv6 = 1;
+    ogs_ipv6addr_from_string(ip.addr6, "2001:db8::1");
+    ABTS_INT_EQUAL(tc, OGS_OK,
+            ogs_pfcp_ip_to_outer_header_creation(&ip, &header, &len));
+    ABTS_TRUE(tc, header.gtpu6 && !header.gtpu4);
+    ABTS_INT_EQUAL(tc, 0, memcmp(header.addr6, ip.addr6, OGS_IPV6_LEN));
+    header.teid = 0x1234;
+    saved = header;
+    saved_len = len;
+
+    /* A failed update must preserve the existing forwarding tunnel. */
+    memset(&ip, 0, sizeof(ip));
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__ogs_pfcp_domain, OGS_LOG_FATAL);
+    rv = ogs_pfcp_ip_to_outer_header_creation(&ip, &header, &len);
+    ogs_log_set_domain_level(__ogs_pfcp_domain, level);
+
+    ABTS_INT_EQUAL(tc, OGS_ERROR, rv);
+    ABTS_INT_EQUAL(tc, saved_len, len);
+    ABTS_INT_EQUAL(tc, 0, memcmp(&saved, &header, sizeof(header)));
+}
+
 static void test_far_find_by_remote_f_teid(abts_case *tc, void *data)
 {
     ogs_log_level_e level = ogs_log_get_domain_level(__ogs_pfcp_domain);
@@ -553,17 +582,17 @@ static void test_far_find_by_remote_f_teid(abts_case *tc, void *data)
     /* Two peers independently assigned the same TEID. */
     peer.ipv4 = 1;
     peer.addr = htobe32(0xc0000201);
-    ogs_pfcp_ip_to_outer_header_creation(&peer,
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_pfcp_ip_to_outer_header_creation(&peer,
             &ipv4_far->outer_header_creation,
-            &ipv4_far->outer_header_creation_len);
+            &ipv4_far->outer_header_creation_len));
     ipv4_far->outer_header_creation.teid = 0x1234;
 
     peer.addr = htobe32(0xc0000202);
     peer.ipv6 = 1;
     ogs_ipv6addr_from_string(peer.addr6, "2001:db8::2");
-    ogs_pfcp_ip_to_outer_header_creation(&peer,
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_pfcp_ip_to_outer_header_creation(&peer,
             &dual_stack_far->outer_header_creation,
-            &dual_stack_far->outer_header_creation_len);
+            &dual_stack_far->outer_header_creation_len));
     dual_stack_far->outer_header_creation.teid = 0x1234;
 
     report.presence = report.remote_f_teid.presence = 1;
@@ -893,6 +922,7 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
     abts_run_test(suite, test_removed_pdr_owner, NULL);
     for (i = 0; i < OGS_ARRAY_SIZE(family); i++)
         abts_run_test(suite, test_far_f_teid_owner, &family[i]);
+    abts_run_test(suite, test_outer_header_creation, NULL);
     abts_run_test(suite, test_far_find_by_remote_f_teid, NULL);
     abts_run_test(suite, test_far_rekey_collision, NULL);
     abts_run_test(suite, test_remove_referenced_rules, NULL);

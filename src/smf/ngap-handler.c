@@ -32,6 +32,8 @@ int ngap_handle_pdu_session_resource_setup_response_transfer(
 
     uint32_t remote_dl_teid;
     ogs_ip_t remote_dl_ip;
+    ogs_pfcp_outer_header_creation_t outer_header_creation;
+    int outer_header_creation_len;
 
     bool far_update = false;
     int num_of_qos_flow_modified = 0;
@@ -120,16 +122,20 @@ int ngap_handle_pdu_session_resource_setup_response_transfer(
                 "No transportLayerAddress", smf_ue->supi);
         goto cleanup;
     }
-    if (!remote_dl_ip.ipv4 && !remote_dl_ip.ipv6) {
-        ogs_error("[%s:%d] Invalid GTP Tunnel IP (IPv4/IPv6 all zero)",
+
+    /* All QoS flows share the same downlink tunnel. */
+    rv = ogs_pfcp_ip_to_outer_header_creation(&remote_dl_ip,
+            &outer_header_creation, &outer_header_creation_len);
+    if (rv != OGS_OK) {
+        ogs_error("[%s:%d] Invalid downlink tunnel address",
                 smf_ue->supi, sess->psi);
         smf_sbi_send_sm_context_update_error_log(
                 stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
-                "Invalid GTP Tunnel IP (IPv4/IPv6 all zero)", smf_ue->supi);
+                "Invalid downlink tunnel address", smf_ue->supi);
         goto cleanup;
     }
-
     ogs_asn_OCTET_STRING_to_uint32(&gTPTunnel->gTP_TEID, &remote_dl_teid);
+    outer_header_creation.teid = remote_dl_teid;
 
     /* Need to Update? */
     if (memcmp(&sess->remote_dl_ip,
@@ -156,12 +162,8 @@ int ngap_handle_pdu_session_resource_setup_response_transfer(
             }
 
             dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-            ogs_assert(OGS_OK ==
-                ogs_pfcp_ip_to_outer_header_creation(
-                        &remote_dl_ip,
-                        &dl_far->outer_header_creation,
-                        &dl_far->outer_header_creation_len));
-            dl_far->outer_header_creation.teid = remote_dl_teid;
+            dl_far->outer_header_creation = outer_header_creation;
+            dl_far->outer_header_creation_len = outer_header_creation_len;
             num_of_qos_flow_modified++;
         }
     } else {
@@ -192,12 +194,9 @@ int ngap_handle_pdu_session_resource_setup_response_transfer(
                     }
 
                     dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-                    ogs_assert(OGS_OK ==
-                        ogs_pfcp_ip_to_outer_header_creation(
-                                &remote_dl_ip,
-                                &dl_far->outer_header_creation,
-                                &dl_far->outer_header_creation_len));
-                    dl_far->outer_header_creation.teid = remote_dl_teid;
+                    dl_far->outer_header_creation = outer_header_creation;
+                    dl_far->outer_header_creation_len =
+                            outer_header_creation_len;
                     num_of_qos_flow_modified++;
                 }
             }
@@ -463,9 +462,11 @@ int ngap_handle_pdu_session_resource_modify_response_transfer(
 {
     smf_ue_t *smf_ue = NULL;
     smf_bearer_t *qos_flow = NULL;
-    int rv, i;
+    int r, rv, i;
 
     ogs_pfcp_far_t *dl_far = NULL;
+    ogs_pfcp_outer_header_creation_t outer_header_creation;
+    int outer_header_creation_len;
 
     NGAP_PDUSessionResourceModifyResponseTransfer_t message;
 
@@ -519,6 +520,19 @@ int ngap_handle_pdu_session_resource_modify_response_transfer(
         goto cleanup;
     }
 
+    /* All QoS flows share the same downlink tunnel. */
+    r = ogs_pfcp_ip_to_outer_header_creation(&sess->remote_dl_ip,
+            &outer_header_creation, &outer_header_creation_len);
+    if (r != OGS_OK) {
+        ogs_error("[%s:%d] Invalid downlink tunnel address",
+                smf_ue->supi, sess->psi);
+        smf_sbi_send_sm_context_update_error_log(
+                stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
+                "Invalid downlink tunnel address", smf_ue->supi);
+        goto cleanup;
+    }
+    outer_header_creation.teid = sess->remote_dl_teid;
+
     ogs_list_init(&sess->qos_flow_to_modify_list);
 
     if (qosFlowAddOrModifyResponseList) {
@@ -545,12 +559,9 @@ int ngap_handle_pdu_session_resource_modify_response_transfer(
                     ogs_assert(dl_far);
 
                     dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-                    ogs_assert(OGS_OK ==
-                        ogs_pfcp_ip_to_outer_header_creation(
-                            &sess->remote_dl_ip,
-                            &dl_far->outer_header_creation,
-                            &dl_far->outer_header_creation_len));
-                    dl_far->outer_header_creation.teid = sess->remote_dl_teid;
+                    dl_far->outer_header_creation = outer_header_creation;
+                    dl_far->outer_header_creation_len =
+                            outer_header_creation_len;
 
                     ogs_list_add(&sess->qos_flow_to_modify_list,
                                     &qos_flow->to_modify_node);
@@ -589,6 +600,8 @@ int ngap_handle_path_switch_request_transfer(
 
     uint32_t remote_dl_teid;
     ogs_ip_t remote_dl_ip;
+    ogs_pfcp_outer_header_creation_t outer_header_creation;
+    int outer_header_creation_len;
 
     bool far_update = false;
     int num_of_qos_flow_modified = 0;
@@ -662,15 +675,20 @@ int ngap_handle_path_switch_request_transfer(
                 "No transportLayerAddress", smf_ue->supi);
         goto cleanup;
     }
-    if (!remote_dl_ip.ipv4 && !remote_dl_ip.ipv6) {
-        ogs_error("[%s:%d] Invalid GTP Tunnel IP (IPv4/IPv6 all zero)",
+
+    /* All QoS flows share the same downlink tunnel. */
+    rv = ogs_pfcp_ip_to_outer_header_creation(&remote_dl_ip,
+            &outer_header_creation, &outer_header_creation_len);
+    if (rv != OGS_OK) {
+        ogs_error("[%s:%d] Invalid downlink tunnel address",
                 smf_ue->supi, sess->psi);
         smf_sbi_send_sm_context_update_error_log(
                 stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
-                "Invalid GTP Tunnel IP (IPv4/IPv6 all zero)", smf_ue->supi);
+                "Invalid downlink tunnel address", smf_ue->supi);
         goto cleanup;
     }
     ogs_asn_OCTET_STRING_to_uint32(&gTPTunnel->gTP_TEID, &remote_dl_teid);
+    outer_header_creation.teid = remote_dl_teid;
 
     /* Need to Update? */
     if (memcmp(&sess->remote_dl_ip, &remote_dl_ip, sizeof(sess->remote_dl_ip)) != 0 ||
@@ -688,12 +706,8 @@ int ngap_handle_path_switch_request_transfer(
             }
 
             dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-            ogs_assert(OGS_OK ==
-                ogs_pfcp_ip_to_outer_header_creation(
-                        &remote_dl_ip,
-                        &dl_far->outer_header_creation,
-                        &dl_far->outer_header_creation_len));
-            dl_far->outer_header_creation.teid = remote_dl_teid;
+            dl_far->outer_header_creation = outer_header_creation;
+            dl_far->outer_header_creation_len = outer_header_creation_len;
             num_of_qos_flow_modified++;
         }
     } else {
@@ -721,12 +735,9 @@ int ngap_handle_path_switch_request_transfer(
                     }
 
                     dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-                    ogs_assert(OGS_OK ==
-                        ogs_pfcp_ip_to_outer_header_creation(
-                            &remote_dl_ip,
-                            &dl_far->outer_header_creation,
-                            &dl_far->outer_header_creation_len));
-                    dl_far->outer_header_creation.teid = remote_dl_teid;
+                    dl_far->outer_header_creation = outer_header_creation;
+                    dl_far->outer_header_creation_len =
+                            outer_header_creation_len;
                     num_of_qos_flow_modified++;
                 }
             }
@@ -1107,8 +1118,14 @@ int ngap_handle_handover_request_ack(
                         0, 0));
             }
         } else {
-
-            smf_sess_create_indirect_data_forwarding(sess);
+            rv = smf_sess_create_indirect_data_forwarding(sess);
+            if (rv != OGS_OK) {
+                smf_sbi_send_sm_context_update_error_log(stream,
+                        OGS_SBI_HTTP_STATUS_INTERNAL_SERVER_ERROR,
+                        "Cannot create indirect forwarding tunnel",
+                        smf_ue->supi);
+                goto cleanup;
+            }
 
             ogs_assert(OGS_OK ==
                 smf_5gc_pfcp_send_all_pdr_modification_request(

@@ -716,11 +716,15 @@ bool smf_npcf_smpolicycontrol_handle_create(
 
     /* Set UPF N3 DL Outer-Header-Creation */
     if (sess->remote_dl_ip.ipv4 || sess->remote_dl_ip.ipv6) {
-        ogs_assert(OGS_OK ==
-            ogs_pfcp_ip_to_outer_header_creation(
+        rv = ogs_pfcp_ip_to_outer_header_creation(
                 &sess->remote_dl_ip,
                 &dl_far->outer_header_creation,
-                &dl_far->outer_header_creation_len));
+                &dl_far->outer_header_creation_len);
+        if (rv != OGS_OK) {
+            ogs_error("[%s:%d] Invalid downlink tunnel address",
+                    smf_ue->supi, sess->psi);
+            return false;
+        }
         dl_far->outer_header_creation.teid = sess->remote_dl_teid;
         dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
     }
@@ -731,11 +735,14 @@ bool smf_npcf_smpolicycontrol_handle_create(
         (char *)"permit out 58 from ff02::2/128 to assigned";
     up2cp_pdr->num_of_flow++;
 
-    ogs_assert(OGS_OK ==
-        ogs_pfcp_ip_to_outer_header_creation(
+    rv = ogs_pfcp_ip_to_outer_header_creation(
             &ogs_gtp_self()->gtpu_ip,
             &up2cp_far->outer_header_creation,
-            &up2cp_far->outer_header_creation_len));
+            &up2cp_far->outer_header_creation_len);
+    if (rv != OGS_OK) {
+        ogs_error("[%s:%d] No local GTP-U address", smf_ue->supi, sess->psi);
+        return false;
+    }
     up2cp_far->outer_header_creation.teid = sess->index;
 
     /* Set UPF-N3 TEID & ADDR to the Default UL PDR */

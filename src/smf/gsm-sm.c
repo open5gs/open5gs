@@ -664,6 +664,10 @@ test_can_proceed:
     if (!sess->sm_data.s6b_aar_in_flight &&
         !sess->sm_data.gx_ccr_init_in_flight &&
         !sess->sm_data.gy_ccr_init_in_flight) {
+        /* A successful Gx answer can still fail during local FAR setup. */
+        bool local_setup_failed = sess->sm_data.gx_session_created &&
+            sess->sm_data.gx_cca_init_err != ER_DIAMETER_SUCCESS;
+
         diam_err = ER_DIAMETER_SUCCESS;
         if (sess->sm_data.s6b_aaa_err != ER_DIAMETER_SUCCESS)
             diam_err = sess->sm_data.s6b_aaa_err;
@@ -692,6 +696,9 @@ test_can_proceed:
             ogs_error("[%s:%s] Cannot start Gx/Gy authentication: "
                     "no Gy Diameter peer", smf_ue->imsi_bcd,
                     sess->session.name);
+        } else if (local_setup_failed) {
+            ogs_error("[%s:%s] EPC session setup failed after successful Gx CCA",
+                    smf_ue->imsi_bcd, sess->session.name);
         } else {
             ogs_error("[%s:%s] EPC authentication failed "
                     "[Gx:%u,Gy:%u,S6b:%u]",
@@ -703,8 +710,14 @@ test_can_proceed:
 
         if (gtp_xact && !sess->sm_data.epc_auth_aborted &&
             !create_error_sent) {
-            uint8_t gtp_cause = gtp_cause_from_diameter(
-                                    gtp_xact->gtp_version, diam_err, NULL);
+            uint8_t gtp_cause;
+
+            if (local_setup_failed)
+                gtp_cause = gtp_xact->gtp_version == 1 ?
+                    OGS_GTP1_CAUSE_SYSTEM_FAILURE : OGS_GTP2_CAUSE_SYSTEM_FAILURE;
+            else
+                gtp_cause = gtp_cause_from_diameter(
+                        gtp_xact->gtp_version, diam_err, NULL);
             send_gtp_error_msg(sess, gtp_xact, gtp_cause);
         }
 
@@ -1083,6 +1096,8 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
     ogs_pkbuf_t *pkbuf = NULL;
     ogs_pkbuf_t *n2smbuf = NULL;
 
+    ogs_pfcp_outer_header_creation_t outer_header_creation;
+    int outer_header_creation_len;
     ogs_pfcp_xact_t *pfcp_xact = NULL;
     ogs_pfcp_message_t *pfcp_message = NULL;
 
@@ -1416,6 +1431,21 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
                                     break;
 
                                 case OpenAPI_up_cnx_state_ACTIVATED:
+                                    /* Validate the shared tunnel before
+                                     * recording activation. */
+                                    rv = ogs_pfcp_ip_to_outer_header_creation(
+                                            &sess->remote_dl_ip,
+                                            &outer_header_creation,
+                                            &outer_header_creation_len);
+                                    if (rv != OGS_OK) {
+                                        hsmf_update_send_bad_request(
+                                                stream, sbi_message, sess,
+                                                "No downlink tunnel address");
+                                        break;
+                                    }
+                                    outer_header_creation.teid =
+                                        sess->remote_dl_teid;
+
                                     hsmf_update_record_up_cnx_state(sess);
 
     /*
@@ -1463,15 +1493,10 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
 
                                         dl_far->apply_action =
                                             OGS_PFCP_APPLY_ACTION_FORW;
-                                        ogs_assert(OGS_OK ==
-                                            ogs_pfcp_ip_to_outer_header_creation(
-                                                &sess->remote_dl_ip,
-                                                &dl_far->outer_header_creation,
-                                                &dl_far->
-                                                    outer_header_creation_len)
-                                            );
-                                        dl_far->outer_header_creation.teid =
-                                            sess->remote_dl_teid;
+                                        dl_far->outer_header_creation =
+                                            outer_header_creation;
+                                        dl_far->outer_header_creation_len =
+                                            outer_header_creation_len;
                                     }
 
                                     if (far_update) {
@@ -2012,6 +2037,17 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
      */
                     switch (e->h.sbi.state) {
                     case SMF_CREATE_STATE_NONE:
+                        rv = ogs_pfcp_ip_to_outer_header_creation(
+                                &sess->remote_dl_ip,
+                                &outer_header_creation,
+                                &outer_header_creation_len);
+                        if (rv != OGS_OK) {
+                            ogs_error("[%s:%d] No downlink tunnel address",
+                                    smf_ue->supi, sess->psi);
+                            break;
+                        }
+                        outer_header_creation.teid = sess->remote_dl_teid;
+
                         ogs_list_for_each_entry(
                                 &sess->qos_flow_to_modify_list,
                                 qos_flow, to_modify_node) {
@@ -2019,13 +2055,10 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
                             ogs_assert(dl_far);
 
                             dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-                            ogs_assert(OGS_OK ==
-                                ogs_pfcp_ip_to_outer_header_creation(
-                                    &sess->remote_dl_ip,
-                                    &dl_far->outer_header_creation,
-                                    &dl_far->outer_header_creation_len));
-                            dl_far->outer_header_creation.teid =
-                                sess->remote_dl_teid;
+                            dl_far->outer_header_creation =
+                                outer_header_creation;
+                            dl_far->outer_header_creation_len =
+                                outer_header_creation_len;
                         }
 
                         ogs_assert(OGS_OK ==

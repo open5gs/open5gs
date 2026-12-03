@@ -702,9 +702,15 @@ void smf_s5c_handle_modify_bearer_request(
             sgw_s5u_teid = req->bearer_contexts_to_be_modified[i].
                             s4_u_sgsn_f_teid.data;
             ogs_assert(sgw_s5u_teid);
-            bearer->sgw_s5u_teid = be32toh(sgw_s5u_teid->teid);
-            ogs_assert(OGS_OK ==
-                    ogs_gtp2_f_teid_to_ip(sgw_s5u_teid, &remote_ip));
+            rv = ogs_gtp2_f_teid_to_ip(sgw_s5u_teid, &remote_ip);
+            if (rv != OGS_OK) {
+                ogs_error("Invalid SGW-S5U F-TEID [EBI:%d]", bearer->ebi);
+                ogs_gtp2_send_error_message(gtp_xact,
+                        get_sender_f_teid(sess, sender_f_teid),
+                        OGS_GTP2_MODIFY_BEARER_RESPONSE_TYPE,
+                        OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT);
+                return;
+            }
 
             memset(&zero_ip, 0, sizeof(ogs_ip_t));
             if (memcmp(&bearer->sgw_s5u_ip, &zero_ip, sizeof(ogs_ip_t)) != 0 &&
@@ -721,18 +727,25 @@ void smf_s5c_handle_modify_bearer_request(
                 }
             }
 
-            memcpy(&bearer->sgw_s5u_ip, &remote_ip, sizeof(ogs_ip_t));
-
             far = bearer->dl_far;
             ogs_assert(far);
 
-            far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-
-            ogs_assert(OGS_OK ==
-                ogs_pfcp_ip_to_outer_header_creation(
-                    &bearer->sgw_s5u_ip,
+            rv = ogs_pfcp_ip_to_outer_header_creation(&remote_ip,
                     &far->outer_header_creation,
-                    &far->outer_header_creation_len));
+                    &far->outer_header_creation_len);
+            if (rv != OGS_OK) {
+                ogs_error("Cannot set the downlink outer header [EBI:%d]",
+                        bearer->ebi);
+                ogs_gtp2_send_error_message(gtp_xact,
+                        get_sender_f_teid(sess, sender_f_teid),
+                        OGS_GTP2_MODIFY_BEARER_RESPONSE_TYPE,
+                        OGS_GTP2_CAUSE_SYSTEM_FAILURE);
+                return;
+            }
+
+            bearer->sgw_s5u_ip = remote_ip;
+            bearer->sgw_s5u_teid = be32toh(sgw_s5u_teid->teid);
+            far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
             far->outer_header_creation.teid = bearer->sgw_s5u_teid;
 
             ogs_list_add(&sess->qos_flow_to_modify_list,
@@ -815,6 +828,7 @@ void smf_s5c_handle_create_bearer_response(
     smf_bearer_t *bearer = NULL;
     ogs_pool_id_t bearer_id = OGS_INVALID_POOL_ID;
     ogs_pfcp_far_t *dl_far = NULL;
+    ogs_ip_t remote_ip;
 
     ogs_assert(sess);
     ogs_assert(rsp);
@@ -841,24 +855,10 @@ void smf_s5c_handle_create_bearer_response(
         return;
     }
 
-    /************************
-     * Check Session Context
-     ************************/
-    cause_value = OGS_GTP2_CAUSE_REQUEST_ACCEPTED;
-
-    if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
-        ogs_assert(OGS_OK ==
-            smf_epc_pfcp_send_one_bearer_modification_request(
-                bearer, OGS_INVALID_POOL_ID, OGS_PFCP_MODIFY_REMOVE,
-                OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED,
-                OGS_GTP2_CAUSE_UNDEFINED_VALUE));
-        return;
-    }
-
     /*****************************************
      * Check Mandatory/Conditional IE Missing
      *****************************************/
-    ogs_assert(cause_value == OGS_GTP2_CAUSE_REQUEST_ACCEPTED);
+    cause_value = OGS_GTP2_CAUSE_REQUEST_ACCEPTED;
 
     if (rsp->bearer_contexts.presence == 0) {
         ogs_error("No Bearer");
@@ -913,31 +913,18 @@ void smf_s5c_handle_create_bearer_response(
         cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
     }
 
-    if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
-        ogs_assert(OGS_OK ==
-            smf_epc_pfcp_send_one_bearer_modification_request(
-                bearer, OGS_INVALID_POOL_ID, OGS_PFCP_MODIFY_REMOVE,
-                OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED,
-                OGS_GTP2_CAUSE_UNDEFINED_VALUE));
-        return;
-    }
+    if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED)
+        goto remove_bearer;
 
     /********************
      * Check Cause Value
      ********************/
-    ogs_assert(cause_value == OGS_GTP2_CAUSE_REQUEST_ACCEPTED);
-
     cause = rsp->bearer_contexts.cause.data;
     ogs_assert(cause);
     cause_value = cause->value;
     if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
         ogs_error("GTP Bearer Cause [VALUE:%d]", cause_value);
-        ogs_assert(OGS_OK ==
-            smf_epc_pfcp_send_one_bearer_modification_request(
-                bearer, OGS_INVALID_POOL_ID, OGS_PFCP_MODIFY_REMOVE,
-                OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED,
-                OGS_GTP2_CAUSE_UNDEFINED_VALUE));
-        return;
+        goto remove_bearer;
     }
 
     cause = rsp->cause.data;
@@ -945,12 +932,7 @@ void smf_s5c_handle_create_bearer_response(
     cause_value = cause->value;
     if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
         ogs_error("GTP Cause [Value:%d]", cause_value);
-        ogs_assert(OGS_OK ==
-            smf_epc_pfcp_send_one_bearer_modification_request(
-                bearer, OGS_INVALID_POOL_ID, OGS_PFCP_MODIFY_REMOVE,
-                OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED,
-                OGS_GTP2_CAUSE_UNDEFINED_VALUE));
-        return;
+        goto remove_bearer;
     }
 
     /********************
@@ -967,14 +949,14 @@ void smf_s5c_handle_create_bearer_response(
         return;
     }
 
-    /* Set EBI */
-    bearer->ebi = rsp->bearer_contexts.eps_bearer_id.u8;
-
     /* Data Plane(DL) : SGW-S5U */
     ogs_assert(sgw_s5u_teid);
-    bearer->sgw_s5u_teid = be32toh(sgw_s5u_teid->teid);
-    rv = ogs_gtp2_f_teid_to_ip(sgw_s5u_teid, &bearer->sgw_s5u_ip);
-    ogs_assert(rv == OGS_OK);
+    rv = ogs_gtp2_f_teid_to_ip(sgw_s5u_teid, &remote_ip);
+    if (rv != OGS_OK) {
+        ogs_error("Invalid SGW-S5U F-TEID [EBI:%d]",
+                rsp->bearer_contexts.eps_bearer_id.u8);
+        goto remove_bearer;
+    }
 
     ogs_debug("Create Bearer Response : SGW[0x%x] --> SMF[0x%x]",
             sess->sgw_s5c_teid, sess->smf_n4_teid);
@@ -983,13 +965,19 @@ void smf_s5c_handle_create_bearer_response(
     dl_far = bearer->dl_far;
     ogs_assert(dl_far);
 
-    dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-
-    ogs_assert(OGS_OK ==
-        ogs_pfcp_ip_to_outer_header_creation(
-            &bearer->sgw_s5u_ip,
+    rv = ogs_pfcp_ip_to_outer_header_creation(&remote_ip,
             &dl_far->outer_header_creation,
-            &dl_far->outer_header_creation_len));
+            &dl_far->outer_header_creation_len);
+    if (rv != OGS_OK) {
+        ogs_error("Cannot set the downlink outer header [EBI:%d]",
+                rsp->bearer_contexts.eps_bearer_id.u8);
+        goto remove_bearer;
+    }
+
+    bearer->ebi = rsp->bearer_contexts.eps_bearer_id.u8;
+    bearer->sgw_s5u_ip = remote_ip;
+    bearer->sgw_s5u_teid = be32toh(sgw_s5u_teid->teid);
+    dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
     dl_far->outer_header_creation.teid = bearer->sgw_s5u_teid;
 
     ogs_assert(OGS_OK ==
@@ -998,6 +986,16 @@ void smf_s5c_handle_create_bearer_response(
             OGS_PFCP_MODIFY_DL_ONLY|OGS_PFCP_MODIFY_ACTIVATE,
             OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED,
             OGS_GTP2_CAUSE_UNDEFINED_VALUE));
+    return;
+
+remove_bearer:
+    /* The UPF already has rules for this dedicated bearer. */
+    rv = smf_epc_pfcp_send_one_bearer_modification_request(
+            bearer, OGS_INVALID_POOL_ID, OGS_PFCP_MODIFY_REMOVE,
+            OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED,
+            OGS_GTP2_CAUSE_UNDEFINED_VALUE);
+    if (rv != OGS_OK)
+        ogs_error("Cannot remove bearer [%d]", bearer->id);
 }
 
 void smf_s5c_handle_update_bearer_response(

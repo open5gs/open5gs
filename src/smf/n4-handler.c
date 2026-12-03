@@ -892,7 +892,15 @@ void smf_5gc_n4_handle_session_modification_response(
 
             /* Step 2 of the replacement */
             if (flags & OGS_PFCP_MODIFY_CREATE) {
-                smf_sess_create_indirect_data_forwarding(sess);
+                r = smf_sess_create_indirect_data_forwarding(sess);
+                if (r != OGS_OK) {
+                    if (stream)
+                        smf_sbi_send_sm_context_update_error_log(stream,
+                                OGS_SBI_HTTP_STATUS_INTERNAL_SERVER_ERROR,
+                                "Cannot create indirect forwarding tunnel",
+                                NULL);
+                    return;
+                }
 
                 ogs_assert(OGS_OK ==
                     smf_5gc_pfcp_send_all_pdr_modification_request(

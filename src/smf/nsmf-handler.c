@@ -991,6 +991,22 @@ bool smf_nsmf_handle_update_sm_context(
         if (SmContextUpdateData->ho_state == OpenAPI_ho_state_COMPLETED) {
             bool far_update = false;
             smf_bearer_t *qos_flow = NULL;
+            ogs_pfcp_outer_header_creation_t outer_header_creation;
+            int outer_header_creation_len;
+            ogs_ip_t *dl_ip = sess->handover.prepared ?
+                &sess->handover.gnb_n3_ip : &sess->remote_dl_ip;
+
+            /* Check the target tunnel before committing the handover. */
+            r = ogs_pfcp_ip_to_outer_header_creation(dl_ip,
+                    &outer_header_creation, &outer_header_creation_len);
+            if (r != OGS_OK) {
+                ogs_error("[%s:%d] No downlink tunnel address",
+                        smf_ue->supi, sess->psi);
+                smf_sbi_send_sm_context_update_error_log(
+                        stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
+                        "No downlink tunnel address", smf_ue->supi);
+                return false;
+            }
 
             if (sess->handover.prepared == true) {
                 /* Complete onto the target data tunnel, not the indirect
@@ -1006,6 +1022,7 @@ bool smf_nsmf_handle_update_sm_context(
                 sess->remote_dl_teid = sess->handover.gnb_n3_teid;
             }
             sess->handover.prepared = false;
+            outer_header_creation.teid = sess->remote_dl_teid;
 
             ogs_list_for_each(&sess->bearer_list, qos_flow) {
                 ogs_pfcp_far_t *dl_far = qos_flow->dl_far;
@@ -1018,12 +1035,9 @@ bool smf_nsmf_handle_update_sm_context(
                     }
 
                     dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-                    ogs_assert(OGS_OK ==
-                        ogs_pfcp_ip_to_outer_header_creation(
-                            &sess->remote_dl_ip,
-                            &dl_far->outer_header_creation,
-                            &dl_far->outer_header_creation_len));
-                    dl_far->outer_header_creation.teid = sess->remote_dl_teid;
+                    dl_far->outer_header_creation = outer_header_creation;
+                    dl_far->outer_header_creation_len =
+                        outer_header_creation_len;
                 }
                 dl_far->handover.prepared = false;
             }
@@ -1910,12 +1924,16 @@ bool smf_nsmf_handle_created_data_in_vsmf(
         ul_far = qos_flow->ul_far;
         ogs_assert(ul_far);
 
-        ul_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
-        ogs_assert(OGS_OK ==
-            ogs_pfcp_ip_to_outer_header_creation(
+        rv = ogs_pfcp_ip_to_outer_header_creation(
                 &sess->remote_ul_ip,
                 &ul_far->outer_header_creation,
-                &ul_far->outer_header_creation_len));
+                &ul_far->outer_header_creation_len);
+        if (rv != OGS_OK) {
+            ogs_error("[%s:%d] No uplink tunnel address",
+                    smf_ue->supi, sess->psi);
+            return false;
+        }
+        ul_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
         ul_far->outer_header_creation.teid = sess->remote_ul_teid;
 
         if (!PduSessionCreatedData->qos_flows_setup_list ||
