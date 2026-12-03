@@ -879,7 +879,14 @@ SNOW_init(uint32_t countc, uint8_t bearer, uint8_t direction,
   snow_key.key[0] = WORD_128(confidentiality_key, 3);
 
   snow_key.iv[3] = countc;
-  snow_key.iv[2] = ((bearer & 0x1F) << 27) | ((direction & 0x01) << 26);
+  /*
+   * (bearer & 0x1F) is promoted to signed int. For bearer 16..31,
+   * shifting it left by 27 sets bit 31 and overflows int, which is
+   * undefined behavior. Cast to uint32_t (the type of iv[]) before
+   * shifting so the bits land in the intended IV positions.
+   */
+  snow_key.iv[2] = ((uint32_t)(bearer & 0x1F) << 27) |
+      ((uint32_t)(direction & 0x01) << 26);
   snow_key.iv[1] = snow_key.iv[3];
   snow_key.iv[0] = snow_key.iv[2];
 
