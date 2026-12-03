@@ -208,37 +208,23 @@ static void fproduct(limb *output, const limb *in2, const limb *in) {
  * On entry: |output[i]| < 14*2^54
  * On exit: |output[0..8]| < 280*2^54 */
 static void freduce_degree(limb *output) {
-  /* Each of these shifts and adds ends up multiplying the value by 19.
+  /* Since 2^255 is congruent to 19 modulo 2^255 - 19, fold each high limb
+   * into the corresponding low limb by multiplying it by 19.
    *
    * For output[0..8], the absolute entry value is < 14*2^54 and we add, at
-   * most, 19*14*2^54 thus, on exit, |output[0..8]| < 280*2^54. */
-  output[8] += output[18] << 4;
-  output[8] += output[18] << 1;
-  output[8] += output[18];
-  output[7] += output[17] << 4;
-  output[7] += output[17] << 1;
-  output[7] += output[17];
-  output[6] += output[16] << 4;
-  output[6] += output[16] << 1;
-  output[6] += output[16];
-  output[5] += output[15] << 4;
-  output[5] += output[15] << 1;
-  output[5] += output[15];
-  output[4] += output[14] << 4;
-  output[4] += output[14] << 1;
-  output[4] += output[14];
-  output[3] += output[13] << 4;
-  output[3] += output[13] << 1;
-  output[3] += output[13];
-  output[2] += output[12] << 4;
-  output[2] += output[12] << 1;
-  output[2] += output[12];
-  output[1] += output[11] << 4;
-  output[1] += output[11] << 1;
-  output[1] += output[11];
-  output[0] += output[10] << 4;
-  output[0] += output[10] << 1;
-  output[0] += output[10];
+   * most, 19*14*2^54 thus, on exit, |output[0..8]| < 280*2^54.
+   *
+   * The original code added (x << 4), (x << 1) and x. Shifting a negative
+   * limb left is undefined behavior in C, so multiply by 19 instead. */
+  output[8] += output[18] * 19;
+  output[7] += output[17] * 19;
+  output[6] += output[16] * 19;
+  output[5] += output[15] * 19;
+  output[4] += output[14] * 19;
+  output[3] += output[13] * 19;
+  output[2] += output[12] * 19;
+  output[1] += output[11] * 19;
+  output[0] += output[10] * 19;
 }
 
 #if (-1 & 3) != 3
@@ -290,8 +276,11 @@ static void freduce_coefficients(limb *output) {
     /* The entry condition (that |output[i]| < 280*2^54) means that over is, at
      * most, 280*2^28 in the first iteration of this loop. This is added to the
      * next limb and we can approximate the resulting bound of that limb by
-     * 281*2^54. */
-    output[i] -= over << 26;
+     * 281*2^54.
+     *
+     * The original code was 'over << 26'. over can be negative, and shifting
+     * a negative value left is undefined behavior, so multiply instead. */
+    output[i] -= over * (1LL << 26);
     output[i+1] += over;
 
     /* For the first iteration, |output[i+1]| < 281*2^54, thus |over| <
@@ -301,13 +290,17 @@ static void freduce_coefficients(limb *output) {
      * For subsequent iterations of the loop, 281*2^54 remains a conservative
      * bound and no overflow occurs. */
     over = div_by_2_25(output[i+1]);
-    output[i+1] -= over << 25;
+    /* The original code was 'over << 25'. over can be negative, and shifting
+     * a negative value left is undefined behavior, so multiply instead. */
+    output[i+1] -= over * (1LL << 25);
     output[i+2] += over;
   }
-  /* Now |output[10]| < 281*2^29 and all other coefficients are reduced. */
-  output[0] += output[10] << 4;
-  output[0] += output[10] << 1;
-  output[0] += output[10];
+  /* Now |output[10]| < 281*2^29 and all other coefficients are reduced.
+   *
+   * The original code added (output[10] << 4), (output[10] << 1) and
+   * output[10]. output[10] can be negative, and shifting a negative value
+   * left is undefined behavior, so multiply by 19 instead. */
+  output[0] += output[10] * 19;
 
   output[10] = 0;
 
@@ -315,7 +308,9 @@ static void freduce_coefficients(limb *output) {
    * So |over| will be no more than 2^16. */
   {
     limb over = div_by_2_26(output[0]);
-    output[0] -= over << 26;
+    /* The original code was 'over << 26'. over can be negative, and shifting
+     * a negative value left is undefined behavior, so multiply instead. */
+    output[0] -= over * (1LL << 26);
     output[1] += over;
   }
 
@@ -449,15 +444,19 @@ fexpand(limb *output, const u8 *input) {
 #error "This code only works when >> does sign-extension on negative numbers"
 #endif
 
-/* s32_eq returns 0xffffffff iff a == b and zero otherwise. */
+/* s32_eq returns 0xffffffff iff a == b and zero otherwise.
+ *
+ * The original code shifted 'a' itself, which becomes -1 when a == b.
+ * Shifting a negative value left is undefined behavior, so shift in
+ * uint32_t. */
 static s32 s32_eq(s32 a, s32 b) {
-  a = ~(a ^ b);
-  a &= a << 16;
-  a &= a << 8;
-  a &= a << 4;
-  a &= a << 2;
-  a &= a << 1;
-  return a >> 31;
+  uint32_t x = ~(uint32_t)(a ^ b);
+  x &= x << 16;
+  x &= x << 8;
+  x &= x << 4;
+  x &= x << 2;
+  x &= x << 1;
+  return -(s32)(x >> 31);
 }
 
 /* s32_gte returns 0xffffffff if a >= b and zero otherwise, where a and b are
@@ -587,14 +586,17 @@ fcontract(u8 *output, limb *input_limbs) {
     }
   }
 
-  input[1] <<= 2;
-  input[2] <<= 3;
-  input[3] <<= 5;
-  input[4] <<= 6;
-  input[6] <<= 1;
-  input[7] <<= 3;
-  input[8] <<= 4;
-  input[9] <<= 6;
+  /* The original code was 'input[i] <<= n'. The result can exceed INT32_MAX,
+   * which is undefined behavior for s32, so shift in uint32_t. Only the low
+   * 32 bits are used below. */
+  input[1] = (uint32_t)input[1] << 2;
+  input[2] = (uint32_t)input[2] << 3;
+  input[3] = (uint32_t)input[3] << 5;
+  input[4] = (uint32_t)input[4] << 6;
+  input[6] = (uint32_t)input[6] << 1;
+  input[7] = (uint32_t)input[7] << 3;
+  input[8] = (uint32_t)input[8] << 4;
+  input[9] = (uint32_t)input[9] << 6;
 #define F(i, s) \
   output[s+0] |=  input[i] & 0xff; \
   output[s+1]  = (input[i] >> 8) & 0xff; \
