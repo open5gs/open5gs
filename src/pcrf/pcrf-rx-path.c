@@ -121,7 +121,8 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
     ogs_flow_t *flow = NULL;
     char buf[OGS_ADDRSTRLEN];
     os0_t gx_sid = NULL;
-    uint32_t result_code = OGS_DIAM_RX_DIAMETER_IP_CAN_SESSION_NOT_AVAILABLE;
+    uint32_t result_code = 0;
+    uint32_t experimental_result_code = 0;
     int error_occurred = 0;
 
     ogs_debug("[PCRF] Rx AA-Request");
@@ -270,7 +271,8 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
 
     if (!gx_sid) {
         ogs_error("No Gx Session found");
-        result_code = OGS_DIAM_RX_DIAMETER_IP_CAN_SESSION_NOT_AVAILABLE;
+        experimental_result_code =
+                OGS_DIAM_RX_DIAMETER_IP_CAN_SESSION_NOT_AVAILABLE;
         error_occurred = 1;
         goto out;
     }
@@ -473,12 +475,11 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
         /* Send Re-Auth Request */
         rv = pcrf_gx_send_rar(gx_sid, sess_data->rx_sid, &rx_message);
         if (rv != OGS_OK) {
+            ogs_error("pcrf_gx_send_rar() failed");
             result_code = rx_message.result_code;
-            if (result_code != ER_DIAMETER_SUCCESS) {
-                ogs_error("pcrf_gx_send_rar() failed");
-                error_occurred = 1;
-                goto out;
-            }
+            experimental_result_code = rx_message.experimental_result_code;
+            error_occurred = 1;
+            goto out;
         }
 
         /* Store Gx Session-Id in this session */
@@ -560,17 +561,14 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
 out:
     /* Error handling */
     if (ans) {
-        if (result_code == OGS_DIAM_AVP_UNSUPPORTED) {
-            ret = fd_msg_rescode_set(ans,
-                        (char *)"DIAMETER_AVP_UNSUPPORTED", NULL, NULL, 1);
-        } else if (result_code == OGS_DIAM_UNKNOWN_SESSION_ID) {
-            ret = fd_msg_rescode_set(ans,
-                        (char *)"DIAMETER_UNKNOWN_SESSION_ID", NULL, NULL, 1);
-        } else if (result_code == OGS_DIAM_MISSING_AVP) {
-            ret = fd_msg_rescode_set(ans,
-                        (char *)"DIAMETER_MISSING_AVP", NULL, NULL, 1);
-        } else {
+        if (result_code) {
             ret = ogs_diam_message_result_code_set(ans, result_code);
+        } else {
+            if (!experimental_result_code)
+                experimental_result_code =
+                    OGS_DIAM_RX_DIAMETER_IP_CAN_SESSION_NOT_AVAILABLE;
+            ret = ogs_diam_message_experimental_rescode_set(
+                    ans, experimental_result_code);
         }
 
         if (ret != 0) {
@@ -855,7 +853,7 @@ static int pcrf_rx_str_cb(struct msg **msg, struct avp *avp,
     union avp_value val;
     struct sess_state *sess_data = NULL;
     ogs_diam_rx_message_t rx_message;
-    uint32_t result_code = OGS_DIAM_RX_DIAMETER_IP_CAN_SESSION_NOT_AVAILABLE;
+    uint32_t result_code = 0;
     int error_occurred = 0;
 
     ogs_debug("[PCRF] Rx Session-Termination-Request");
@@ -974,12 +972,10 @@ static int pcrf_rx_str_cb(struct msg **msg, struct avp *avp,
         rv = pcrf_gx_send_rar(
                 sess_data->gx_sid, sess_data->rx_sid, &rx_message);
         if (rv != OGS_OK) {
+            ogs_error("pcrf_gx_send_rar() failed");
             result_code = rx_message.result_code;
-            if (result_code != ER_DIAMETER_SUCCESS) {
-                ogs_error("pcrf_gx_send_rar() failed");
-                error_occurred = 1;
-                goto out;
-            }
+            error_occurred = 1;
+            goto out;
         }
     }
 

@@ -2377,6 +2377,7 @@ static int mme_s6a_idr_cb(struct msg **msg, struct avp *avp,
     int ret, rv;
     char imsi_bcd[OGS_MAX_IMSI_BCD_LEN+1];
     uint32_t result_code;
+    uint32_t experimental_result_code;
     bool has_subscriber_data;
     struct msg *ans, *qry;
     mme_event_t *e;
@@ -2390,6 +2391,7 @@ static int mme_s6a_idr_cb(struct msg **msg, struct avp *avp,
 
     /* Initialize variables */
     result_code = 0;
+    experimental_result_code = 0;
     has_subscriber_data = false;
     e = NULL;
     mme_ue = NULL;
@@ -2443,7 +2445,7 @@ static int mme_s6a_idr_cb(struct msg **msg, struct avp *avp,
     mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
     if (!mme_ue) {
         ogs_error("Insert Subscriber Data for Unknown IMSI[%s]", imsi_bcd);
-        result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
+        experimental_result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
         goto error_out;
     }
 
@@ -2684,7 +2686,11 @@ error_out:
     }
 
     /* Set appropriate error result code */
-    ret = ogs_diam_message_result_code_set(ans, result_code);
+    if (result_code)
+        ret = ogs_diam_message_result_code_set(ans, result_code);
+    else
+        ret = ogs_diam_message_experimental_rescode_set(
+                ans, experimental_result_code);
     ogs_assert(ret == 0);
 
 outnoexp:

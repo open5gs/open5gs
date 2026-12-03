@@ -1361,7 +1361,8 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
     smf_sess_t *sess = NULL;
     ogs_diam_gx_message_t *gx_message = NULL;
 
-    uint32_t result_code = OGS_DIAM_UNKNOWN_SESSION_ID;
+    uint32_t result_code = 0;
+    uint32_t experimental_result_code = 0;
     int error = 0;
 
     ogs_assert(msg);
@@ -1385,6 +1386,7 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
     if (!sess_data) {
         ogs_error("No Session Data");
         error = 1;
+        result_code = OGS_DIAM_UNKNOWN_SESSION_ID;
         goto out;
     }
 
@@ -1393,6 +1395,7 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
     if (!sess) {
         ogs_error("No Session ID [%d]", sess_data->sess_id);
         error = 1;
+        result_code = OGS_DIAM_UNKNOWN_SESSION_ID;
         goto out;
     }
 
@@ -1437,7 +1440,8 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
                         if (error) {
                             ogs_error("decode_pcc_rule_definition() failed");
                             OGS_PCC_RULE_FREE(pcc_rule);
-                            result_code = OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
+                            experimental_result_code =
+                                OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
                             goto out;
                         }
 
@@ -1454,13 +1458,15 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
                         } else {
                             ogs_error("Overflow : Num Of Flow %d", num_of_flow);
                             OGS_PCC_RULE_FREE(pcc_rule);
-                            result_code = OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
+                            experimental_result_code =
+                                OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
                             goto out;
                         }
                     } else {
                         ogs_error("Overflow: Number of PCCRule");
                         error = 1;
-                        result_code = OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
+                        experimental_result_code =
+                            OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
                         goto out;
                     }
                     break;
@@ -1494,7 +1500,8 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
                         if (!pcc_rule->name) {
                             ogs_error("Failed to allocate PCC rule name");
                             error = 1;
-                            result_code = OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
+                            experimental_result_code =
+                                OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
                             goto out;
                         }
 
@@ -1503,7 +1510,8 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
                     } else {
                         ogs_error("Overflow: Number of PCCRule");
                         error = 1;
-                        result_code = OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
+                        experimental_result_code =
+                            OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
                         goto out;
                     }
                     break;
@@ -1582,14 +1590,12 @@ out:
         ogs_free(gx_message);
     }
 
-    if (result_code == OGS_DIAM_UNKNOWN_SESSION_ID) {
-        ret = fd_msg_rescode_set(ans,
-                    (char *)"DIAMETER_UNKNOWN_SESSION_ID", NULL, NULL, 1);
-        ogs_assert(ret == 0);
-    } else {
+    if (result_code)
         ret = ogs_diam_message_result_code_set(ans, result_code);
-        ogs_assert(ret == 0);
-    }
+    else
+        ret = ogs_diam_message_experimental_rescode_set(
+                ans, experimental_result_code);
+    ogs_assert(ret == 0);
 
     /* Store this value in the session */
     if (sess_data) {

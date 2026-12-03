@@ -117,6 +117,7 @@ static int hss_ogs_diam_s6a_air_cb(struct msg **msg, struct avp *avp,
     uint8_t zero[OGS_RAND_LEN];
     int rv;
     uint32_t result_code = 0;
+    uint32_t experimental_result_code = 0;
     ogs_plmn_id_t visited_plmn_id;
     int error_occurred = 0;
 
@@ -179,7 +180,7 @@ static int hss_ogs_diam_s6a_air_cb(struct msg **msg, struct avp *avp,
     rv = hss_db_auth_info(imsi_bcd, &auth_info);
     if (rv != OGS_OK) {
         ogs_warn("Failed to get auth info for IMSI: %s", imsi_bcd);
-        result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
+        experimental_result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
         error_occurred = 1;
         goto out;
     }
@@ -236,7 +237,8 @@ static int hss_ogs_diam_s6a_air_cb(struct msg **msg, struct avp *avp,
                     ogs_log_print(OGS_LOG_ERROR, "SQN: ");
                     ogs_log_hexdump(OGS_LOG_ERROR, sqn, OGS_SQN_LEN);
 
-                    result_code = OGS_DIAM_S6A_AUTHENTICATION_DATA_UNAVAILABLE;
+                    experimental_result_code =
+                            OGS_DIAM_S6A_AUTHENTICATION_DATA_UNAVAILABLE;
                     error_occurred = 1;
                     goto out;
                 }
@@ -248,7 +250,7 @@ static int hss_ogs_diam_s6a_air_cb(struct msg **msg, struct avp *avp,
     rv = hss_db_update_sqn(imsi_bcd, auth_info.rand, auth_info.sqn);
     if (rv != OGS_OK) {
         ogs_error("Cannot update rand and sqn for IMSI: %s", imsi_bcd);
-        result_code = OGS_DIAM_S6A_AUTHENTICATION_DATA_UNAVAILABLE;
+        experimental_result_code = OGS_DIAM_S6A_AUTHENTICATION_DATA_UNAVAILABLE;
         error_occurred = 1;
         goto out;
     }
@@ -256,7 +258,7 @@ static int hss_ogs_diam_s6a_air_cb(struct msg **msg, struct avp *avp,
     rv = hss_db_increment_sqn(imsi_bcd);
     if (rv != OGS_OK) {
         ogs_error("Cannot increment sqn for IMSI: %s", imsi_bcd);
-        result_code = OGS_DIAM_S6A_AUTHENTICATION_DATA_UNAVAILABLE;
+        experimental_result_code = OGS_DIAM_S6A_AUTHENTICATION_DATA_UNAVAILABLE;
         error_occurred = 1;
         goto out;
     }
@@ -483,12 +485,7 @@ static int hss_ogs_diam_s6a_air_cb(struct msg **msg, struct avp *avp,
 out:
     /* Error handling */
     if (ans) {
-        if (result_code != 0) {
-            ret = ogs_diam_message_result_code_set(ans, result_code);
-            if (ret != 0) {
-                ogs_error("Failed to set result code");
-            }
-        }
+        hss_fd_set_result(ans, result_code, experimental_result_code);
 
         /* Set the Auth-Session-State AVP */
         ret = fd_msg_avp_new(ogs_diam_auth_session_state, 0, &avp);
@@ -987,6 +984,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
 
     int rv;
     uint32_t result_code = 0;
+    uint32_t experimental_result_code = 0;
     ogs_subscription_data_t subscription_data;
     ogs_plmn_id_t visited_plmn_id;
     int error_occurred = 0;
@@ -1051,7 +1049,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
     rv = hss_db_subscription_data(imsi_bcd, &subscription_data);
     if (rv != OGS_OK) {
         ogs_error("Cannot get Subscription-Data for IMSI: %s", imsi_bcd);
-        result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
+        experimental_result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
         error_occurred = 1;
         goto out;
     }
@@ -1248,7 +1246,8 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
                 avp, OGS_DIAM_S6A_SUBDATA_ALL);
             if (rv != OGS_OK) {
                 ogs_error("Failed to add subscription data");
-                result_code = OGS_DIAM_S6A_ERROR_UNKNOWN_EPS_SUBSCRIPTION;
+                experimental_result_code =
+                        OGS_DIAM_S6A_ERROR_UNKNOWN_EPS_SUBSCRIPTION;
                 error_occurred = 1;
                 goto out;
             }
@@ -1500,12 +1499,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
 out:
     /* Error handling */
     if (ans) {
-        if (result_code != 0) {
-            ret = ogs_diam_message_result_code_set(ans, result_code);
-            if (ret != 0) {
-                ogs_error("Failed to set result code");
-            }
-        }
+        hss_fd_set_result(ans, result_code, experimental_result_code);
 
         /* Set the Auth-Session-State AVP */
         ret = fd_msg_avp_new(ogs_diam_auth_session_state, 0, &avp);
@@ -1557,8 +1551,8 @@ static int hss_ogs_diam_s6a_pur_cb(struct msg **msg, struct avp *avp,
     char mme_realm[OGS_MAX_FQDN_LEN+1];
 
     uint32_t result_code = 0;
+    uint32_t experimental_result_code = 0;
     int error_occurred = 0;
-    int use_experimental_code = 1;
 
     ogs_debug("Rx Purge-UE-Request");
 
@@ -1620,7 +1614,7 @@ static int hss_ogs_diam_s6a_pur_cb(struct msg **msg, struct avp *avp,
     rv = hss_db_subscription_data(imsi_bcd, &subscription_data);
     if (rv != OGS_OK) {
         ogs_error("Cannot get Subscription-Data for IMSI: %s", imsi_bcd);
-        result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
+        experimental_result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
         error_occurred = 1;
         goto out;
     }
@@ -1692,7 +1686,6 @@ static int hss_ogs_diam_s6a_pur_cb(struct msg **msg, struct avp *avp,
             if (ret != 0) {
                 ogs_error("Failed to set DIAMETER_UNABLE_TO_COMPLY");
             }
-            use_experimental_code = 0;
             error_occurred = 1;
             goto outnoexp;
         }
@@ -1790,14 +1783,8 @@ static int hss_ogs_diam_s6a_pur_cb(struct msg **msg, struct avp *avp,
 
 out:
     /* Error handling with a Result-Code or Experimental-Result */
-    if (ans && use_experimental_code) {
-        if (result_code != 0) {
-            ret = ogs_diam_message_result_code_set(ans, result_code);
-            if (ret != 0) {
-                ogs_error("Failed to set result code");
-            }
-        }
-    }
+    if (ans)
+        hss_fd_set_result(ans, result_code, experimental_result_code);
 
 outnoexp:
     /* Common error handling */

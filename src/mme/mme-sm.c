@@ -1264,7 +1264,7 @@ static mme_ue_t *bind_ue_to_new_s1_connection(enb_ue_t *enb_ue,
             if (r == OGS_OK && !mme_ue->mac_failed)
                 break;
 
-            ogs_error("[%s] NAS verification failed on new S1 context "
+            ogs_warn("[%s] NAS verification failed on new S1 context "
                     "[MME_UE_S1AP_ID:%d, rv:%d, mac_failed:%d]",
                     mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id,
                     r, mme_ue->mac_failed);

@@ -328,7 +328,10 @@ static void test_cx_uaa_cb(void *data, struct msg **msg)
     }
 
     if (sess_data->record_uaa) {
-        test_cx_uaa_experimental = exp_err ? true : false;
+        /* Check both AVPs even when Result-Code was found above. */
+        ret = fd_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
+        ogs_assert(ret == 0);
+        test_cx_uaa_experimental = (avp != NULL);
         test_cx_uaa_result_code = (err || exp_err) ? result_code : 0;
         test_cx_uaa_received = true;
 

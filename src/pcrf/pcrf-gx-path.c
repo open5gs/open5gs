@@ -1107,22 +1107,7 @@ out:
     /* Error handling */
     if (ans) {
         /* Set the Result-Code */
-        if (result_code == OGS_DIAM_AVP_UNSUPPORTED) {
-            ret = fd_msg_rescode_set(ans,
-                        (char *)"DIAMETER_AVP_UNSUPPORTED", NULL, NULL, 1);
-        } else if (result_code == OGS_DIAM_UNKNOWN_SESSION_ID) {
-            ret = fd_msg_rescode_set(ans,
-                        (char *)"DIAMETER_UNKNOWN_SESSION_ID", NULL, NULL, 1);
-        } else if (result_code == OGS_DIAM_INVALID_AVP_VALUE) {
-            ret = fd_msg_rescode_set(ans,
-                        (char *)"DIAMETER_INVALID_AVP_VALUE", NULL, NULL, 1);
-        } else if (result_code == OGS_DIAM_MISSING_AVP) {
-            ret = fd_msg_rescode_set(ans,
-                        (char *)"DIAMETER_MISSING_AVP", NULL, NULL, 1);
-        } else {
-            ret = ogs_diam_message_result_code_set(ans, result_code);
-        }
-
+        ret = ogs_diam_message_result_code_set(ans, result_code);
         if (ret != 0) {
             ogs_error("Failed to set error result code");
         }
@@ -1188,8 +1173,9 @@ int pcrf_gx_send_rar(
     /* Initialize Message */
     memset(&gx_message, 0, sizeof(ogs_diam_gx_message_t));
 
-    /* Set default error result code */
-    rx_message->result_code = OGS_DIAM_UNKNOWN_SESSION_ID;
+    /* Rx carries base and 3GPP errors in different AVPs. */
+    rx_message->result_code = 0;
+    rx_message->experimental_result_code = 0;
 
     /* Create the request */
     ret = fd_msg_new(ogs_diam_gx_cmd_rar, MSGFL_ALLOC_ETEID, &req);
@@ -1246,7 +1232,7 @@ int pcrf_gx_send_rar(
         if (rv != OGS_OK) {
             ogs_error("Cannot get data for IMSI(%s)+APN(%s)'",
                     sess_data->imsi_bcd, sess_data->apn);
-            rx_message->result_code =
+            rx_message->experimental_result_code =
                 OGS_DIAM_RX_DIAMETER_IP_CAN_SESSION_NOT_AVAILABLE;
             goto out;
         }
@@ -1305,7 +1291,7 @@ int pcrf_gx_send_rar(
                         "Bearer(QCI:%d,ARP:%d) cannot support IMS signalling.",
                         gx_message.session_data.session.qos.index,
                         gx_message.session_data.session.qos.arp.priority_level);
-                    rx_message->result_code =
+                    rx_message->experimental_result_code =
                         OGS_DIAM_RX_DIAMETER_REQUESTED_SERVICE_NOT_AUTHORIZED;
                     goto out;
                 } else {
@@ -1319,7 +1305,7 @@ int pcrf_gx_send_rar(
                             "[Media-Type:%d, QoS Index:%d]",
                             media_component->media_type, qos_candidate[k]);
                 ogs_error("Please add PCC Rule using WEBUI");
-                rx_message->result_code =
+                rx_message->experimental_result_code =
                     OGS_DIAM_RX_DIAMETER_REQUESTED_SERVICE_NOT_AUTHORIZED;
                 goto out;
             }
@@ -1350,7 +1336,7 @@ int pcrf_gx_send_rar(
                 rv = ogs_pcc_rule_install_flow_from_media(
                         pcc_rule, media_component);
                 if (rv != OGS_OK) {
-                    rx_message->result_code =
+                    rx_message->experimental_result_code =
                         OGS_DIAM_RX_DIAMETER_FILTER_RESTRICTIONS;
                     ogs_error("install_flow() failed");
                     goto out;
@@ -1364,7 +1350,7 @@ int pcrf_gx_send_rar(
                 count = ogs_pcc_rule_num_of_flow_equal_to_media(
                         pcc_rule, media_component);
                 if (count == -1) {
-                    rx_message->result_code =
+                    rx_message->experimental_result_code =
                         OGS_DIAM_RX_DIAMETER_FILTER_RESTRICTIONS;
                     ogs_error("matched_flow() failed");
                     goto out;
@@ -1376,7 +1362,7 @@ int pcrf_gx_send_rar(
                     rv = ogs_pcc_rule_install_flow_from_media(
                             pcc_rule, media_component);
                     if (rv != OGS_OK) {
-                        rx_message->result_code =
+                        rx_message->experimental_result_code =
                             OGS_DIAM_RX_DIAMETER_FILTER_RESTRICTIONS;
                         ogs_error("install_flow() failed");
                         goto out;
@@ -1387,7 +1373,7 @@ int pcrf_gx_send_rar(
             /* Update QoS */
             rv = ogs_pcc_rule_update_qos_from_media(pcc_rule, media_component);
             if (rv != OGS_OK) {
-                rx_message->result_code =
+                rx_message->experimental_result_code =
                     OGS_DIAM_RX_DIAMETER_REQUESTED_SERVICE_NOT_AUTHORIZED;
                 ogs_error("update_qos() failed");
                 goto out;

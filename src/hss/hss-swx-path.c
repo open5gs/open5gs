@@ -72,6 +72,7 @@ static int hss_ogs_diam_swx_mar_cb(struct msg **msg, struct avp *avp,
 {
     int rv, ret;
     uint32_t result_code = 0;
+    uint32_t experimental_result_code = 0;
     struct msg *ans = NULL, *qry = NULL;
     struct avp *sip_auth_data_item_avp = NULL;
     struct avp *authentication_scheme_avp = NULL;
@@ -210,7 +211,7 @@ static int hss_ogs_diam_swx_mar_cb(struct msg **msg, struct avp *avp,
             OGS_DIAM_SWX_AUTH_SCHEME_EAP_AKA) != 0) {
         ogs_error("Authentication-Scheme[%s] is not supported",
                     authentication_scheme);
-        result_code = OGS_DIAM_CX_ERROR_AUTH_SCHEME_NOT_SUPPORTED;
+        experimental_result_code = OGS_DIAM_CX_ERROR_AUTH_SCHEME_NOT_SUPPORTED;
         error_occurred = 1;
         goto out;
     }
@@ -219,7 +220,7 @@ static int hss_ogs_diam_swx_mar_cb(struct msg **msg, struct avp *avp,
     rv = hss_db_auth_info(imsi_bcd, &auth_info);
     if (rv != OGS_OK) {
         ogs_error("Cannot get IMS-Data for IMSI: %s", imsi_bcd);
-        result_code = OGS_DIAM_CX_ERROR_USER_UNKNOWN;
+        experimental_result_code = OGS_DIAM_CX_ERROR_USER_UNKNOWN;
         error_occurred = 1;
         goto out;
     }
@@ -272,7 +273,8 @@ static int hss_ogs_diam_swx_mar_cb(struct msg **msg, struct avp *avp,
                 ogs_log_print(OGS_LOG_ERROR, "SQN: ");
                 ogs_log_hexdump(OGS_LOG_ERROR, sqn, OGS_SQN_LEN);
 
-                result_code = OGS_DIAM_CX_ERROR_AUTH_SCHEME_NOT_SUPPORTED;
+                experimental_result_code =
+                        OGS_DIAM_CX_ERROR_AUTH_SCHEME_NOT_SUPPORTED;
                 error_occurred = 1;
                 goto out;
             }
@@ -282,7 +284,7 @@ static int hss_ogs_diam_swx_mar_cb(struct msg **msg, struct avp *avp,
     rv = hss_db_update_sqn(imsi_bcd, auth_info.rand, auth_info.sqn);
     if (rv != OGS_OK) {
         ogs_error("Cannot update rand and sqn for IMSI: %s", imsi_bcd);
-        result_code = OGS_DIAM_CX_ERROR_IN_ASSIGNMENT_TYPE;
+        experimental_result_code = OGS_DIAM_CX_ERROR_IN_ASSIGNMENT_TYPE;
         error_occurred = 1;
         goto out;
     }
@@ -290,7 +292,7 @@ static int hss_ogs_diam_swx_mar_cb(struct msg **msg, struct avp *avp,
     rv = hss_db_increment_sqn(imsi_bcd);
     if (rv != OGS_OK) {
         ogs_error("Cannot increment sqn for IMSI: %s", imsi_bcd);
-        result_code = OGS_DIAM_CX_ERROR_IN_ASSIGNMENT_TYPE;
+        experimental_result_code = OGS_DIAM_CX_ERROR_IN_ASSIGNMENT_TYPE;
         error_occurred = 1;
         goto out;
     }
@@ -584,9 +586,7 @@ out:
                 ans, OGS_DIAM_SWX_APPLICATION_ID);
 
         /* Set the result, Origin-Host and Origin-Realm AVPs */
-        if (result_code != 0) {
-            ret = ogs_diam_message_result_code_set(ans, result_code);
-        }
+        hss_fd_set_result(ans, result_code, experimental_result_code);
 
         /* Set the User-Name AVP */
         if (user_name) {
@@ -636,6 +636,7 @@ static int hss_ogs_diam_swx_sar_cb(struct msg **msg, struct avp *avp,
 {
     int rv, ret;
     uint32_t result_code = 0;
+    uint32_t experimental_result_code = 0;
     int error_occurred = 0;
 
     struct msg *ans = NULL, *qry = NULL;
@@ -720,7 +721,7 @@ static int hss_ogs_diam_swx_sar_cb(struct msg **msg, struct avp *avp,
     rv = hss_db_subscription_data(imsi_bcd, &subscription_data);
     if (rv != OGS_OK) {
         ogs_error("Cannot get Subscription-Data for IMSI:'%s'", imsi_bcd);
-        result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
+        experimental_result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
         error_occurred = 1;
         goto out;
     }
@@ -984,14 +985,16 @@ static int hss_ogs_diam_swx_sar_cb(struct msg **msg, struct avp *avp,
 
         if (!slice_data) {
             ogs_error("[%s] Cannot find S-NSSAI", imsi_bcd);
-            result_code = OGS_DIAM_S6A_ERROR_UNKNOWN_EPS_SUBSCRIPTION;
+            experimental_result_code =
+                    OGS_DIAM_S6A_ERROR_UNKNOWN_EPS_SUBSCRIPTION;
             error_occurred = 1;
             goto out;
         }
 
         if (!slice_data->num_of_session) {
             ogs_error("[%s] No PDN", imsi_bcd);
-            result_code = OGS_DIAM_S6A_ERROR_UNKNOWN_EPS_SUBSCRIPTION;
+            experimental_result_code =
+                    OGS_DIAM_S6A_ERROR_UNKNOWN_EPS_SUBSCRIPTION;
             error_occurred = 1;
             goto out;
         }
@@ -1704,9 +1707,7 @@ out:
                 ans, OGS_DIAM_SWX_APPLICATION_ID);
 
         /* Set the result, Origin-Host and Origin-Realm AVPs */
-        if (result_code != 0) {
-            ret = ogs_diam_message_result_code_set(ans, result_code);
-        }
+        hss_fd_set_result(ans, result_code, experimental_result_code);
 
         /* Set the Auth-Session-State AVP */
         ret = fd_msg_avp_new(ogs_diam_auth_session_state, 0, &avp);

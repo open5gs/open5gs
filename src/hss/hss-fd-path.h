@@ -80,6 +80,8 @@ typedef struct hss_diam_stats_s {
 
 int hss_fd_init(void);
 void hss_fd_final(void);
+void hss_fd_set_result(struct msg *ans,
+        uint32_t result_code, uint32_t experimental_result_code);
 
 int hss_s6a_init(void);
 void hss_s6a_final(void);

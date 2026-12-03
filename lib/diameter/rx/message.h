@@ -137,6 +137,7 @@ typedef struct ogs_diam_rx_message_s {
 #define OGS_DIAM_RX_DIAMETER_UNAUTHORIZED_SPONSORED_DATA_CONNECTIVITY 5067
 #define OGS_DIAM_RX_DIAMETER_TEMPORARY_NETWORK_FAILURE          5068
     uint32_t          result_code;
+    uint32_t          experimental_result_code;
 
     ogs_ims_data_t    ims_data;
 } ogs_diam_rx_message_t;

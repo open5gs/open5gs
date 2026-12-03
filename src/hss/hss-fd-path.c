@@ -109,3 +109,22 @@ void hss_fd_final(void)
 
     ogs_diam_final();
 }
+
+void hss_fd_set_result(struct msg *ans,
+        uint32_t result_code, uint32_t experimental_result_code)
+{
+    int ret;
+
+    /* The same number can mean different things in the two AVPs. */
+    if (result_code) {
+        ret = ogs_diam_message_result_code_set(ans, result_code);
+        if (ret != 0)
+            ogs_error("Failed to set Result-Code [%u]", result_code);
+    } else if (experimental_result_code) {
+        ret = ogs_diam_message_experimental_rescode_set(
+                ans, experimental_result_code);
+        if (ret != 0)
+            ogs_error("Failed to set Experimental-Result [%u]",
+                    experimental_result_code);
+    }
+}
