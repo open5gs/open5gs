@@ -69,7 +69,8 @@ static test_bearer_t *test_af_complete_qos_flow_modify(
     return qos_flow;
 }
 
-static void test_af_qos_reference_setup(abts_case *tc, const char *msin,
+static void test_af_qos_reference_setup_doc(abts_case *tc,
+        const char *msin, bson_t *(*new_doc)(test_ue_t *test_ue),
         test_ue_t **test_ue, test_sess_t **sess, af_sess_t **af_sess,
         ogs_socknode_t **ngap, ogs_socknode_t **gtpu)
 {
@@ -124,7 +125,7 @@ static void test_af_qos_reference_setup(abts_case *tc, const char *msin,
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(*test_ue, recvbuf);
 
-    doc = test_db_new_ims(*test_ue);
+    doc = new_doc(*test_ue);
     ABTS_PTR_NOTNULL(tc, doc);
     ABTS_INT_EQUAL(tc, OGS_OK, test_db_insert_ue(*test_ue, doc));
 
@@ -294,6 +295,14 @@ static void test_af_qos_reference_setup(abts_case *tc, const char *msin,
             af_nbsf_management_build_discover);
 
     ogs_msleep(100);
+}
+
+static void test_af_qos_reference_setup(abts_case *tc, const char *msin,
+        test_ue_t **test_ue, test_sess_t **sess, af_sess_t **af_sess,
+        ogs_socknode_t **ngap, ogs_socknode_t **gtpu)
+{
+    test_af_qos_reference_setup_doc(tc, msin, test_db_new_ims,
+            test_ue, sess, af_sess, ngap, gtpu);
 }
 
 static void test_af_qos_reference_delete(
@@ -4918,6 +4927,44 @@ static void test_media_type_application_func(abts_case *tc, void *data)
     test_af_qos_reference_cleanup(tc, test_ue, ngap, gtpu);
 }
 
+static void test_non_gbr_qos_reference_func(abts_case *tc, void *data)
+{
+    ogs_socknode_t *ngap = NULL;
+    ogs_socknode_t *gtpu = NULL;
+    test_ue_t *test_ue = NULL;
+    test_sess_t *sess = NULL;
+    test_bearer_t *qos_flow = NULL;
+    af_sess_t *af_sess = NULL;
+    af_npcf_policyauthorization_param_t af_param;
+
+    test_af_qos_reference_setup_doc(tc, "0000000015",
+            test_db_new_ims_non_gbr, &test_ue, &sess, &af_sess, &ngap, &gtpu);
+
+    /*
+     * qosReference "test-data" selects 5QI 9, whose PCC rule in the
+     * subscriber data has a GBR. No Authorized Guaranteed Data Rate is
+     * derived for a non-GBR 5QI (TS 29.513 Table 7.3.3-1 NOTE 6), so the
+     * QoS flow has no GBR QoS Flow Information.
+     */
+    memset(&af_param, 0, sizeof(af_param));
+    af_param.med_type = OpenAPI_media_type_AUDIO;
+    af_param.qos_reference = "test-data";
+    af_param.qos_type = 1;
+    af_param.flow_type = 99;
+
+    af_local_send_to_pcf(af_sess, &af_param,
+            af_npcf_policyauthorization_build_create);
+
+    qos_flow = test_af_complete_qos_flow_modify(tc, test_ue, sess, ngap);
+    ogs_assert(qos_flow);
+    ABTS_INT_EQUAL(tc, 9, qos_flow->qos.index);
+    ABTS_TRUE(tc, qos_flow->qos.gbr.downlink == 0);
+    ABTS_TRUE(tc, qos_flow->qos.gbr.uplink == 0);
+
+    test_af_qos_reference_delete(tc, test_ue, sess, af_sess, ngap);
+    test_af_qos_reference_cleanup(tc, test_ue, ngap, gtpu);
+}
+
 static void test_issue4672_func(abts_case *tc, void *data)
 {
     int rv;
@@ -5182,6 +5229,7 @@ abts_suite *test_af(abts_suite *suite)
     abts_run_test(suite, test12_func, NULL);
     abts_run_test(suite, test13_func, NULL);
     abts_run_test(suite, test_media_type_application_func, NULL);
+    abts_run_test(suite, test_non_gbr_qos_reference_func, NULL);
     abts_run_test(suite, test_issue4672_func, NULL);
     abts_run_test(suite, test_arp_update_func, NULL);
     abts_run_test(suite, test_issue4899_func, NULL);

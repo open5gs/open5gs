@@ -65,6 +65,13 @@ static void fill_qos_level_parameters(
 
     nonDynamic5QI->fiveQI = qos->index;
 
+    /*
+     * TS 38.413 9.3.1.12: GBR QoS Flow Information is present for GBR QoS
+     * flows only (TS 23.501 5.7.2.5).
+     */
+    if (ogs_qos_index_is_non_gbr(qos->index))
+        include_gbr = false;
+
     /* Optional GBR/MBR Information */
     if (include_gbr &&
         qos->mbr.downlink && qos->mbr.uplink &&

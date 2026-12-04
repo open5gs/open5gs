@@ -1425,6 +1425,17 @@ int ogs_pcc_rule_install_flow_from_media(
     return OGS_OK;
 }
 
+bool ogs_qos_index_is_non_gbr(uint8_t index)
+{
+    switch (index) {
+    case 5: case 6: case 7: case 8: case 9: case 10:
+    case 69: case 70: case 79: case 80:
+        return true;
+    default:
+        return false;
+    }
+}
+
 int ogs_pcc_rule_update_qos_from_media(
         ogs_pcc_rule_t *pcc_rule, ogs_media_component_t *media_component)
 {
