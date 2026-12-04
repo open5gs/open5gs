@@ -1539,8 +1539,7 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
         rv = ogs_queue_push(ogs_app()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
-            OGS_SESSION_DATA_FREE(&gx_message->session_data);
-            ogs_free(gx_message);
+            /* We still own gx_message and free it at out. */
             ogs_event_free(e);
             error = 1;
             result_code = OGS_DIAM_UNABLE_TO_COMPLY;
