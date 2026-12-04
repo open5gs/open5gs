@@ -262,6 +262,15 @@ typedef struct smf_bearer_s {
      */
     bool            ei_deactivation;
 
+    /*
+     * Set when a PCC rule removal has queued this QoS flow for an N4
+     * Session Modification with OGS_PFCP_MODIFY_REMOVE. The flow is freed
+     * when the UPF answers, so a second removal of the same PCC rule before
+     * that answer must not queue it again: both responses would walk the
+     * same flow and free it twice.
+     */
+    bool            remove_pending;
+
     uint32_t        pgw_s5u_teid;   /* PGW-S5U TEID */
     ogs_sockaddr_t  *pgw_s5u_addr;  /* PGW-S5U IPv4 */
     ogs_sockaddr_t  *pgw_s5u_addr6; /* PGW-S5U IPv6 */
