@@ -78,7 +78,11 @@ int main(int argc, const char *const argv[])
     atexit(terminate);
     test_app_run(argc, argv, "non3gpp.yaml", initialize);
 
-    parse_config();
+    rc = parse_config();
+    if (rc != OGS_OK) {
+        ogs_error("Failed to parse the non-3GPP test configuration");
+        return rc;
+    }
 
     for (i = 0; alltests[i].func; i++)
         suite = alltests[i].func(suite);
@@ -113,19 +117,28 @@ int parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (!strcmp(root_key, "smf")) {
             ogs_yaml_iter_t smf_iter;
             ogs_yaml_iter_recurse(&root_iter, &smf_iter);
             while (ogs_yaml_iter_next(&smf_iter)) {
                 const char *smf_key = ogs_yaml_iter_key(&smf_iter);
-                ogs_assert(smf_key);
+                if (!smf_key) {
+                    ogs_error("Invalid key in smf");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(smf_key, "gtpc")) {
                     ogs_yaml_iter_t gtpc_iter;
                     ogs_yaml_iter_recurse(&smf_iter, &gtpc_iter);
                     while (ogs_yaml_iter_next(&gtpc_iter)) {
                         const char *gtpc_key = ogs_yaml_iter_key(&gtpc_iter);
-                        ogs_assert(gtpc_key);
+                        if (!gtpc_key) {
+                            ogs_error("Invalid key in smf.gtpc");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(gtpc_key, "server")) {
                             ogs_yaml_iter_t server_array, server_iter;
                             ogs_yaml_iter_recurse(&gtpc_iter, &server_array);
@@ -155,11 +168,20 @@ int parse_config(void)
                                 while (ogs_yaml_iter_next(&server_iter)) {
                                     const char *server_key =
                                         ogs_yaml_iter_key(&server_iter);
-                                    ogs_assert(server_key);
+                                    if (!server_key) {
+                                        ogs_error("Invalid key in "
+                                                "smf.gtpc.server");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(server_key, "family")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) family = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Invalid "
+                                                    "smf.gtpc.server.family");
+                                            return OGS_ERROR;
+                                        }
+                                        family = atoi(v);
                                         if (family != AF_UNSPEC &&
                                             family != AF_INET &&
                                             family != AF_INET6) {
@@ -172,11 +194,13 @@ int parse_config(void)
                                         }
                                     } else if (!strcmp(server_key, "address")) {
                                         ogs_yaml_iter_t hostname_iter;
-                                        ogs_yaml_iter_recurse(&server_iter,
-                                                &hostname_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                    &hostname_iter) !=
-                                                YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                &server_iter, &hostname_iter) !=
+                                                OGS_OK) {
+                                            ogs_error("Invalid "
+                                                    "smf.gtpc.server.address");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             if (ogs_yaml_iter_type(
@@ -198,7 +222,12 @@ int parse_config(void)
                                     } else if (!strcmp(server_key, "port")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) port = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Invalid "
+                                                    "smf.gtpc.server.port");
+                                            return OGS_ERROR;
+                                        }
+                                        port = atoi(v);
                                     } else
                                         ogs_warn("unknown key `%s`",
                                                 server_key);

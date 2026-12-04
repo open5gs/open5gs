@@ -514,10 +514,88 @@ out:
     test_conn_close(&conn);
 }
 
+static void server_config_func(abts_case *tc, void *data)
+{
+    static const struct {
+        const char *yaml;
+        int result;
+    } cases[] = {
+        { "server: [{address: 127.0.0.5, port: {value: 7777}}]", OGS_ERROR },
+        { "server: {port: [7777]}", OGS_ERROR },
+        { "server: {verify_client: [false]}", OGS_ERROR },
+        { "server: {[port]: 7777}", OGS_ERROR },
+        { "server: {address: {value: 127.0.0.5}}", OGS_ERROR },
+        { "server: {address: [127.0.0.5, [127.0.0.6]]}", OGS_ERROR },
+        { "server: {scheme: http, address: 127.0.0.5, port: 7777}", OGS_OK },
+        { "server: [{scheme: http, address: [127.0.0.5], port: 7777}]",
+            OGS_OK },
+    };
+    ogs_sbi_server_actions_t saved_actions = ogs_sbi_server_actions;
+    uint64_t saved_nf_pool = ogs_app()->pool.nf;
+    ogs_log_level_e app_level = ogs_log_get_domain_level(__ogs_app_domain);
+    ogs_log_level_e sbi_level = ogs_log_get_domain_level(__ogs_sbi_domain);
+    unsigned int i;
+
+    /* Parse real server entries without starting a listener. */
+    ogs_app()->pool.nf = 1;
+    ogs_sbi_server_init(1, 1);
+
+    for (i = 0; i < OGS_ARRAY_SIZE(cases); i++) {
+        yaml_parser_t parser;
+        yaml_document_t document;
+        ogs_yaml_iter_t iter;
+        ogs_sbi_server_t *server;
+        int rv;
+
+        rv = yaml_parser_initialize(&parser);
+        ABTS_TRUE(tc, rv);
+        if (!rv)
+            break;
+        yaml_parser_set_input_string(&parser,
+                (const unsigned char *)cases[i].yaml, strlen(cases[i].yaml));
+        rv = yaml_parser_load(&parser, &document);
+        yaml_parser_delete(&parser);
+        ABTS_TRUE(tc, rv);
+        if (!rv)
+            break;
+
+        ogs_yaml_iter_init(&iter, &document);
+        rv = ogs_yaml_iter_next(&iter);
+        ABTS_TRUE(tc, rv);
+        if (rv) {
+            if (cases[i].result == OGS_ERROR) {
+                if (app_level >= OGS_LOG_ERROR && app_level < OGS_LOG_DEBUG)
+                    ogs_log_set_domain_level(__ogs_app_domain, OGS_LOG_FATAL);
+                if (sbi_level >= OGS_LOG_ERROR && sbi_level < OGS_LOG_DEBUG)
+                    ogs_log_set_domain_level(__ogs_sbi_domain, OGS_LOG_FATAL);
+            }
+            rv = ogs_sbi_context_parse_server_config(&iter, NULL);
+            ogs_log_set_domain_level(__ogs_app_domain, app_level);
+            ogs_log_set_domain_level(__ogs_sbi_domain, sbi_level);
+            ABTS_INT_EQUAL(tc, cases[i].result, rv);
+
+            server = ogs_sbi_server_first();
+            if (cases[i].result == OGS_OK) {
+                ABTS_PTR_NOTNULL(tc, server);
+                if (server)
+                    ABTS_INT_EQUAL(tc, 7777, OGS_PORT(server->node.addr));
+            } else
+                ABTS_PTR_EQUAL(tc, NULL, server);
+            ogs_sbi_server_remove_all();
+        }
+        yaml_document_delete(&document);
+    }
+
+    ogs_sbi_server_final();
+    ogs_app()->pool.nf = saved_nf_pool;
+    ogs_sbi_server_actions = saved_actions;
+}
+
 abts_suite *test_sbi_server(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
 
+    abts_run_test(suite, server_config_func, NULL);
     abts_run_test(suite, deferred_data_func, NULL);
     abts_run_test(suite, second_response_func, NULL);
     abts_run_test(suite, partial_data_func, NULL);

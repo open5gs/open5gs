@@ -20,6 +20,10 @@
 #include "ogs-sctp.h"
 #include "ogs-app.h"
 
+/* Local configuration can fail before the SCTP log domain is installed. */
+#undef OGS_LOG_DOMAIN
+#define OGS_LOG_DOMAIN __ogs_app_domain
+
 int app_initialize(const char *const argv[])
 {
     int rv;

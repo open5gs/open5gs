@@ -238,30 +238,47 @@ int ogs_sbi_context_parse_config(
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (local && !strcmp(root_key, local) &&
             idx++ == ogs_app()->config_section_id) {
             ogs_yaml_iter_t local_iter;
             ogs_yaml_iter_recurse(&root_iter, &local_iter);
             while (ogs_yaml_iter_next(&local_iter)) {
                 const char *local_key = ogs_yaml_iter_key(&local_iter);
-                ogs_assert(local_key);
+                if (!local_key) {
+                    ogs_error("Invalid key in %s", local);
+                    return OGS_ERROR;
+                }
                 if (!strcmp(local_key, "default")) {
                     ogs_yaml_iter_t default_iter;
                     ogs_yaml_iter_recurse(&local_iter, &default_iter);
                     while (ogs_yaml_iter_next(&default_iter)) {
                         const char *default_key =
                             ogs_yaml_iter_key(&default_iter);
-                        ogs_assert(default_key);
+                        if (!default_key) {
+                            ogs_error("Invalid key in default");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(default_key, "interface")) {
-                           self.local_if = ogs_yaml_iter_value(&default_iter);
+                            const char *v = ogs_yaml_iter_value(&default_iter);
+                            if (!v) {
+                                ogs_error("Cannot read default.interface");
+                                return OGS_ERROR;
+                            }
+                            self.local_if = v;
                         } else if (!strcmp(default_key, "tls")) {
                             ogs_yaml_iter_t tls_iter;
                             ogs_yaml_iter_recurse(&default_iter, &tls_iter);
                             while (ogs_yaml_iter_next(&tls_iter)) {
                                 const char *tls_key =
                                     ogs_yaml_iter_key(&tls_iter);
-                                ogs_assert(tls_key);
+                                if (!tls_key) {
+                                    ogs_error("Invalid key in default.tls");
+                                    return OGS_ERROR;
+                                }
                                 if (!strcmp(tls_key, "server")) {
                                     ogs_yaml_iter_t server_iter;
                                     ogs_yaml_iter_recurse(
@@ -269,50 +286,87 @@ int ogs_sbi_context_parse_config(
                                     while (ogs_yaml_iter_next(&server_iter)) {
                                         const char *server_key =
                                             ogs_yaml_iter_key(&server_iter);
-                                        ogs_assert(server_key);
+                                        if (!server_key) {
+                                            ogs_error("Invalid key in "
+                                                    "default.tls.server");
+                                            return OGS_ERROR;
+                                        }
                                         if (!strcmp(server_key, "scheme")) {
                                             const char *v = ogs_yaml_iter_value(
                                                     &server_iter);
-                                            if (v) {
-                                                if (!ogs_strcasecmp(
-                                                            v, "https"))
-                                                    self.tls.server.scheme =
-                                                    OpenAPI_uri_scheme_https;
-                                                else if (!ogs_strcasecmp(
-                                                            v, "http"))
-                                                    self.tls.server.scheme =
-                                                    OpenAPI_uri_scheme_http;
-                                                else
-                                                    ogs_warn(
-                                                        "unknown scheme `%s`",
-                                                        v);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.server.%s",
+                                                        server_key);
+                                                return OGS_ERROR;
                                             }
+                                            if (!ogs_strcasecmp(v, "https"))
+                                                self.tls.server.scheme =
+                                                    OpenAPI_uri_scheme_https;
+                                            else if (!ogs_strcasecmp(
+                                                        v, "http"))
+                                                self.tls.server.scheme =
+                                                    OpenAPI_uri_scheme_http;
+                                            else
+                                                ogs_warn("unknown scheme "
+                                                        "`%s`", v);
                                         } else if (!strcmp(server_key,
                                                     "private_key")) {
-                                            self.tls.server.private_key =
-                                                ogs_yaml_iter_value(
-                                                        &server_iter);
+                                            const char *v = ogs_yaml_iter_value(
+                                                    &server_iter);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.server.%s",
+                                                        server_key);
+                                                return OGS_ERROR;
+                                            }
+                                            self.tls.server.private_key = v;
                                         } else if (!strcmp(server_key,
                                                     "cert")) {
-                                            self.tls.server.cert =
-                                                ogs_yaml_iter_value(
-                                                        &server_iter);
+                                            const char *v = ogs_yaml_iter_value(
+                                                    &server_iter);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.server.%s",
+                                                        server_key);
+                                                return OGS_ERROR;
+                                            }
+                                            self.tls.server.cert = v;
                                         } else if (!strcmp(server_key,
                                                     "sslkeylogfile")) {
-                                            self.tls.server.sslkeylog =
-                                                ogs_yaml_iter_value(
-                                                        &server_iter);
+                                            const char *v = ogs_yaml_iter_value(
+                                                    &server_iter);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.server.%s",
+                                                        server_key);
+                                                return OGS_ERROR;
+                                            }
+                                            self.tls.server.sslkeylog = v;
                                         } else if (!strcmp(server_key,
                                                     "verify_client")) {
+                                            int enabled = ogs_yaml_iter_bool(
+                                                    &server_iter);
+                                            if (enabled == OGS_ERROR) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.server.%s",
+                                                        server_key);
+                                                return OGS_ERROR;
+                                            }
                                             self.tls.server.verify_client =
-                                                ogs_yaml_iter_bool(
-                                                        &server_iter);
+                                                enabled;
                                         } else if (!strcmp(server_key,
                                                     "verify_client_cacert")) {
+                                            const char *v = ogs_yaml_iter_value(
+                                                    &server_iter);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.server.%s",
+                                                        server_key);
+                                                return OGS_ERROR;
+                                            }
                                             self.tls.server.
-                                                verify_client_cacert =
-                                                    ogs_yaml_iter_value(
-                                                        &server_iter);
+                                                verify_client_cacert = v;
                                         }
                                     }
                                 } else if (!strcmp(tls_key, "client")) {
@@ -322,50 +376,86 @@ int ogs_sbi_context_parse_config(
                                     while (ogs_yaml_iter_next(&client_iter)) {
                                         const char *client_key =
                                             ogs_yaml_iter_key(&client_iter);
-                                        ogs_assert(client_key);
+                                        if (!client_key) {
+                                            ogs_error("Invalid key in "
+                                                    "default.tls.client");
+                                            return OGS_ERROR;
+                                        }
                                         if (!strcmp(client_key, "scheme")) {
                                             const char *v = ogs_yaml_iter_value(
                                                     &client_iter);
-                                            if (v) {
-                                                if (!ogs_strcasecmp(
-                                                            v, "https"))
-                                                    self.tls.client.scheme =
-                                                    OpenAPI_uri_scheme_https;
-                                                else if (!ogs_strcasecmp(
-                                                            v, "http"))
-                                                    self.tls.client.scheme =
-                                                    OpenAPI_uri_scheme_http;
-                                                else
-                                                    ogs_warn(
-                                                        "unknown scheme `%s`",
-                                                        v);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.client.%s",
+                                                        client_key);
+                                                return OGS_ERROR;
                                             }
+                                            if (!ogs_strcasecmp(v, "https"))
+                                                self.tls.client.scheme =
+                                                    OpenAPI_uri_scheme_https;
+                                            else if (!ogs_strcasecmp(
+                                                        v, "http"))
+                                                self.tls.client.scheme =
+                                                    OpenAPI_uri_scheme_http;
+                                            else
+                                                ogs_warn("unknown scheme "
+                                                        "`%s`", v);
                                         } else if (!strcmp(client_key,
                                                     "insecure_skip_verify")) {
+                                            int enabled = ogs_yaml_iter_bool(
+                                                    &client_iter);
+                                            if (enabled == OGS_ERROR) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.client.%s",
+                                                        client_key);
+                                                return OGS_ERROR;
+                                            }
                                             self.tls.client.
-                                                insecure_skip_verify =
-                                                    ogs_yaml_iter_bool(
-                                                        &client_iter);
+                                                insecure_skip_verify = enabled;
                                         } else if (!strcmp(client_key,
                                                     "cacert")) {
-                                            self.tls.client.cacert =
-                                                ogs_yaml_iter_value(
-                                                        &client_iter);
+                                            const char *v = ogs_yaml_iter_value(
+                                                    &client_iter);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.client.%s",
+                                                        client_key);
+                                                return OGS_ERROR;
+                                            }
+                                            self.tls.client.cacert = v;
                                         } else if (!strcmp(client_key,
                                                     "client_private_key")) {
-                                            self.tls.client.private_key =
-                                                ogs_yaml_iter_value(
-                                                        &client_iter);
+                                            const char *v = ogs_yaml_iter_value(
+                                                    &client_iter);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.client.%s",
+                                                        client_key);
+                                                return OGS_ERROR;
+                                            }
+                                            self.tls.client.private_key = v;
                                         } else if (!strcmp(client_key,
                                                     "client_cert")) {
-                                            self.tls.client.cert =
-                                                ogs_yaml_iter_value(
-                                                        &client_iter);
+                                            const char *v = ogs_yaml_iter_value(
+                                                    &client_iter);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.client.%s",
+                                                        client_key);
+                                                return OGS_ERROR;
+                                            }
+                                            self.tls.client.cert = v;
                                         } else if (!strcmp(client_key,
                                                     "client_sslkeylogfile")) {
-                                            self.tls.client.sslkeylog =
-                                                ogs_yaml_iter_value(
-                                                        &client_iter);
+                                            const char *v = ogs_yaml_iter_value(
+                                                    &client_iter);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "default.tls.client.%s",
+                                                        client_key);
+                                                return OGS_ERROR;
+                                            }
+                                            self.tls.client.sslkeylog = v;
                                         }
                                     }
                                 }
@@ -381,20 +471,29 @@ int ogs_sbi_context_parse_config(
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (local && !strcmp(root_key, local) &&
             idx++ == ogs_app()->config_section_id) {
             ogs_yaml_iter_t local_iter;
             ogs_yaml_iter_recurse(&root_iter, &local_iter);
             while (ogs_yaml_iter_next(&local_iter)) {
                 const char *local_key = ogs_yaml_iter_key(&local_iter);
-                ogs_assert(local_key);
+                if (!local_key) {
+                    ogs_error("Invalid key in %s", local);
+                    return OGS_ERROR;
+                }
                 if (!strcmp(local_key, "sbi")) {
                     ogs_yaml_iter_t sbi_iter;
                     ogs_yaml_iter_recurse(&local_iter, &sbi_iter);
                     while (ogs_yaml_iter_next(&sbi_iter)) {
                         const char *sbi_key = ogs_yaml_iter_key(&sbi_iter);
-                        ogs_assert(sbi_key);
+                        if (!sbi_key) {
+                            ogs_error("Invalid key in sbi");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(sbi_key, "server")) {
                             rv = ogs_sbi_context_parse_server_config(
                                     &sbi_iter, NULL);
@@ -409,7 +508,10 @@ int ogs_sbi_context_parse_config(
                             while (ogs_yaml_iter_next(&client_iter)) {
                                 const char *client_key =
                                     ogs_yaml_iter_key(&client_iter);
-                                ogs_assert(client_key);
+                                if (!client_key) {
+                                    ogs_error("Invalid key in sbi.client");
+                                    return OGS_ERROR;
+                                }
                                 if (ogs_global_conf()->
                                         parameter.no_nrf == false &&
                                     nrf && !strcmp(client_key, nrf)) {
@@ -518,6 +620,11 @@ int ogs_sbi_context_parse_config(
                                         const char *del_key =
                                             ogs_yaml_iter_key(
                                                 &delegated_iter);
+                                        if (!del_key) {
+                                            ogs_error("Invalid key in "
+                                                    "sbi.client.delegated");
+                                            return OGS_ERROR;
+                                        }
                                         if (!strcmp(del_key, "nrf")) {
                                             ogs_yaml_iter_t nrf_iter;
                                             ogs_yaml_iter_recurse(
@@ -527,10 +634,22 @@ int ogs_sbi_context_parse_config(
                                                 const char *nrf_key =
                                                     ogs_yaml_iter_key(
                                                         &nrf_iter);
+                                                if (!nrf_key) {
+                                                    ogs_error("Invalid key in "
+                                                        "sbi.client.delegated."
+                                                        "nrf");
+                                                    return OGS_ERROR;
+                                                }
                                                 const char *nrf_val =
                                                     ogs_yaml_iter_value(
                                                         &nrf_iter);
-                                                ogs_assert(nrf_key);
+                                                if (!nrf_val) {
+                                                    ogs_error("Cannot read "
+                                                        "sbi.client.delegated."
+                                                        "nrf.%s",
+                                                            nrf_key);
+                                                    return OGS_ERROR;
+                                                }
 
                                                 if (!strcmp(nrf_key,"nfm")) {
                                                     if (!strcmp(nrf_val,"no")) {
@@ -582,10 +701,22 @@ int ogs_sbi_context_parse_config(
                                                 const char *scp_key =
                                                     ogs_yaml_iter_key(
                                                         &scp_iter);
+                                                if (!scp_key) {
+                                                    ogs_error("Invalid key in "
+                                                        "sbi.client.delegated."
+                                                        "scp");
+                                                    return OGS_ERROR;
+                                                }
                                                 const char *scp_val =
                                                     ogs_yaml_iter_value(
                                                         &scp_iter);
-                                                ogs_assert(scp_key);
+                                                if (!scp_val) {
+                                                    ogs_error("Cannot read "
+                                                        "sbi.client.delegated."
+                                                        "scp.%s",
+                                                            scp_key);
+                                                    return OGS_ERROR;
+                                                }
 
                                                 if (!strcmp(scp_key,"next")) {
                                                     if (!strcmp(scp_val,"no")) {
@@ -622,9 +753,11 @@ int ogs_sbi_context_parse_config(
                     }
                 } else if (!strcmp(local_key, "service_name")) {
                     ogs_yaml_iter_t service_name_iter;
-                    ogs_yaml_iter_recurse(&local_iter, &service_name_iter);
-                    ogs_assert(ogs_yaml_iter_type(
-                                &service_name_iter) != YAML_MAPPING_NODE);
+                    if (ogs_yaml_iter_recurse_values(
+                                &local_iter, &service_name_iter) != OGS_OK) {
+                        ogs_error("Cannot read service_name");
+                        return OGS_ERROR;
+                    }
 
                     do {
                         const char *v = NULL;
@@ -636,7 +769,7 @@ int ogs_sbi_context_parse_config(
                         }
 
                         v = ogs_yaml_iter_value(&service_name_iter);
-                        if (v && strlen(v)) {
+                        if (strlen(v)) {
                             OpenAPI_service_name_e name =
                                 OpenAPI_service_name_FromString((char *)v);
                             if (name)
@@ -684,21 +817,32 @@ int ogs_sbi_context_parse_hnet_config(ogs_yaml_iter_t *root_iter)
 
         while (ogs_yaml_iter_next(&hnet_iter)) {
             const char *hnet_key = ogs_yaml_iter_key(&hnet_iter);
-            ogs_assert(hnet_key);
+            if (!hnet_key) {
+                ogs_error("Invalid key in hnet");
+                return OGS_ERROR;
+            }
             if (!strcmp(hnet_key, "id")) {
                 const char *v = ogs_yaml_iter_value(&hnet_iter);
-                if (v) {
-                    if (atoi(v) >= 1 && atoi(v) <= 254)
-                        id = atoi(v);
+                if (!v) {
+                    ogs_error("Cannot read hnet.id");
+                    return OGS_ERROR;
                 }
+                if (atoi(v) >= 1 && atoi(v) <= 254)
+                    id = atoi(v);
             } else if (!strcmp(hnet_key, "scheme")) {
                 const char *v = ogs_yaml_iter_value(&hnet_iter);
-                if (v) {
-                    if (atoi(v) == 1 || atoi(v) == 2)
-                        scheme = atoi(v);
+                if (!v) {
+                    ogs_error("Cannot read hnet.scheme");
+                    return OGS_ERROR;
                 }
+                if (atoi(v) == 1 || atoi(v) == 2)
+                    scheme = atoi(v);
             } else if (!strcmp(hnet_key, "key")) {
                 filename = ogs_yaml_iter_value(&hnet_iter);
+                if (!filename) {
+                    ogs_error("Cannot read hnet.key");
+                    return OGS_ERROR;
+                }
             } else
                 ogs_warn("unknown key `%s`", hnet_key);
         }
@@ -744,8 +888,15 @@ int ogs_sbi_context_parse_server_config(
     OpenAPI_uri_scheme_e scheme = OpenAPI_uri_scheme_NULL;
     ogs_list_t list, list6;
     ogs_socknode_t *node = NULL, *node6 = NULL;
+    const char *section = "sbi.server";
 
     ogs_assert(parent);
+
+    /* SEPP uses the same server parser for its N32 interfaces. */
+    if (interface && !strcmp(interface, OGS_SBI_INTERFACE_NAME_SEPP))
+        section = "n32.server";
+    else if (interface && !strcmp(interface, OGS_SBI_INTERFACE_NAME_N32F))
+        section = "n32.server.n32f";
 
     ogs_yaml_iter_t server_iter, server_array;
     ogs_yaml_iter_recurse(parent, &server_array);
@@ -781,7 +932,10 @@ int ogs_sbi_context_parse_server_config(
 
         while (ogs_yaml_iter_next(&server_iter)) {
             const char *server_key = ogs_yaml_iter_key(&server_iter);
-            ogs_assert(server_key);
+            if (!server_key) {
+                ogs_error("Invalid key in %s", section);
+                return OGS_ERROR;
+            }
             if (!strcmp(server_key, OGS_SBI_INTERFACE_NAME_N32F)) {
                 rv = ogs_sbi_context_parse_server_config(
                         &server_iter, server_key);
@@ -792,7 +946,11 @@ int ogs_sbi_context_parse_server_config(
                 }
             } else if (!strcmp(server_key, "family")) {
                 const char *v = ogs_yaml_iter_value(&server_iter);
-                if (v) family = atoi(v);
+                if (!v) {
+                    ogs_error("Cannot read %s.family", section);
+                    return OGS_ERROR;
+                }
+                family = atoi(v);
                 if (family != AF_UNSPEC && family != AF_INET &&
                     family != AF_INET6) {
                     ogs_warn("Ignore family(%d) : AF_UNSPEC(%d), "
@@ -802,9 +960,11 @@ int ogs_sbi_context_parse_server_config(
                 }
             } else if (!strcmp(server_key, "address")) {
                 ogs_yaml_iter_t hostname_iter;
-                ogs_yaml_iter_recurse(&server_iter, &hostname_iter);
-                ogs_assert(ogs_yaml_iter_type(
-                            &hostname_iter) != YAML_MAPPING_NODE);
+                if (ogs_yaml_iter_recurse_values(
+                            &server_iter, &hostname_iter) != OGS_OK) {
+                    ogs_error("Cannot read %s.address", section);
+                    return OGS_ERROR;
+                }
 
                 do {
                     if (ogs_yaml_iter_type(
@@ -819,9 +979,11 @@ int ogs_sbi_context_parse_server_config(
                             &hostname_iter) == YAML_SEQUENCE_NODE);
             } else if (!strcmp(server_key, "advertise")) {
                 ogs_yaml_iter_t advertise_iter;
-                ogs_yaml_iter_recurse(&server_iter, &advertise_iter);
-                ogs_assert(ogs_yaml_iter_type(
-                            &advertise_iter) != YAML_MAPPING_NODE);
+                if (ogs_yaml_iter_recurse_values(
+                            &server_iter, &advertise_iter) != OGS_OK) {
+                    ogs_error("Cannot read %s.advertise", section);
+                    return OGS_ERROR;
+                }
 
                 do {
                     if (ogs_yaml_iter_type(
@@ -837,30 +999,60 @@ int ogs_sbi_context_parse_server_config(
                             &advertise_iter) == YAML_SEQUENCE_NODE);
             } else if (!strcmp(server_key, "port")) {
                 const char *v = ogs_yaml_iter_value(&server_iter);
-                if (v)
-                    port = atoi(v);
+                if (!v) {
+                    ogs_error("Cannot read %s.port", section);
+                    return OGS_ERROR;
+                }
+                port = atoi(v);
             } else if (!strcmp(server_key, "dev")) {
                 dev = ogs_yaml_iter_value(&server_iter);
+                if (!dev) {
+                    ogs_error("Cannot read %s.dev", section);
+                    return OGS_ERROR;
+                }
             } else if (!strcmp(server_key, "scheme")) {
                 const char *v = ogs_yaml_iter_value(&server_iter);
-                if (v) {
-                    if (!ogs_strcasecmp(v, "https"))
-                        scheme = OpenAPI_uri_scheme_https;
-                    else if (!ogs_strcasecmp(v, "http"))
-                        scheme = OpenAPI_uri_scheme_http;
-                    else
-                        ogs_warn("unknown scheme `%s`", v);
+                if (!v) {
+                    ogs_error("Cannot read %s.scheme", section);
+                    return OGS_ERROR;
                 }
+                if (!ogs_strcasecmp(v, "https"))
+                    scheme = OpenAPI_uri_scheme_https;
+                else if (!ogs_strcasecmp(v, "http"))
+                    scheme = OpenAPI_uri_scheme_http;
+                else
+                    ogs_warn("unknown scheme `%s`", v);
             } else if (!strcmp(server_key, "private_key")) {
                 private_key = ogs_yaml_iter_value(&server_iter);
+                if (!private_key) {
+                    ogs_error("Cannot read %s.private_key", section);
+                    return OGS_ERROR;
+                }
             } else if (!strcmp(server_key, "cert")) {
                 cert = ogs_yaml_iter_value(&server_iter);
+                if (!cert) {
+                    ogs_error("Cannot read %s.cert", section);
+                    return OGS_ERROR;
+                }
             } else if (!strcmp(server_key, "sslkeylogfile")) {
                 sslkeylog = ogs_yaml_iter_value(&server_iter);
+                if (!sslkeylog) {
+                    ogs_error("Cannot read %s.sslkeylogfile", section);
+                    return OGS_ERROR;
+                }
             } else if (!strcmp(server_key, "verify_client")) {
-                verify_client = ogs_yaml_iter_bool(&server_iter);
+                int enabled = ogs_yaml_iter_bool(&server_iter);
+                if (enabled == OGS_ERROR) {
+                    ogs_error("Cannot read %s.verify_client", section);
+                    return OGS_ERROR;
+                }
+                verify_client = enabled;
             } else if (!strcmp(server_key, "verify_client_cacert")) {
                 verify_client_cacert = ogs_yaml_iter_value(&server_iter);
+                if (!verify_client_cacert) {
+                    ogs_error("Cannot read %s.verify_client_cacert", section);
+                    return OGS_ERROR;
+                }
             } else if (!strcmp(server_key, "option")) {
                 rv = ogs_app_parse_sockopt_config(&server_iter, &option);
                 if (rv != OGS_OK) {
@@ -1095,13 +1287,22 @@ ogs_sbi_client_t *ogs_sbi_context_parse_client_config(ogs_yaml_iter_t *iter)
 
     while (ogs_yaml_iter_next(iter)) {
         const char *key = ogs_yaml_iter_key(iter);
-        ogs_assert(key);
+        if (!key) {
+            ogs_error("Invalid key in SBI client");
+            return NULL;
+        }
         if (!strcmp(key, "uri")) {
             uri = ogs_yaml_iter_value(iter);
+            if (!uri) {
+                ogs_error("Cannot read SBI client option uri");
+                return NULL;
+            }
         } else if (!strcmp(key, "resolve")) {
             ogs_yaml_iter_t resolve_iter;
-            ogs_yaml_iter_recurse(iter, &resolve_iter);
-            ogs_assert(ogs_yaml_iter_type(&resolve_iter) != YAML_MAPPING_NODE);
+            if (ogs_yaml_iter_recurse_values(iter, &resolve_iter) != OGS_OK) {
+                ogs_error("Cannot read SBI client option resolve");
+                return NULL;
+            }
 
             do {
                 if (ogs_yaml_iter_type(&resolve_iter) == YAML_SEQUENCE_NODE) {
@@ -1114,17 +1315,42 @@ ogs_sbi_client_t *ogs_sbi_context_parse_client_config(ogs_yaml_iter_t *iter)
             } while (ogs_yaml_iter_type(&resolve_iter) == YAML_SEQUENCE_NODE);
 
         } else if (!strcmp(key, "insecure_skip_verify")) {
-            insecure_skip_verify = ogs_yaml_iter_bool(iter);
+            int enabled = ogs_yaml_iter_bool(iter);
+            if (enabled == OGS_ERROR) {
+                ogs_error("Cannot read SBI client option insecure_skip_verify");
+                return NULL;
+            }
+            insecure_skip_verify = enabled;
         } else if (!strcmp(key, "cacert")) {
             cacert = ogs_yaml_iter_value(iter);
+            if (!cacert) {
+                ogs_error("Cannot read SBI client option cacert");
+                return NULL;
+            }
         } else if (!strcmp(key, "client_private_key")) {
             client_private_key = ogs_yaml_iter_value(iter);
+            if (!client_private_key) {
+                ogs_error("Cannot read SBI client option client_private_key");
+                return NULL;
+            }
         } else if (!strcmp(key, "client_cert")) {
             client_cert = ogs_yaml_iter_value(iter);
+            if (!client_cert) {
+                ogs_error("Cannot read SBI client option client_cert");
+                return NULL;
+            }
         } else if (!strcmp(key, "client_sslkeylogfile")) {
             client_sslkeylog = ogs_yaml_iter_value(iter);
+            if (!client_sslkeylog) {
+                ogs_error("Cannot read SBI client option client_sslkeylogfile");
+                return NULL;
+            }
         } else if (!strcmp(key, "interface")) {
             local_if = ogs_yaml_iter_value(iter);
+            if (!local_if) {
+                ogs_error("Cannot read SBI client option interface");
+                return NULL;
+            }
         }
     }
 

@@ -101,13 +101,19 @@ int nrf_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (!strcmp(root_key, "time")) {
             ogs_yaml_iter_t time_iter;
             ogs_yaml_iter_recurse(&root_iter, &time_iter);
             while (ogs_yaml_iter_next(&time_iter)) {
                 const char *time_key = ogs_yaml_iter_key(&time_iter);
-                ogs_assert(time_key);
+                if (!time_key) {
+                    ogs_error("Invalid key in time");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(time_key, "nf_instance")) {
                     ogs_yaml_iter_t sbi_iter;
                     ogs_yaml_iter_recurse(&time_iter, &sbi_iter);
@@ -115,11 +121,19 @@ int nrf_context_parse_config(void)
                     while (ogs_yaml_iter_next(&sbi_iter)) {
                         const char *sbi_key =
                             ogs_yaml_iter_key(&sbi_iter);
-                        ogs_assert(sbi_key);
+                        if (!sbi_key) {
+                            ogs_error("Invalid key in time.nf_instance");
+                            return OGS_ERROR;
+                        }
 
                         if (!strcmp(sbi_key, "heartbeat")) {
                             const char *v = ogs_yaml_iter_value(&sbi_iter);
-                            if (v) ogs_local_conf()->time.nf_instance.
+                            if (!v) {
+                                ogs_error("Cannot read "
+                                        "time.nf_instance.heartbeat");
+                                return OGS_ERROR;
+                            }
+                            ogs_local_conf()->time.nf_instance.
                                     heartbeat_interval = atoi(v);
                         }
                     }

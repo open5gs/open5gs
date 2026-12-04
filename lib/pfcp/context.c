@@ -226,20 +226,29 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if ((!strcmp(root_key, local)) &&
             idx++ == ogs_app()->config_section_id) {
             ogs_yaml_iter_t local_iter;
             ogs_yaml_iter_recurse(&root_iter, &local_iter);
             while (ogs_yaml_iter_next(&local_iter)) {
                 const char *local_key = ogs_yaml_iter_key(&local_iter);
-                ogs_assert(local_key);
+                if (!local_key) {
+                    ogs_error("Invalid key in %s", local);
+                    return OGS_ERROR;
+                }
                 if (!strcmp(local_key, "pfcp")) {
                     ogs_yaml_iter_t pfcp_iter;
                     ogs_yaml_iter_recurse(&local_iter, &pfcp_iter);
                     while (ogs_yaml_iter_next(&pfcp_iter)) {
                         const char *pfcp_key = ogs_yaml_iter_key(&pfcp_iter);
-                        ogs_assert(pfcp_key);
+                        if (!pfcp_key) {
+                            ogs_error("Invalid key in pfcp");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(pfcp_key, "server")) {
                             ogs_yaml_iter_t server_iter, server_array;
                             ogs_yaml_iter_recurse(&pfcp_iter, &server_array);
@@ -275,11 +284,19 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                 while (ogs_yaml_iter_next(&server_iter)) {
                                     const char *server_key =
                                         ogs_yaml_iter_key(&server_iter);
-                                    ogs_assert(server_key);
+                                    if (!server_key) {
+                                        ogs_error("Invalid key in pfcp.server");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(server_key, "family")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) family = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "pfcp.server.family");
+                                            return OGS_ERROR;
+                                        }
+                                        family = atoi(v);
                                         if (family != AF_UNSPEC &&
                                             family != AF_INET &&
                                             family != AF_INET6) {
@@ -292,11 +309,13 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                         }
                                     } else if (!strcmp(server_key, "address")) {
                                         ogs_yaml_iter_t hostname_iter;
-                                        ogs_yaml_iter_recurse(&server_iter,
-                                                &hostname_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                    &hostname_iter) !=
-                                                YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &server_iter,
+                                                    &hostname_iter) != OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "pfcp.server.address");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             if (ogs_yaml_iter_type(
@@ -318,11 +337,13 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                     } else if (!strcmp(
                                                 server_key, "advertise")) {
                                         ogs_yaml_iter_t hostname_iter;
-                                        ogs_yaml_iter_recurse(&server_iter,
-                                                &hostname_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                    &hostname_iter) !=
-                                                YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &server_iter,
+                                                    &hostname_iter) != OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "pfcp.server.advertise");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             if (ogs_yaml_iter_type(
@@ -344,12 +365,20 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                     } else if (!strcmp(server_key, "port")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) {
-                                            port = atoi(v);
-                                            self.pfcp_port = port;
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "pfcp.server.port");
+                                            return OGS_ERROR;
                                         }
+                                        port = atoi(v);
+                                        self.pfcp_port = port;
                                     } else if (!strcmp(server_key, "dev")) {
                                         dev = ogs_yaml_iter_value(&server_iter);
+                                        if (!dev) {
+                                            ogs_error("Cannot read "
+                                                    "pfcp.server.dev");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key, "option")) {
                                         rv = ogs_app_parse_sockopt_config(
                                                 &server_iter, &option);
@@ -453,7 +482,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                             while (ogs_yaml_iter_next(&client_iter)) {
                                 const char *client_key =
                                     ogs_yaml_iter_key(&client_iter);
-                                ogs_assert(client_key);
+                                if (!client_key) {
+                                    ogs_error("Invalid key in pfcp.client");
+                                    return OGS_ERROR;
+                                }
                                 if (!strcmp(client_key, remote)) {
                                     ogs_yaml_iter_t remote_array, remote_iter;
                                     ogs_yaml_iter_recurse(
@@ -500,12 +532,23 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                     &remote_iter)) {
                                             const char *remote_key =
                                                 ogs_yaml_iter_key(&remote_iter);
-                                            ogs_assert(remote_key);
+                                            if (!remote_key) {
+                                                ogs_error("Invalid key in "
+                                                        "pfcp.client.%s",
+                                                        remote);
+                                                return OGS_ERROR;
+                                            }
                                             if (!strcmp(remote_key, "family")) {
                                                 const char *v =
                                                     ogs_yaml_iter_value(
                                                             &remote_iter);
-                                                if (v) family = atoi(v);
+                                                if (!v) {
+                                                    ogs_error("Cannot read "
+                                                            "pfcp.client.%s.%s",
+                                                            remote, remote_key);
+                                                    return OGS_ERROR;
+                                                }
+                                                family = atoi(v);
                                                 if (family != AF_UNSPEC &&
                                                     family != AF_INET &&
                                                     family != AF_INET6) {
@@ -521,12 +564,15 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                             } else if (!strcmp(remote_key,
                                                         "address")) {
                                                 ogs_yaml_iter_t hostname_iter;
-                                                ogs_yaml_iter_recurse(
-                                                        &remote_iter,
-                                                        &hostname_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
+                                                if (ogs_yaml_iter_recurse_values(
+                                                            &remote_iter,
                                                             &hostname_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                        OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "pfcp.client.%s.%s",
+                                                            remote, remote_key);
+                                                    return OGS_ERROR;
+                                                }
 
                                                 do {
                                                     if (ogs_yaml_iter_type(
@@ -553,16 +599,25 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                 const char *v =
                                                     ogs_yaml_iter_value(
                                                             &remote_iter);
-                                                if (v) port = atoi(v);
+                                                if (!v) {
+                                                    ogs_error("Cannot read "
+                                                            "pfcp.client.%s.%s",
+                                                            remote, remote_key);
+                                                    return OGS_ERROR;
+                                                }
+                                                port = atoi(v);
                                             } else if (!strcmp(remote_key,
                                                         "tac")) {
                                                 ogs_yaml_iter_t tac_iter;
-                                                ogs_yaml_iter_recurse(
-                                                        &remote_iter,
-                                                        &tac_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
+                                                if (ogs_yaml_iter_recurse_values(
+                                                            &remote_iter,
                                                             &tac_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                        OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "pfcp.client.%s.%s",
+                                                            remote, remote_key);
+                                                    return OGS_ERROR;
+                                                }
 
                                                 do {
                                                     const char *v = NULL;
@@ -579,11 +634,9 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
 
                                                     v = ogs_yaml_iter_value(
                                                             &tac_iter);
-                                                    if (v) {
-                                                        tac[num_of_tac] =
-                                                            atoi(v);
-                                                        num_of_tac++;
-                                                    }
+                                                    tac[num_of_tac] =
+                                                        atoi(v);
+                                                    num_of_tac++;
                                                 } while (ogs_yaml_iter_type(
                                                             &tac_iter) ==
                                                         YAML_SEQUENCE_NODE);
@@ -592,12 +645,15 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                     !strcmp(
                                                         remote_key, "dnn")) {
                                                 ogs_yaml_iter_t dnn_iter;
-                                                ogs_yaml_iter_recurse(
-                                                        &remote_iter,
-                                                        &dnn_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
+                                                if (ogs_yaml_iter_recurse_values(
+                                                            &remote_iter,
                                                             &dnn_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                        OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "pfcp.client.%s.%s",
+                                                            remote, remote_key);
+                                                    return OGS_ERROR;
+                                                }
 
                                                 do {
                                                     const char *v = NULL;
@@ -614,22 +670,23 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
 
                                                     v = ogs_yaml_iter_value(
                                                             &dnn_iter);
-                                                    if (v) {
-                                                        dnn[num_of_dnn] = v;
-                                                        num_of_dnn++;
-                                                    }
+                                                    dnn[num_of_dnn] = v;
+                                                    num_of_dnn++;
                                                 } while (ogs_yaml_iter_type(
                                                             &dnn_iter) ==
                                                         YAML_SEQUENCE_NODE);
                                             } else if (!strcmp(remote_key,
                                                         "e_cell_id")) {
                                                 ogs_yaml_iter_t e_cell_id_iter;
-                                                ogs_yaml_iter_recurse(
-                                                        &remote_iter,
-                                                        &e_cell_id_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
+                                                if (ogs_yaml_iter_recurse_values(
+                                                            &remote_iter,
                                                             &e_cell_id_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                        OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "pfcp.client.%s.%s",
+                                                            remote, remote_key);
+                                                    return OGS_ERROR;
+                                                }
 
                                                 do {
                                                     const char *v = NULL;
@@ -647,25 +704,26 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
 
                                                     v = ogs_yaml_iter_value(
                                                             &e_cell_id_iter);
-                                                    if (v) {
-                                                        e_cell_id[
-                                                            num_of_e_cell_id] =
-                                                        ogs_uint64_from_string_hexadecimal(
-                                                                (char*)v);
-                                                        num_of_e_cell_id++;
-                                                    }
+                                                    e_cell_id[
+                                                        num_of_e_cell_id] =
+                                                    ogs_uint64_from_string_hexadecimal(
+                                                            (char*)v);
+                                                    num_of_e_cell_id++;
                                                 } while (ogs_yaml_iter_type(
                                                             &e_cell_id_iter) ==
                                                         YAML_SEQUENCE_NODE);
                                             } else if (!strcmp(remote_key,
                                                         "nr_cell_id")) {
                                                 ogs_yaml_iter_t nr_cell_id_iter;
-                                                ogs_yaml_iter_recurse(
-                                                        &remote_iter,
-                                                        &nr_cell_id_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
+                                                if (ogs_yaml_iter_recurse_values(
+                                                            &remote_iter,
                                                             &nr_cell_id_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                        OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "pfcp.client.%s.%s",
+                                                            remote, remote_key);
+                                                    return OGS_ERROR;
+                                                }
 
                                                 do {
                                                     const char *v = NULL;
@@ -683,13 +741,11 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
 
                                                     v = ogs_yaml_iter_value(
                                                             &nr_cell_id_iter);
-                                                    if (v) {
-                                                        nr_cell_id[
-                                                            num_of_nr_cell_id] =
-                                                        ogs_uint64_from_string_hexadecimal(
-                                                                (char*)v);
-                                                        num_of_nr_cell_id++;
-                                                    }
+                                                    nr_cell_id[
+                                                        num_of_nr_cell_id] =
+                                                    ogs_uint64_from_string_hexadecimal(
+                                                            (char*)v);
+                                                    num_of_nr_cell_id++;
                                                 } while (ogs_yaml_iter_type(
                                                         &nr_cell_id_iter) ==
                                                         YAML_SEQUENCE_NODE);
@@ -786,29 +842,49 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                         while (ogs_yaml_iter_next(&subnet_iter)) {
                             const char *subnet_key =
                                 ogs_yaml_iter_key(&subnet_iter);
-                            ogs_assert(subnet_key);
+                            if (!subnet_key) {
+                                ogs_error("Invalid key in session");
+                                return OGS_ERROR;
+                            }
                             if (!strcmp(subnet_key, "subnet")) {
                                 char *v =
                                     (char *)ogs_yaml_iter_value(&subnet_iter);
-                                if (v) {
-                                    ipstr = (const char *)strsep(&v, "/");
-                                    if (ipstr) {
-                                        mask_or_numbits = (const char *)v;
-                                    }
+                                if (!v) {
+                                    ogs_error("Cannot read session.subnet");
+                                    return OGS_ERROR;
+                                }
+                                ipstr = (const char *)strsep(&v, "/");
+                                if (ipstr) {
+                                    mask_or_numbits = (const char *)v;
                                 }
                             } else if (!strcmp(subnet_key, "gateway")) {
                                 gateway = ogs_yaml_iter_value(&subnet_iter);
+                                if (!gateway) {
+                                    ogs_error("Cannot read session.gateway");
+                                    return OGS_ERROR;
+                                }
                             } else if (!strcmp(subnet_key, "apn") ||
                                         !strcmp(subnet_key, "dnn")) {
                                 dnn = ogs_yaml_iter_value(&subnet_iter);
+                                if (!dnn) {
+                                    ogs_error("Cannot read session.%s",
+                                            subnet_key);
+                                    return OGS_ERROR;
+                                }
                             } else if (!strcmp(subnet_key, "dev")) {
                                 dev = ogs_yaml_iter_value(&subnet_iter);
+                                if (!dev) {
+                                    ogs_error("Cannot read session.dev");
+                                    return OGS_ERROR;
+                                }
                             } else if (!strcmp(subnet_key, "range")) {
                                 ogs_yaml_iter_t range_iter;
-                                ogs_yaml_iter_recurse(
-                                        &subnet_iter, &range_iter);
-                                ogs_assert(ogs_yaml_iter_type(&range_iter) !=
-                                    YAML_MAPPING_NODE);
+                                if (ogs_yaml_iter_recurse_values(
+                                            &subnet_iter,
+                                            &range_iter) != OGS_OK) {
+                                    ogs_error("Cannot read session.range");
+                                    return OGS_ERROR;
+                                }
                                 do {
                                     char *v = NULL;
 
@@ -820,18 +896,16 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
 
                                     v = (char *)
                                         ogs_yaml_iter_value(&range_iter);
-                                    if (v) {
-                                        ogs_assert(num <
-                                                OGS_MAX_NUM_OF_SUBNET_RANGE);
-                                        low[num] =
-                                            (const char *)strsep(&v, "-");
-                                        if (low[num] && strlen(low[num]) == 0)
-                                            low[num] = NULL;
+                                    ogs_assert(num <
+                                            OGS_MAX_NUM_OF_SUBNET_RANGE);
+                                    low[num] =
+                                        (const char *)strsep(&v, "-");
+                                    if (low[num] && strlen(low[num]) == 0)
+                                        low[num] = NULL;
 
-                                        high[num] = (const char *)v;
-                                        if (high[num] && strlen(high[num]) == 0)
-                                            high[num] = NULL;
-                                    }
+                                    high[num] = (const char *)v;
+                                    if (high[num] && strlen(high[num]) == 0)
+                                        high[num] = NULL;
 
                                     if (low[num] || high[num]) num++;
                                 } while (

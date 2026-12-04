@@ -371,18 +371,34 @@ static int parse_plmn_id(ogs_yaml_iter_t *parent_iter, ogs_plmn_id_t *plmn_id)
 
     while (ogs_yaml_iter_next(&plmn_id_iter)) {
         const char *plmn_id_key = ogs_yaml_iter_key(&plmn_id_iter);
-        ogs_assert(plmn_id_key);
+        if (!plmn_id_key) {
+            ogs_error("Invalid key in "
+                    "mme.gtpc.client.sgsn.routes.rai.lai.plmn_id");
+            return OGS_ERROR;
+        }
 
         if (!strcmp(plmn_id_key, "mcc")) {
             mcc = ogs_yaml_iter_value(&plmn_id_iter);
+            if (!mcc) {
+                ogs_error("Cannot read "
+                        "mme.gtpc.client.sgsn.routes.rai.lai.plmn_id.mcc");
+                return OGS_ERROR;
+            }
         } else if (!strcmp(plmn_id_key, "mnc")) {
             mnc = ogs_yaml_iter_value(&plmn_id_iter);
+            if (!mnc) {
+                ogs_error("Cannot read "
+                        "mme.gtpc.client.sgsn.routes.rai.lai.plmn_id.mnc");
+                return OGS_ERROR;
+            }
         } else
             ogs_warn("unknown key `%s`", plmn_id_key);
     }
 
-    if (!mcc || ! mnc)
+    if (!mcc || !mnc) {
+        ogs_error("SGSN route PLMN ID requires mcc and mnc");
         return OGS_ERROR;
+    }
 
     ogs_plmn_id_build(plmn_id, atoi(mcc), atoi(mnc), strlen(mnc));
     return OGS_OK;
@@ -399,22 +415,36 @@ static int parse_lai(ogs_yaml_iter_t *parent_iter, ogs_nas_lai_t *lai)
 
     while (ogs_yaml_iter_next(&lai_iter)) {
         const char *lai_key = ogs_yaml_iter_key(&lai_iter);
-        ogs_assert(lai_key);
+        if (!lai_key) {
+            ogs_error("Invalid key in mme.gtpc.client.sgsn.routes.rai.lai");
+            return OGS_ERROR;
+        }
 
         if (!strcmp(lai_key, "plmn_id")) {
             rc = parse_plmn_id(&lai_iter, &plmn_id);
-            ogs_assert(rc == OGS_OK);
+            if (rc != OGS_OK) {
+                ogs_error("Cannot read "
+                        "mme.gtpc.client.sgsn.routes.rai.lai.plmn_id");
+                return rc;
+            }
             plmn_id_parsed = true;
         } else if (!strcmp(lai_key, "lac")) {
             lac = ogs_yaml_iter_value(
                     &lai_iter);
+            if (!lac) {
+                ogs_error("Cannot read "
+                        "mme.gtpc.client.sgsn.routes.rai.lai.lac");
+                return OGS_ERROR;
+            }
         } else
             ogs_warn("unknown key `%s`",
                     lai_key);
     }
 
-    if (!plmn_id_parsed || !lac)
+    if (!plmn_id_parsed || !lac) {
+        ogs_error("SGSN route LAI requires plmn_id and lac");
         return OGS_ERROR;
+    }
 
     ogs_nas_from_plmn_id( &lai->nas_plmn_id, &plmn_id);
     lai->lac = atoi(lac);
@@ -430,22 +460,34 @@ static int parse_rai(ogs_yaml_iter_t *parent_iter, ogs_nas_rai_t *rai)
 
     while (ogs_yaml_iter_next(&rai_iter)) {
         const char *rai_key = ogs_yaml_iter_key(&rai_iter);
-        ogs_assert(rai_key);
+        if (!rai_key) {
+            ogs_error("Invalid key in mme.gtpc.client.sgsn.routes.rai");
+            return OGS_ERROR;
+        }
 
         if (!strcmp(rai_key, "lai")) {
-                rc = parse_lai(&rai_iter, &rai->lai);
-                ogs_assert(rc == OGS_OK);
-                lai_parsed = true;
+            rc = parse_lai(&rai_iter, &rai->lai);
+            if (rc != OGS_OK) {
+                ogs_error("Cannot read mme.gtpc.client.sgsn.routes.rai.lai");
+                return rc;
+            }
+            lai_parsed = true;
         } else if (!strcmp(rai_key, "rac")) {
             const char *v = ogs_yaml_iter_value(&rai_iter);
+            if (!v) {
+                ogs_error("Cannot read mme.gtpc.client.sgsn.routes.rai.rac");
+                return OGS_ERROR;
+            }
             rai->rac = atoi(v);
             rac_parsed = true;
         } else
                 ogs_warn("unknown key `%s`", rai_key);
     }
 
-    if (!lai_parsed || !rac_parsed)
+    if (!lai_parsed || !rac_parsed) {
+        ogs_error("SGSN route RAI requires lai and rac");
         return OGS_ERROR;
+    }
     return OGS_OK;
 }
 
@@ -464,44 +506,85 @@ int mme_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (!strcmp(root_key, "mme")) {
             ogs_yaml_iter_t mme_iter;
             ogs_yaml_iter_recurse(&root_iter, &mme_iter);
             while (ogs_yaml_iter_next(&mme_iter)) {
                 const char *mme_key = ogs_yaml_iter_key(&mme_iter);
-                ogs_assert(mme_key);
+                if (!mme_key) {
+                    ogs_error("Invalid key in mme");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(mme_key, "freeDiameter")) {
-                    yaml_node_t *node =
-                        yaml_document_get_node(document, mme_iter.pair->value);
-                    ogs_assert(node);
-                    if (node->type == YAML_SCALAR_NODE) {
-                        self.diam_conf_path = ogs_yaml_iter_value(&mme_iter);
-                    } else if (node->type == YAML_MAPPING_NODE) {
-                        ogs_yaml_iter_t fd_iter;
-                        ogs_yaml_iter_recurse(&mme_iter, &fd_iter);
+                    ogs_yaml_iter_t fd_iter;
+                    ogs_yaml_iter_recurse(&mme_iter, &fd_iter);
+                    if (ogs_yaml_iter_type(&fd_iter) == YAML_SCALAR_NODE) {
+                        self.diam_conf_path = ogs_yaml_iter_value(&fd_iter);
+                    } else {
+                        if (ogs_yaml_iter_require_type(&fd_iter,
+                                    mme_key, YAML_MAPPING_NODE) != OGS_OK) {
+                            ogs_error("Cannot read mme.freeDiameter");
+                            return OGS_ERROR;
+                        }
 
                         while (ogs_yaml_iter_next(&fd_iter)) {
                             const char *fd_key = ogs_yaml_iter_key(&fd_iter);
-                            ogs_assert(fd_key);
+                            if (!fd_key) {
+                                ogs_error("Invalid key in mme.freeDiameter");
+                                return OGS_ERROR;
+                            }
                             if (!strcmp(fd_key, "identity")) {
-                                self.diam_config->cnf_diamid =
-                                    ogs_yaml_iter_value(&fd_iter);
+                                const char *v = ogs_yaml_iter_value(&fd_iter);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "mme.freeDiameter.identity");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_diamid = v;
                             } else if (!strcmp(fd_key, "realm")) {
-                                self.diam_config->cnf_diamrlm =
-                                    ogs_yaml_iter_value(&fd_iter);
+                                const char *v = ogs_yaml_iter_value(&fd_iter);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "mme.freeDiameter.realm");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_diamrlm = v;
                             } else if (!strcmp(fd_key, "port")) {
                                 const char *v = ogs_yaml_iter_value(&fd_iter);
-                                if (v) self.diam_config->cnf_port = atoi(v);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "mme.freeDiameter.port");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_port = atoi(v);
                             } else if (!strcmp(fd_key, "sec_port")) {
                                 const char *v = ogs_yaml_iter_value(&fd_iter);
-                                if (v) self.diam_config->cnf_port_tls = atoi(v);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "mme.freeDiameter.sec_port");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_port_tls = atoi(v);
                             } else if (!strcmp(fd_key, "listen_on")) {
-                                self.diam_config->cnf_addr =
-                                    ogs_yaml_iter_value(&fd_iter);
+                                const char *v = ogs_yaml_iter_value(&fd_iter);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "mme.freeDiameter.listen_on");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_addr = v;
                             } else if (!strcmp(fd_key, "no_fwd")) {
-                                self.diam_config->cnf_flags.no_fwd =
-                                    ogs_yaml_iter_bool(&fd_iter);
+                                int enabled = ogs_yaml_iter_bool(&fd_iter);
+                                if (enabled == OGS_ERROR) {
+                                    ogs_error("Cannot read "
+                                            "mme.freeDiameter.no_fwd");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_flags.no_fwd = enabled;
                             } else if (!strcmp(fd_key, "load_extension")) {
                                 ogs_yaml_iter_t ext_array, ext_iter;
                                 ogs_yaml_iter_recurse(&fd_iter, &ext_array);
@@ -528,13 +611,28 @@ int mme_context_parse_config(void)
                                     while (ogs_yaml_iter_next(&ext_iter)) {
                                         const char *ext_key =
                                             ogs_yaml_iter_key(&ext_iter);
-                                        ogs_assert(ext_key);
+                                        if (!ext_key) {
+                                            ogs_error("Invalid key in "
+                                                    "mme.freeDiameter.load_extension");
+                                            return OGS_ERROR;
+                                        }
                                         if (!strcmp(ext_key, "module")) {
                                             module =
                                                 ogs_yaml_iter_value(&ext_iter);
+                                            if (!module) {
+                                                ogs_error("Cannot read "
+                                                        "mme.freeDiameter.load_extension."
+                                                        "module");
+                                                return OGS_ERROR;
+                                            }
                                         } else if (!strcmp(ext_key, "conf")) {
                                             conf =
                                                 ogs_yaml_iter_value(&ext_iter);
+                                            if (!conf) {
+                                                ogs_error("Cannot read "
+                                                        "mme.freeDiameter.load_extension.conf");
+                                                return OGS_ERROR;
+                                            }
                                         } else
                                             ogs_warn("unknown key `%s`",
                                                     ext_key);
@@ -579,22 +677,46 @@ int mme_context_parse_config(void)
                                     while (ogs_yaml_iter_next(&conn_iter)) {
                                         const char *conn_key =
                                             ogs_yaml_iter_key(&conn_iter);
-                                        ogs_assert(conn_key);
+                                        if (!conn_key) {
+                                            ogs_error("Invalid key in "
+                                                    "mme.freeDiameter.connect");
+                                            return OGS_ERROR;
+                                        }
                                         if (!strcmp(conn_key, "identity")) {
                                             identity =
                                                 ogs_yaml_iter_value(&conn_iter);
+                                            if (!identity) {
+                                                ogs_error("Cannot read "
+                                                        "mme.freeDiameter.connect.identity");
+                                                return OGS_ERROR;
+                                            }
                                         } else if (!strcmp(conn_key,
                                                     "address")) {
                                             addr =
                                                 ogs_yaml_iter_value(&conn_iter);
+                                            if (!addr) {
+                                                ogs_error("Cannot read "
+                                                        "mme.freeDiameter.connect.address");
+                                                return OGS_ERROR;
+                                            }
                                         } else if (!strcmp(conn_key, "port")) {
                                             const char *v =
                                                 ogs_yaml_iter_value(&conn_iter);
-                                            if (v) port = atoi(v);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "mme.freeDiameter.connect.port");
+                                                return OGS_ERROR;
+                                            }
+                                            port = atoi(v);
                                         } else if (!strcmp(conn_key, "tc_timer")) {
                                             const char *v =
                                                 ogs_yaml_iter_value(&conn_iter);
-                                            if (v) tc_timer = atoi(v);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "mme.freeDiameter.connect.tc_timer");
+                                                return OGS_ERROR;
+                                            }
+                                            tc_timer = atoi(v);
                                         } else
                                             ogs_warn("unknown key `%s`",
                                                     conn_key);
@@ -619,20 +741,32 @@ int mme_context_parse_config(void)
                                         YAML_SEQUENCE_NODE);
                             } else if (!strcmp(fd_key, "tc_timer")) {
                                 const char *v = ogs_yaml_iter_value(&fd_iter);
-                                if (v) self.diam_config->cnf_timer_tc = atoi(v);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "mme.freeDiameter.tc_timer");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_timer_tc = atoi(v);
                             } else
                                 ogs_warn("unknown key `%s`", fd_key);
                         }
                     }
                 } else if (!strcmp(mme_key, "relative_capacity")) {
                     const char *v = ogs_yaml_iter_value(&mme_iter);
-                    if (v) self.relative_capacity = atoi(v);
+                    if (!v) {
+                        ogs_error("Cannot read mme.relative_capacity");
+                        return OGS_ERROR;
+                    }
+                    self.relative_capacity = atoi(v);
                 } else if (!strcmp(mme_key, "s1ap")) {
                     ogs_yaml_iter_t s1ap_iter;
                     ogs_yaml_iter_recurse(&mme_iter, &s1ap_iter);
                     while (ogs_yaml_iter_next(&s1ap_iter)) {
                         const char *s1ap_key = ogs_yaml_iter_key(&s1ap_iter);
-                        ogs_assert(s1ap_key);
+                        if (!s1ap_key) {
+                            ogs_error("Invalid key in mme.s1ap");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(s1ap_key, "server")) {
                             ogs_yaml_iter_t server_iter, server_array;
                             ogs_yaml_iter_recurse(&s1ap_iter, &server_array);
@@ -666,11 +800,20 @@ int mme_context_parse_config(void)
                                 while (ogs_yaml_iter_next(&server_iter)) {
                                     const char *server_key =
                                         ogs_yaml_iter_key(&server_iter);
-                                    ogs_assert(server_key);
+                                    if (!server_key) {
+                                        ogs_error("Invalid key in "
+                                                "mme.s1ap.server");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(server_key, "family")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) family = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "mme.s1ap.server.family");
+                                            return OGS_ERROR;
+                                        }
+                                        family = atoi(v);
                                         if (family != AF_UNSPEC &&
                                             family != AF_INET &&
                                             family != AF_INET6) {
@@ -683,11 +826,13 @@ int mme_context_parse_config(void)
                                         }
                                     } else if (!strcmp(server_key, "address")) {
                                         ogs_yaml_iter_t hostname_iter;
-                                        ogs_yaml_iter_recurse(
-                                                &server_iter, &hostname_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                &hostname_iter) !=
-                                            YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &server_iter,
+                                                    &hostname_iter) != OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "mme.s1ap.server.address");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             if (ogs_yaml_iter_type(
@@ -709,9 +854,19 @@ int mme_context_parse_config(void)
                                     } else if (!strcmp(server_key, "port")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) port = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "mme.s1ap.server.port");
+                                            return OGS_ERROR;
+                                        }
+                                        port = atoi(v);
                                     } else if (!strcmp(server_key, "dev")) {
                                         dev = ogs_yaml_iter_value(&server_iter);
+                                        if (!dev) {
+                                            ogs_error("Cannot read "
+                                                    "mme.s1ap.server.dev");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key, "option")) {
                                         rv = ogs_app_parse_sockopt_config(
                                                 &server_iter, &option);
@@ -770,7 +925,10 @@ int mme_context_parse_config(void)
                     ogs_yaml_iter_recurse(&mme_iter, &gtpc_iter);
                     while (ogs_yaml_iter_next(&gtpc_iter)) {
                         const char *gtpc_key = ogs_yaml_iter_key(&gtpc_iter);
-                        ogs_assert(gtpc_key);
+                        if (!gtpc_key) {
+                            ogs_error("Invalid key in mme.gtpc");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(gtpc_key, "server")) {
                             /* handle config in gtp library */
                         } else if (!strcmp(gtpc_key, "client")) {
@@ -779,7 +937,10 @@ int mme_context_parse_config(void)
                             while (ogs_yaml_iter_next(&client_iter)) {
                                 const char *client_key =
                                     ogs_yaml_iter_key(&client_iter);
-                                ogs_assert(client_key);
+                                if (!client_key) {
+                                    ogs_error("Invalid key in mme.gtpc.client");
+                                    return OGS_ERROR;
+                                }
                                 if (!strcmp(client_key, "sgwc")) {
                                     ogs_yaml_iter_t sgwc_array, sgwc_iter;
                                     ogs_yaml_iter_recurse(
@@ -821,12 +982,21 @@ int mme_context_parse_config(void)
                                         while (ogs_yaml_iter_next(&sgwc_iter)) {
                                             const char *sgwc_key =
                                                 ogs_yaml_iter_key(&sgwc_iter);
-                                            ogs_assert(sgwc_key);
+                                            if (!sgwc_key) {
+                                                ogs_error("Invalid key in "
+                                                        "mme.gtpc.client.sgwc");
+                                                return OGS_ERROR;
+                                            }
                                             if (!strcmp(sgwc_key, "family")) {
                                                 const char *v =
                                                     ogs_yaml_iter_value(
                                                             &sgwc_iter);
-                                                if (v) family = atoi(v);
+                                                if (!v) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.sgwc.family");
+                                                    return OGS_ERROR;
+                                                }
+                                                family = atoi(v);
                                                 if (family != AF_UNSPEC &&
                                                     family != AF_INET &&
                                                     family != AF_INET6) {
@@ -842,12 +1012,14 @@ int mme_context_parse_config(void)
                                             } else if (!strcmp(sgwc_key,
                                                         "address")) {
                                                 ogs_yaml_iter_t hostname_iter;
-                                                ogs_yaml_iter_recurse(
+                                                rv = ogs_yaml_iter_recurse_values(
                                                         &sgwc_iter,
                                                         &hostname_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
-                                                            &hostname_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                if (rv != OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.sgwc.address");
+                                                    return rv;
+                                                }
 
                                                 do {
                                                     if (ogs_yaml_iter_type(
@@ -872,15 +1044,23 @@ int mme_context_parse_config(void)
                                                 const char *v =
                                                     ogs_yaml_iter_value(
                                                             &sgwc_iter);
-                                                if (v) port = atoi(v);
+                                                if (!v) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.sgwc.port");
+                                                    return OGS_ERROR;
+                                                }
+                                                port = atoi(v);
                                             } else if (!strcmp(
                                                         sgwc_key, "tac")) {
                                                 ogs_yaml_iter_t tac_iter;
-                                                ogs_yaml_iter_recurse(
-                                                        &sgwc_iter, &tac_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
-                                                            &tac_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                rv = ogs_yaml_iter_recurse_values(
+                                                        &sgwc_iter,
+                                                        &tac_iter);
+                                                if (rv != OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.sgwc.tac");
+                                                    return rv;
+                                                }
 
                                                 do {
                                                     const char *v = NULL;
@@ -909,12 +1089,14 @@ int mme_context_parse_config(void)
                                             } else if (!strcmp(sgwc_key,
                                                         "e_cell_id")) {
                                                 ogs_yaml_iter_t e_cell_id_iter;
-                                                ogs_yaml_iter_recurse(
+                                                rv = ogs_yaml_iter_recurse_values(
                                                         &sgwc_iter,
                                                         &e_cell_id_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
-                                                            &e_cell_id_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                if (rv != OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.sgwc.e_cell_id");
+                                                    return rv;
+                                                }
 
                                                 do {
                                                     const char *v = NULL;
@@ -1023,12 +1205,21 @@ int mme_context_parse_config(void)
                                         while (ogs_yaml_iter_next(&smf_iter)) {
                                             const char *smf_key =
                                                 ogs_yaml_iter_key(&smf_iter);
-                                            ogs_assert(smf_key);
+                                            if (!smf_key) {
+                                                ogs_error("Invalid key in "
+                                                        "mme.gtpc.client.smf");
+                                                return OGS_ERROR;
+                                            }
                                             if (!strcmp(smf_key, "family")) {
                                                 const char *v =
                                                     ogs_yaml_iter_value(
                                                             &smf_iter);
-                                                if (v) family = atoi(v);
+                                                if (!v) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.smf.family");
+                                                    return OGS_ERROR;
+                                                }
+                                                family = atoi(v);
                                                 if (family != AF_UNSPEC &&
                                                     family != AF_INET &&
                                                     family != AF_INET6) {
@@ -1044,11 +1235,14 @@ int mme_context_parse_config(void)
                                             } else if (!strcmp(smf_key,
                                                         "address")) {
                                                 ogs_yaml_iter_t hostname_iter;
-                                                ogs_yaml_iter_recurse(&smf_iter,
+                                                rv = ogs_yaml_iter_recurse_values(
+                                                        &smf_iter,
                                                         &hostname_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
-                                                            &hostname_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                if (rv != OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.smf.address");
+                                                    return rv;
+                                                }
 
                                                 do {
                                                     if (ogs_yaml_iter_type(
@@ -1072,15 +1266,23 @@ int mme_context_parse_config(void)
                                                 const char *v =
                                                     ogs_yaml_iter_value(
                                                             &smf_iter);
-                                                if (v) port = atoi(v);
+                                                if (!v) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.smf.port");
+                                                    return OGS_ERROR;
+                                                }
+                                                port = atoi(v);
                                             } else if (!strcmp(
                                                         smf_key, "apn")) {
                                                 ogs_yaml_iter_t apn_iter;
-                                                ogs_yaml_iter_recurse(
-                                                        &smf_iter, &apn_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
-                                                            &apn_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                rv = ogs_yaml_iter_recurse_values(
+                                                        &smf_iter,
+                                                        &apn_iter);
+                                                if (rv != OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.smf.apn");
+                                                    return rv;
+                                                }
 
                                                 do {
                                                     const char *v = NULL;
@@ -1107,11 +1309,14 @@ int mme_context_parse_config(void)
                                             } else if (!strcmp(
                                                         smf_key, "tac")) {
                                                 ogs_yaml_iter_t tac_iter;
-                                                ogs_yaml_iter_recurse(
-                                                        &smf_iter, &tac_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
-                                                            &tac_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                rv = ogs_yaml_iter_recurse_values(
+                                                        &smf_iter,
+                                                        &tac_iter);
+                                                if (rv != OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.smf.tac");
+                                                    return rv;
+                                                }
 
                                                 do {
                                                     const char *v = NULL;
@@ -1139,11 +1344,14 @@ int mme_context_parse_config(void)
                                             } else if (!strcmp(smf_key,
                                                         "e_cell_id")) {
                                                 ogs_yaml_iter_t e_cell_id_iter;
-                                                ogs_yaml_iter_recurse(&smf_iter,
+                                                rv = ogs_yaml_iter_recurse_values(
+                                                        &smf_iter,
                                                         &e_cell_id_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
-                                                            &e_cell_id_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                                if (rv != OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.smf.e_cell_id");
+                                                    return rv;
+                                                }
 
                                                 do {
                                                     const char *v = NULL;
@@ -1217,9 +1425,13 @@ int mme_context_parse_config(void)
                                     ogs_yaml_iter_t sgsn_array, sgsn_iter;
                                     ogs_yaml_iter_recurse(&client_iter,
                                             &sgsn_array);
-                                    ogs_assert(ogs_yaml_iter_type(
-                                                &sgsn_array) ==
-                                            YAML_SEQUENCE_NODE);
+                                    if (ogs_yaml_iter_require_type(
+                                                &sgsn_array, client_key,
+                                                YAML_SEQUENCE_NODE) != OGS_OK) {
+                                        ogs_error("Cannot read "
+                                                "mme.gtpc.client.sgsn");
+                                        return OGS_ERROR;
+                                    }
                                     do {
                                         mme_sgsn_t *sgsn = NULL;
 
@@ -1256,12 +1468,21 @@ int mme_context_parse_config(void)
                                         while (ogs_yaml_iter_next(&sgsn_iter)) {
                                             const char *sgsn_key =
                                                 ogs_yaml_iter_key(&sgsn_iter);
-                                            ogs_assert(sgsn_key);
+                                            if (!sgsn_key) {
+                                                ogs_error("Invalid key in "
+                                                        "mme.gtpc.client.sgsn");
+                                                return OGS_ERROR;
+                                            }
                                             if (!strcmp(sgsn_key, "family")) {
                                                 const char *v =
                                                     ogs_yaml_iter_value(
                                                             &sgsn_iter);
-                                                if (v) family = atoi(v);
+                                                if (!v) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.sgsn.family");
+                                                    return OGS_ERROR;
+                                                }
+                                                family = atoi(v);
                                                 if (family != AF_UNSPEC &&
                                                     family != AF_INET &&
                                                     family != AF_INET6) {
@@ -1276,12 +1497,14 @@ int mme_context_parse_config(void)
                                             } else if (!strcmp(sgsn_key,
                                                         "address")) {
                                                 ogs_yaml_iter_t hostname_iter;
-                                                ogs_yaml_iter_recurse(
+                                                rv = ogs_yaml_iter_recurse_values(
                                                         &sgsn_iter,
                                                         &hostname_iter);
-                                                ogs_assert(ogs_yaml_iter_type(
-                                                            &hostname_iter) !=
-                                                    YAML_MAPPING_NODE);
+                                                if (rv != OGS_OK) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.sgsn.address");
+                                                    return rv;
+                                                }
 
                                                 do {
                                                     if (ogs_yaml_iter_type(
@@ -1306,7 +1529,12 @@ int mme_context_parse_config(void)
                                                 const char *v =
                                                     ogs_yaml_iter_value(
                                                             &sgsn_iter);
-                                                if (v) port = atoi(v);
+                                                if (!v) {
+                                                    ogs_error("Cannot read "
+                                                            "mme.gtpc.client.sgsn.port");
+                                                    return OGS_ERROR;
+                                                }
+                                                port = atoi(v);
                                             } else if (!strcmp(sgsn_key,
                                                         "routes")) {
                                                 ogs_yaml_iter_t routes_array;
@@ -1352,7 +1580,12 @@ int mme_context_parse_config(void)
                                                         const char *routes_key =
                                                             ogs_yaml_iter_key(
                                                                 &routes_iter);
-                                                        ogs_assert(routes_key);
+                                                        if (!routes_key) {
+                                                            ogs_error("Invalid key in "
+                                                                    "mme.gtpc.client.sgsn."
+                                                                    "routes");
+                                                            return OGS_ERROR;
+                                                        }
                                                         if (!strcmp(routes_key,
                                                                     "rai")) {
                                                             memset(&rai, 0,
@@ -1360,18 +1593,24 @@ int mme_context_parse_config(void)
                                                             rv = parse_rai(
                                                                 &routes_iter,
                                                                 &rai);
-                                                            ogs_assert(rv ==
-                                                                    OGS_OK);
+                                                            if (rv != OGS_OK) {
+                                                                ogs_error("Cannot read "
+                                                                        "mme.gtpc.client."
+                                                                        "sgsn.routes.rai");
+                                                                return rv;
+                                                            }
                                                             rai_parsed = true;
                                                         } else if (!strcmp(
                                                                 routes_key,
                                                                 "ci")) {
                                         ogs_yaml_iter_t cell_id_iter;
-                                        ogs_yaml_iter_recurse(
-                                                &routes_iter, &cell_id_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                    &cell_id_iter) !=
-                                                YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &routes_iter,
+                                                    &cell_id_iter) != OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "mme.gtpc.client.sgsn.routes.ci");
+                                            return OGS_ERROR;
+                                        }
                                         do {
                                             const char *v = NULL;
 
@@ -1398,8 +1637,13 @@ int mme_context_parse_config(void)
                                                                     routes_key);
                                                     }
 
-                                                    ogs_assert(rai_parsed &&
-                                                            cell_id_parsed);
+                                                    if (!rai_parsed ||
+                                                            !cell_id_parsed) {
+                                                        ogs_error("SGSN route "
+                                                            "requires rai "
+                                                            "and ci");
+                                                        return OGS_ERROR;
+                                                    }
                                                     ogs_pool_alloc(
                                                         &mme_sgsn_route_pool,
                                                         &sgsn_rt);
@@ -1487,7 +1731,10 @@ int mme_context_parse_config(void)
                         while (ogs_yaml_iter_next(&gummei_iter)) {
                             const char *gummei_key =
                                 ogs_yaml_iter_key(&gummei_iter);
-                            ogs_assert(gummei_key);
+                            if (!gummei_key) {
+                                ogs_error("Invalid key in mme.gummei");
+                                return OGS_ERROR;
+                            }
                             if (!strcmp(gummei_key, "plmn_id")) {
                                 ogs_yaml_iter_t plmn_id_array, plmn_id_iter;
                                 ogs_yaml_iter_recurse(&gummei_iter,
@@ -1523,14 +1770,28 @@ int mme_context_parse_config(void)
                                     while (ogs_yaml_iter_next(&plmn_id_iter)) {
                                         const char *plmn_id_key =
                                             ogs_yaml_iter_key(&plmn_id_iter);
-                                        ogs_assert(plmn_id_key);
+                                        if (!plmn_id_key) {
+                                            ogs_error("Invalid key in "
+                                                    "mme.gummei.plmn_id");
+                                            return OGS_ERROR;
+                                        }
                                         if (!strcmp(plmn_id_key, "mcc")) {
                                             mcc = ogs_yaml_iter_value(
                                                     &plmn_id_iter);
+                                            if (!mcc) {
+                                                ogs_error("Cannot read "
+                                                        "mme.gummei.plmn_id.mcc");
+                                                return OGS_ERROR;
+                                            }
                                         } else if (!strcmp(
                                                     plmn_id_key, "mnc")) {
                                             mnc = ogs_yaml_iter_value(
                                                     &plmn_id_iter);
+                                            if (!mnc) {
+                                                ogs_error("Cannot read "
+                                                        "mme.gummei.plmn_id.mnc");
+                                                return OGS_ERROR;
+                                            }
                                         }
                                     }
 
@@ -1544,10 +1805,12 @@ int mme_context_parse_config(void)
                                         YAML_SEQUENCE_NODE);
                             } else if (!strcmp(gummei_key, "mme_gid")) {
                                 ogs_yaml_iter_t mme_gid_iter;
-                                ogs_yaml_iter_recurse(
-                                        &gummei_iter, &mme_gid_iter);
-                                ogs_assert(ogs_yaml_iter_type(
-                                        &mme_gid_iter) != YAML_MAPPING_NODE);
+                                if (ogs_yaml_iter_recurse_values(
+                                            &gummei_iter,
+                                            &mme_gid_iter) != OGS_OK) {
+                                    ogs_error("Cannot read mme.gummei.mme_gid");
+                                    return OGS_ERROR;
+                                }
 
                                 do {
                                     uint16_t *mme_gid = NULL;
@@ -1575,10 +1838,13 @@ int mme_context_parse_config(void)
                                         YAML_SEQUENCE_NODE);
                             } else if (!strcmp(gummei_key, "mme_code")) {
                                 ogs_yaml_iter_t mme_code_iter;
-                                ogs_yaml_iter_recurse(&gummei_iter,
-                                        &mme_code_iter);
-                                ogs_assert(ogs_yaml_iter_type(&mme_code_iter) !=
-                                    YAML_MAPPING_NODE);
+                                if (ogs_yaml_iter_recurse_values(
+                                            &gummei_iter,
+                                            &mme_code_iter) != OGS_OK) {
+                                    ogs_error("Cannot read "
+                                            "mme.gummei.mme_code");
+                                    return OGS_ERROR;
+                                }
 
                                 do {
                                     uint8_t *mme_code = NULL;
@@ -1662,7 +1928,10 @@ int mme_context_parse_config(void)
 
                         while (ogs_yaml_iter_next(&tai_iter)) {
                             const char *tai_key = ogs_yaml_iter_key(&tai_iter);
-                            ogs_assert(tai_key);
+                            if (!tai_key) {
+                                ogs_error("Invalid key in mme.tai");
+                                return OGS_ERROR;
+                            }
                             if (!strcmp(tai_key, "plmn_id")) {
                                 ogs_yaml_iter_t plmn_id_iter;
 
@@ -1670,20 +1939,36 @@ int mme_context_parse_config(void)
                                 while (ogs_yaml_iter_next(&plmn_id_iter)) {
                                     const char *plmn_id_key =
                                         ogs_yaml_iter_key(&plmn_id_iter);
-                                    ogs_assert(plmn_id_key);
+                                    if (!plmn_id_key) {
+                                        ogs_error("Invalid key in "
+                                                "mme.tai.plmn_id");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(plmn_id_key, "mcc")) {
                                         mcc = ogs_yaml_iter_value(
                                                 &plmn_id_iter);
+                                        if (!mcc) {
+                                            ogs_error("Cannot read "
+                                                    "mme.tai.plmn_id.mcc");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(plmn_id_key, "mnc")) {
                                         mnc = ogs_yaml_iter_value(
                                                 &plmn_id_iter);
+                                        if (!mnc) {
+                                            ogs_error("Cannot read "
+                                                    "mme.tai.plmn_id.mnc");
+                                            return OGS_ERROR;
+                                        }
                                     }
                                 }
                             } else if (!strcmp(tai_key, "tac")) {
                                 ogs_yaml_iter_t tac_iter;
-                                ogs_yaml_iter_recurse(&tai_iter, &tac_iter);
-                                ogs_assert(ogs_yaml_iter_type(&tac_iter) !=
-                                            YAML_MAPPING_NODE);
+                                if (ogs_yaml_iter_recurse_values(
+                                            &tai_iter, &tac_iter) != OGS_OK) {
+                                    ogs_error("Cannot read mme.tai.tac");
+                                    return OGS_ERROR;
+                                }
                                 do {
                                     char *v = NULL;
                                     char *low = NULL, *high = NULL;
@@ -1835,12 +2120,20 @@ int mme_context_parse_config(void)
                             int reject_cause = 0;
                             const char *access_control_key =
                                 ogs_yaml_iter_key(&access_control_iter);
-                            ogs_assert(access_control_key);
+                            if (!access_control_key) {
+                                ogs_error("Invalid key in mme.access_control");
+                                return OGS_ERROR;
+                            }
                             if (!strcmp(access_control_key,
                                         "default_reject_cause")) {
                                 const char *v = ogs_yaml_iter_value(
                                         &access_control_iter);
-                                if (v) self.default_reject_cause = atoi(v);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "mme.access_control.default_reject_cause");
+                                    return OGS_ERROR;
+                                }
+                                self.default_reject_cause = atoi(v);
                             } else if (!strcmp(access_control_key, "plmn_id")) {
                                 ogs_yaml_iter_t plmn_id_iter;
 
@@ -1849,17 +2142,36 @@ int mme_context_parse_config(void)
                                 while (ogs_yaml_iter_next(&plmn_id_iter)) {
                                     const char *plmn_id_key =
                                         ogs_yaml_iter_key(&plmn_id_iter);
-                                    ogs_assert(plmn_id_key);
+                                    if (!plmn_id_key) {
+                                        ogs_error("Invalid key in "
+                                                "mme.access_control.plmn_id");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(plmn_id_key, "reject_cause")) {
                                         const char *v = ogs_yaml_iter_value(
                                                 &plmn_id_iter);
-                                        if (v) reject_cause = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "mme.access_control.plmn_id.reject_cause");
+                                            return OGS_ERROR;
+                                        }
+                                        reject_cause = atoi(v);
                                     } else if (!strcmp(plmn_id_key, "mcc")) {
                                         mcc = ogs_yaml_iter_value(
                                                 &plmn_id_iter);
+                                        if (!mcc) {
+                                            ogs_error("Cannot read "
+                                                    "mme.access_control.plmn_id.mcc");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(plmn_id_key, "mnc")) {
                                         mnc = ogs_yaml_iter_value(
                                                 &plmn_id_iter);
+                                        if (!mnc) {
+                                            ogs_error("Cannot read "
+                                                    "mme.access_control.plmn_id.mnc");
+                                            return OGS_ERROR;
+                                        }
                                     }
                                 }
 
@@ -1906,7 +2218,10 @@ int mme_context_parse_config(void)
                             const char *mnc = NULL, *mcc = NULL, *realm = NULL, *host = NULL;
                             const char *hss_map_key =
                                 ogs_yaml_iter_key(&hss_map_iter);
-                            ogs_assert(hss_map_key);
+                            if (!hss_map_key) {
+                                ogs_error("Invalid key in mme.hss_map");
+                                return OGS_ERROR;
+                            }
                             if (!strcmp(hss_map_key, "plmn_id")) {
                                 ogs_yaml_iter_t plmn_id_iter;
 
@@ -1915,21 +2230,46 @@ int mme_context_parse_config(void)
                                 while (ogs_yaml_iter_next(&plmn_id_iter)) {
                                     const char *plmn_id_key =
                                         ogs_yaml_iter_key(&plmn_id_iter);
-                                    ogs_assert(plmn_id_key);
+                                    if (!plmn_id_key) {
+                                        ogs_error("Invalid key in "
+                                                "mme.hss_map.plmn_id");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(plmn_id_key, "host")) {
                                         const char *v = ogs_yaml_iter_value(
                                                 &plmn_id_iter);
-                                        if (v) host = ogs_strndup(v, OGS_MAX_FQDN_LEN);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "mme.hss_map.plmn_id.host");
+                                            return OGS_ERROR;
+                                        }
+                                        host = ogs_strndup(v, OGS_MAX_FQDN_LEN);
                                     } else if (!strcmp(plmn_id_key, "realm")) {
                                         const char *v = ogs_yaml_iter_value(
                                                 &plmn_id_iter);
-                                        if (v) realm = ogs_strndup(v, OGS_MAX_FQDN_LEN);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "mme.hss_map.plmn_id.realm");
+                                            return OGS_ERROR;
+                                        }
+                                        realm = ogs_strndup(v,
+                                                OGS_MAX_FQDN_LEN);
                                     } else if (!strcmp(plmn_id_key, "mcc")) {
                                         mcc = ogs_yaml_iter_value(
                                                 &plmn_id_iter);
+                                        if (!mcc) {
+                                            ogs_error("Cannot read "
+                                                    "mme.hss_map.plmn_id.mcc");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(plmn_id_key, "mnc")) {
                                         mnc = ogs_yaml_iter_value(
                                                 &plmn_id_iter);
+                                        if (!mnc) {
+                                            ogs_error("Cannot read "
+                                                    "mme.hss_map.plmn_id.mnc");
+                                            return OGS_ERROR;
+                                        }
                                     }
                                 }
 
@@ -1955,14 +2295,19 @@ int mme_context_parse_config(void)
                     while (ogs_yaml_iter_next(&security_iter)) {
                         const char *security_key =
                             ogs_yaml_iter_key(&security_iter);
-                        ogs_assert(security_key);
+                        if (!security_key) {
+                            ogs_error("Invalid key in mme.security");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(security_key, "integrity_order")) {
                             ogs_yaml_iter_t integrity_order_iter;
-                            ogs_yaml_iter_recurse(&security_iter,
-                                    &integrity_order_iter);
-                            ogs_assert(ogs_yaml_iter_type(
-                                        &integrity_order_iter) !=
-                                YAML_MAPPING_NODE);
+                            if (ogs_yaml_iter_recurse_values(
+                                        &security_iter,
+                                        &integrity_order_iter) != OGS_OK) {
+                                ogs_error("Cannot read "
+                                        "mme.security.integrity_order");
+                                return OGS_ERROR;
+                            }
 
                             do {
                                 const char *v = NULL;
@@ -2001,10 +2346,13 @@ int mme_context_parse_config(void)
                                     YAML_SEQUENCE_NODE);
                         } else if (!strcmp(security_key, "ciphering_order")) {
                             ogs_yaml_iter_t ciphering_order_iter;
-                            ogs_yaml_iter_recurse(&security_iter,
-                                    &ciphering_order_iter);
-                            ogs_assert(ogs_yaml_iter_type(
-                                &ciphering_order_iter) != YAML_MAPPING_NODE);
+                            if (ogs_yaml_iter_recurse_values(
+                                        &security_iter,
+                                        &ciphering_order_iter) != OGS_OK) {
+                                ogs_error("Cannot read "
+                                        "mme.security.ciphering_order");
+                                return OGS_ERROR;
+                            }
 
                             do {
                                 const char *v = NULL;
@@ -2051,13 +2399,26 @@ int mme_context_parse_config(void)
                     while (ogs_yaml_iter_next(&network_name_iter)) {
                         const char *network_name_key =
                         ogs_yaml_iter_key(&network_name_iter);
-                        ogs_assert(network_name_key);
+                        if (!network_name_key) {
+                            ogs_error("Invalid key in mme.network_name");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(network_name_key, "full")) {
-                            ogs_nas_build_network_name(&self.full_name,
-                                ogs_yaml_iter_value(&network_name_iter));
+                            const char *v =
+                                ogs_yaml_iter_value(&network_name_iter);
+                            if (!v) {
+                                ogs_error("Cannot read mme.network_name.full");
+                                return OGS_ERROR;
+                            }
+                            ogs_nas_build_network_name(&self.full_name, v);
                         } else if (!strcmp(network_name_key, "short")) {
-                            ogs_nas_build_network_name(&self.short_name,
-                                ogs_yaml_iter_value(&network_name_iter));
+                            const char *v =
+                                ogs_yaml_iter_value(&network_name_iter);
+                            if (!v) {
+                                ogs_error("Cannot read mme.network_name.short");
+                                return OGS_ERROR;
+                            }
+                            ogs_nas_build_network_name(&self.short_name, v);
                         } else
                             ogs_warn("unknown key `%s`", network_name_key);
                     }
@@ -2066,7 +2427,10 @@ int mme_context_parse_config(void)
                     ogs_yaml_iter_recurse(&mme_iter, &sgsap_iter);
                     while (ogs_yaml_iter_next(&sgsap_iter)) {
                         const char *sgsap_key = ogs_yaml_iter_key(&sgsap_iter);
-                        ogs_assert(sgsap_key);
+                        if (!sgsap_key) {
+                            ogs_error("Invalid key in mme.sgsap");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(sgsap_key, "client")) {
                             ogs_yaml_iter_t client_iter, client_array;
                             ogs_yaml_iter_recurse(&sgsap_iter, &client_array);
@@ -2109,11 +2473,20 @@ int mme_context_parse_config(void)
                                 while (ogs_yaml_iter_next(&client_iter)) {
                                     const char *client_key =
                                         ogs_yaml_iter_key(&client_iter);
-                                    ogs_assert(client_key);
+                                    if (!client_key) {
+                                        ogs_error("Invalid key in "
+                                                "mme.sgsap.client");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(client_key, "family")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&client_iter);
-                                        if (v) family = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "mme.sgsap.client.family");
+                                            return OGS_ERROR;
+                                        }
+                                        family = atoi(v);
                                         if (family != AF_UNSPEC &&
                                             family != AF_INET &&
                                             family != AF_INET6) {
@@ -2126,11 +2499,13 @@ int mme_context_parse_config(void)
                                         }
                                     } else if (!strcmp(client_key, "address")) {
                                         ogs_yaml_iter_t hostname_iter;
-                                        ogs_yaml_iter_recurse(&client_iter,
-                                                &hostname_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                    &hostname_iter) !=
-                                                YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &client_iter,
+                                                    &hostname_iter) != OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "mme.sgsap.client.address");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             if (ogs_yaml_iter_type(
@@ -2152,11 +2527,13 @@ int mme_context_parse_config(void)
                                     } else if (!strcmp(client_key,
                                                 "local_address")) {
                                         ogs_yaml_iter_t local_hostname_iter;
-                                        ogs_yaml_iter_recurse(&client_iter,
-                                                &local_hostname_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                    &local_hostname_iter) !=
-                                                YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &client_iter,
+                                                    &local_hostname_iter) != OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "mme.sgsap.client.local_address");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             if (ogs_yaml_iter_type(
@@ -2179,10 +2556,13 @@ int mme_context_parse_config(void)
                                     } else if (!strcmp(client_key, "port")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&client_iter);
-                                        if (v) {
-                                            port = atoi(v);
-                                            self.sgsap_port = port;
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "mme.sgsap.client.port");
+                                            return OGS_ERROR;
                                         }
+                                        port = atoi(v);
+                                        self.sgsap_port = port;
                                     } else if (!strcmp(client_key, "option")) {
                                         rv = ogs_app_parse_sockopt_config(
                                                 &client_iter, &option);
@@ -2207,7 +2587,11 @@ int mme_context_parse_config(void)
                                         while (ogs_yaml_iter_next(&map_iter)) {
                                             const char *map_key =
                                                 ogs_yaml_iter_key(&map_iter);
-                                            ogs_assert(map_key);
+                                            if (!map_key) {
+                                                ogs_error("Invalid key in "
+                                                        "mme.sgsap.client.map");
+                                                return OGS_ERROR;
+                                            }
                                             if (!strcmp(map_key, "tai")) {
                                                 ogs_yaml_iter_t tai_iter;
                                                 ogs_yaml_iter_recurse(&map_iter,
@@ -2218,7 +2602,11 @@ int mme_context_parse_config(void)
                                                     const char *tai_key =
                                                         ogs_yaml_iter_key(
                                                                 &tai_iter);
-                                                    ogs_assert(tai_key);
+                                                    if (!tai_key) {
+                                                        ogs_error("Invalid key in "
+                                                                "mme.sgsap.client.map.tai");
+                                                        return OGS_ERROR;
+                                                    }
 
                                                     if (!strcmp(tai_key,
                                                                 "plmn_id")) {
@@ -2235,8 +2623,12 @@ int mme_context_parse_config(void)
                                                                 *plmn_id_key =
                                                             ogs_yaml_iter_key(
                                                                 &plmn_id_iter);
-                                                            ogs_assert(
-                                                                plmn_id_key);
+                                                            if (!plmn_id_key) {
+                                                                ogs_error("Invalid key in "
+                                                                        "mme.sgsap.client."
+                                                                        "map.tai.plmn_id");
+                                                                return OGS_ERROR;
+                                                            }
 
                                                             if (!strcmp(
                                                                     plmn_id_key,
@@ -2245,6 +2637,12 @@ int mme_context_parse_config(void)
                                                                 tai_mcc =
                                                             ogs_yaml_iter_value(
                                                                 &plmn_id_iter);
+                                                            if (!map[map_num].tai_mcc) {
+                                                                ogs_error("Cannot read "
+                                                                        "mme.sgsap.client."
+                                                                        "map.tai.plmn_id.mcc");
+                                                                return OGS_ERROR;
+                                                            }
                                                             } else if (!strcmp(
                                                                 plmn_id_key,
                                                                 "mnc")) {
@@ -2252,6 +2650,12 @@ int mme_context_parse_config(void)
                                                                 tai_mnc =
                                                             ogs_yaml_iter_value(
                                                                 &plmn_id_iter);
+                                                            if (!map[map_num].tai_mnc) {
+                                                                ogs_error("Cannot read "
+                                                                        "mme.sgsap.client."
+                                                                        "map.tai.plmn_id.mnc");
+                                                                return OGS_ERROR;
+                                                            }
                                                             } else
                                                             ogs_warn(
                                                             "unknown key `%s`",
@@ -2262,6 +2666,12 @@ int mme_context_parse_config(void)
                                                         map[map_num].tac =
                                                             ogs_yaml_iter_value(
                                                                 &tai_iter);
+                                                        if (!map[map_num].tac) {
+                                                            ogs_error("Cannot read "
+                                                                    "mme.sgsap.client.map."
+                                                                    "tai.tac");
+                                                            return OGS_ERROR;
+                                                        }
                                                     } else
                                                         ogs_warn(
                                                             "unknown key `%s`",
@@ -2278,7 +2688,11 @@ int mme_context_parse_config(void)
                                                     const char *lai_key =
                                                         ogs_yaml_iter_key(
                                                                 &lai_iter);
-                                                    ogs_assert(lai_key);
+                                                    if (!lai_key) {
+                                                        ogs_error("Invalid key in "
+                                                                "mme.sgsap.client.map.lai");
+                                                        return OGS_ERROR;
+                                                    }
 
                                                     if (!strcmp(lai_key,
                                                                 "plmn_id")) {
@@ -2295,8 +2709,12 @@ int mme_context_parse_config(void)
                                                                 *plmn_id_key =
                                                             ogs_yaml_iter_key(
                                                                 &plmn_id_iter);
-                                                            ogs_assert(
-                                                                plmn_id_key);
+                                                            if (!plmn_id_key) {
+                                                                ogs_error("Invalid key in "
+                                                                        "mme.sgsap.client."
+                                                                        "map.lai.plmn_id");
+                                                                return OGS_ERROR;
+                                                            }
 
                                                             if (!strcmp(
                                                                 plmn_id_key,
@@ -2305,6 +2723,12 @@ int mme_context_parse_config(void)
                                                                 lai_mcc =
                                                             ogs_yaml_iter_value(
                                                                 &plmn_id_iter);
+                                                            if (!map[map_num].lai_mcc) {
+                                                                ogs_error("Cannot read "
+                                                                        "mme.sgsap.client."
+                                                                        "map.lai.plmn_id.mcc");
+                                                                return OGS_ERROR;
+                                                            }
                                                             } else if (!strcmp(
                                                                 plmn_id_key,
                                                                 "mnc")) {
@@ -2312,6 +2736,12 @@ int mme_context_parse_config(void)
                                                                 lai_mnc =
                                                             ogs_yaml_iter_value(
                                                                 &plmn_id_iter);
+                                                            if (!map[map_num].lai_mnc) {
+                                                                ogs_error("Cannot read "
+                                                                        "mme.sgsap.client."
+                                                                        "map.lai.plmn_id.mnc");
+                                                                return OGS_ERROR;
+                                                            }
                                                             } else
                                                             ogs_warn(
                                                             "unknown key `%s`",
@@ -2322,6 +2752,12 @@ int mme_context_parse_config(void)
                                                         map[map_num].lac =
                                                             ogs_yaml_iter_value(
                                                                     &lai_iter);
+                                                        if (!map[map_num].lac) {
+                                                            ogs_error("Cannot read "
+                                                                    "mme.sgsap.client.map."
+                                                                    "lai.lac");
+                                                            return OGS_ERROR;
+                                                        }
                                                     } else
                                                         ogs_warn(
                                                             "unknown key `%s`",
@@ -2473,24 +2909,50 @@ int mme_context_parse_config(void)
                             ogs_warn("unknown key `%s`", sgsap_key);
                     }
                 } else if (!strcmp(mme_key, "mme_name")) {
-                    self.mme_name = ogs_yaml_iter_value(&mme_iter);
+                    const char *v = ogs_yaml_iter_value(&mme_iter);
+                    if (!v) {
+                        ogs_error("Cannot read mme.mme_name");
+                        return OGS_ERROR;
+                    }
+                    self.mme_name = v;
                 } else if (!strcmp(mme_key, "eir")) {
                     ogs_yaml_iter_t eir_iter;
                     ogs_yaml_iter_recurse(&mme_iter, &eir_iter);
 
                     while (ogs_yaml_iter_next(&eir_iter)) {
                         const char *eir_key = ogs_yaml_iter_key(&eir_iter);
-                        ogs_assert(eir_key);
+                        if (!eir_key) {
+                            ogs_error("Invalid key in mme.eir");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(eir_key, "enabled")) {
-                            self.eir.enabled =
-                                ogs_yaml_iter_bool(&eir_iter);
+                            int enabled = ogs_yaml_iter_bool(&eir_iter);
+                            if (enabled == OGS_ERROR) {
+                                ogs_error("Cannot read mme.eir.enabled");
+                                return OGS_ERROR;
+                            }
+                            self.eir.enabled = enabled;
                         } else if (!strcmp(eir_key, "host")) {
-                            self.eir.host = ogs_yaml_iter_value(&eir_iter);
+                            const char *v = ogs_yaml_iter_value(&eir_iter);
+                            if (!v) {
+                                ogs_error("Cannot read mme.eir.host");
+                                return OGS_ERROR;
+                            }
+                            self.eir.host = v;
                         } else if (!strcmp(eir_key, "realm")) {
-                            self.eir.realm = ogs_yaml_iter_value(&eir_iter);
+                            const char *v = ogs_yaml_iter_value(&eir_iter);
+                            if (!v) {
+                                ogs_error("Cannot read mme.eir.realm");
+                                return OGS_ERROR;
+                            }
+                            self.eir.realm = v;
                         } else if (!strcmp(eir_key, "timeout")) {
                             const char *v = ogs_yaml_iter_value(&eir_iter);
-                            if (v) self.eir.timeout = atoi(v);
+                            if (!v) {
+                                ogs_error("Cannot read mme.eir.timeout");
+                                return OGS_ERROR;
+                            }
+                            self.eir.timeout = atoi(v);
                         } else if (!strcmp(eir_key, "unknown_action")) {
                             rv = ogs_app_parse_eir_action(&eir_iter,
                                     eir_key, &self.eir.unknown_action);
@@ -2511,7 +2973,10 @@ int mme_context_parse_config(void)
                     ogs_yaml_iter_recurse(&mme_iter, &time_iter);
                     while (ogs_yaml_iter_next(&time_iter)) {
                         const char *time_key = ogs_yaml_iter_key(&time_iter);
-                        ogs_assert(time_key);
+                        if (!time_key) {
+                            ogs_error("Invalid key in mme.time");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(time_key, "t3402")) {
                             rv = ogs_app_parse_timer_seconds("mme",
                                     &time_iter, &self.time.t3402.value);
@@ -2558,7 +3023,10 @@ int mme_context_parse_config(void)
                     self.dns.enabled = true;
                     while (ogs_yaml_iter_next(&dns_iter)) {
                         const char *dns_key = ogs_yaml_iter_key(&dns_iter);
-                        ogs_assert(dns_key);
+                        if (!dns_key) {
+                            ogs_error("Invalid key in mme.dns");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(dns_key, "server")) {
                             ogs_yaml_iter_t server_array, server_iter;
                             ogs_yaml_iter_recurse(&dns_iter, &server_array);
@@ -2585,14 +3053,28 @@ int mme_context_parse_config(void)
                                 while (ogs_yaml_iter_next(&server_iter)) {
                                     const char *server_key =
                                         ogs_yaml_iter_key(&server_iter);
-                                    ogs_assert(server_key);
+                                    if (!server_key) {
+                                        ogs_error("Invalid key in "
+                                                "mme.dns.server");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(server_key, "address")) {
                                         address =
                                             ogs_yaml_iter_value(&server_iter);
+                                        if (!address) {
+                                            ogs_error("Cannot read "
+                                                    "mme.dns.server.address");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key, "port")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) port = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "mme.dns.server.port");
+                                            return OGS_ERROR;
+                                        }
+                                        port = atoi(v);
                                     } else
                                         ogs_warn("unknown key `%s`",
                                                 server_key);
@@ -2612,30 +3094,48 @@ int mme_context_parse_config(void)
                                     YAML_SEQUENCE_NODE);
                         } else if (!strcmp(dns_key, "timeout")) {
                             const char *v = ogs_yaml_iter_value(&dns_iter);
-                            if (v) self.dns.timeout = atoi(v);
+                            if (!v) {
+                                ogs_error("Cannot read mme.dns.timeout");
+                                return OGS_ERROR;
+                            }
+                            self.dns.timeout = atoi(v);
                         } else if (!strcmp(dns_key, "retries")) {
                             const char *v = ogs_yaml_iter_value(&dns_iter);
-                            if (v) self.dns.retries = atoi(v);
+                            if (!v) {
+                                ogs_error("Cannot read mme.dns.retries");
+                                return OGS_ERROR;
+                            }
+                            self.dns.retries = atoi(v);
                         } else if (!strcmp(dns_key, "cache_ttl")) {
                             const char *v = ogs_yaml_iter_value(&dns_iter);
-                            if (v) self.dns.cache_ttl = atoi(v);
+                            if (!v) {
+                                ogs_error("Cannot read mme.dns.cache_ttl");
+                                return OGS_ERROR;
+                            }
+                            self.dns.cache_ttl = atoi(v);
                         } else if (!strcmp(dns_key, "guard_timeout")) {
                             const char *v = ogs_yaml_iter_value(&dns_iter);
-                            if (v) self.dns.guard_timeout = atoi(v);
+                            if (!v) {
+                                ogs_error("Cannot read mme.dns.guard_timeout");
+                                return OGS_ERROR;
+                            }
+                            self.dns.guard_timeout = atoi(v);
                         } else if (!strcmp(dns_key, "protocol")) {
                             const char *v = ogs_yaml_iter_value(&dns_iter);
-                            if (v) {
-                                if (!strcmp(v, "auto"))
-                                    self.dns.protocol = 0;
-                                else if (!strcmp(v, "s5"))
-                                    self.dns.protocol = 1;
-                                else if (!strcmp(v, "s8"))
-                                    self.dns.protocol = 2;
-                                else {
-                                    ogs_error("unknown mme.dns.protocol "
-                                            "`%s` (auto|s5|s8)", v);
-                                    return OGS_ERROR;
-                                }
+                            if (!v) {
+                                ogs_error("Cannot read mme.dns.protocol");
+                                return OGS_ERROR;
+                            }
+                            if (!strcmp(v, "auto"))
+                                self.dns.protocol = 0;
+                            else if (!strcmp(v, "s5"))
+                                self.dns.protocol = 1;
+                            else if (!strcmp(v, "s8"))
+                                self.dns.protocol = 2;
+                            else {
+                                ogs_error("unknown mme.dns.protocol "
+                                        "`%s` (auto|s5|s8)", v);
+                                return OGS_ERROR;
                             }
                         } else
                             ogs_warn("unknown key `%s`", dns_key);
@@ -2652,11 +3152,17 @@ int mme_context_parse_config(void)
                     ogs_yaml_iter_recurse(&mme_iter, &emerg_iter);
                     while (ogs_yaml_iter_next(&emerg_iter)) {
                         const char *emerg_key = ogs_yaml_iter_key(&emerg_iter);
-                        ogs_assert(emerg_key);
+                        if (!emerg_key) {
+                            ogs_error("Invalid key in mme.emergency");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(emerg_key, "dnn")) {
-                                const char *dnn = ogs_yaml_iter_value(&emerg_iter);
-                                ogs_assert(dnn);
-                                self.emergency.dnn = dnn;
+                            const char *dnn = ogs_yaml_iter_value(&emerg_iter);
+                            if (!dnn) {
+                                ogs_error("Cannot read mme.emergency.dnn");
+                                return OGS_ERROR;
+                            }
+                            self.emergency.dnn = dnn;
                         } else if (!strcmp(emerg_key, "number")) {
                             ogs_yaml_iter_t number_array, number_iter;
                             ogs_yaml_iter_recurse(&emerg_iter, &number_array);
@@ -2682,15 +3188,27 @@ int mme_context_parse_config(void)
                                 while (ogs_yaml_iter_next(&number_iter)) {
                                     const char *number_key =
                                         ogs_yaml_iter_key(&number_iter);
-                                    ogs_assert(number_key);
+                                    if (!number_key) {
+                                        ogs_error("Invalid key in "
+                                                "mme.emergency.number");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(number_key, "digits")) {
                                         digits = ogs_yaml_iter_value(&number_iter);
+                                        if (!digits) {
+                                            ogs_error("Cannot read "
+                                                    "mme.emergency.number.digits");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(number_key, "categories")) {
                                         ogs_yaml_iter_t categories_iter;
-                                        ogs_yaml_iter_recurse(&number_iter,
-                                                &categories_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                &categories_iter) != YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &number_iter,
+                                                    &categories_iter) != OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "mme.emergency.number.categories");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             const char *v = NULL;

@@ -314,45 +314,86 @@ int smf_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if ((!strcmp(root_key, "smf")) &&
             (idx++ == ogs_app()->config_section_id)) {
             ogs_yaml_iter_t smf_iter;
             ogs_yaml_iter_recurse(&root_iter, &smf_iter);
             while (ogs_yaml_iter_next(&smf_iter)) {
                 const char *smf_key = ogs_yaml_iter_key(&smf_iter);
-                ogs_assert(smf_key);
+                if (!smf_key) {
+                    ogs_error("Invalid key in smf");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(smf_key, "freeDiameter")) {
-                    yaml_node_t *node =
-                        yaml_document_get_node(document, smf_iter.pair->value);
-                    ogs_assert(node);
-                    if (node->type == YAML_SCALAR_NODE) {
-                        self.diam_conf_path = ogs_yaml_iter_value(&smf_iter);
-                    } else if (node->type == YAML_MAPPING_NODE) {
-                        ogs_yaml_iter_t fd_iter;
-                        ogs_yaml_iter_recurse(&smf_iter, &fd_iter);
+                    ogs_yaml_iter_t fd_iter;
+                    ogs_yaml_iter_recurse(&smf_iter, &fd_iter);
+                    if (ogs_yaml_iter_type(&fd_iter) == YAML_SCALAR_NODE) {
+                        self.diam_conf_path = ogs_yaml_iter_value(&fd_iter);
+                    } else {
+                        if (ogs_yaml_iter_require_type(&fd_iter,
+                                    smf_key, YAML_MAPPING_NODE) != OGS_OK) {
+                            ogs_error("Cannot read smf.freeDiameter");
+                            return OGS_ERROR;
+                        }
 
                         while (ogs_yaml_iter_next(&fd_iter)) {
                             const char *fd_key = ogs_yaml_iter_key(&fd_iter);
-                            ogs_assert(fd_key);
+                            if (!fd_key) {
+                                ogs_error("Invalid key in smf.freeDiameter");
+                                return OGS_ERROR;
+                            }
                             if (!strcmp(fd_key, "identity")) {
-                                self.diam_config->cnf_diamid =
-                                    ogs_yaml_iter_value(&fd_iter);
+                                const char *v = ogs_yaml_iter_value(&fd_iter);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "smf.freeDiameter.identity");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_diamid = v;
                             } else if (!strcmp(fd_key, "realm")) {
-                                self.diam_config->cnf_diamrlm =
-                                    ogs_yaml_iter_value(&fd_iter);
+                                const char *v = ogs_yaml_iter_value(&fd_iter);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "smf.freeDiameter.realm");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_diamrlm = v;
                             } else if (!strcmp(fd_key, "port")) {
                                 const char *v = ogs_yaml_iter_value(&fd_iter);
-                                if (v) self.diam_config->cnf_port = atoi(v);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "smf.freeDiameter.port");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_port = atoi(v);
                             } else if (!strcmp(fd_key, "sec_port")) {
                                 const char *v = ogs_yaml_iter_value(&fd_iter);
-                                if (v) self.diam_config->cnf_port_tls = atoi(v);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "smf.freeDiameter.sec_port");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_port_tls = atoi(v);
                             } else if (!strcmp(fd_key, "listen_on")) {
-                                self.diam_config->cnf_addr =
-                                    ogs_yaml_iter_value(&fd_iter);
+                                const char *v = ogs_yaml_iter_value(&fd_iter);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "smf.freeDiameter.listen_on");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_addr = v;
                             } else if (!strcmp(fd_key, "no_fwd")) {
-                                self.diam_config->cnf_flags.no_fwd =
-                                    ogs_yaml_iter_bool(&fd_iter);
+                                int enabled = ogs_yaml_iter_bool(&fd_iter);
+                                if (enabled == OGS_ERROR) {
+                                    ogs_error("Cannot read "
+                                            "smf.freeDiameter.no_fwd");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_flags.no_fwd = enabled;
                             } else if (!strcmp(fd_key, "load_extension")) {
                                 ogs_yaml_iter_t ext_array, ext_iter;
                                 ogs_yaml_iter_recurse(&fd_iter, &ext_array);
@@ -379,13 +420,28 @@ int smf_context_parse_config(void)
                                     while (ogs_yaml_iter_next(&ext_iter)) {
                                         const char *ext_key =
                                             ogs_yaml_iter_key(&ext_iter);
-                                        ogs_assert(ext_key);
+                                        if (!ext_key) {
+                                            ogs_error("Invalid key in "
+                                                    "smf.freeDiameter.load_extension");
+                                            return OGS_ERROR;
+                                        }
                                         if (!strcmp(ext_key, "module")) {
                                             module = ogs_yaml_iter_value(
                                                     &ext_iter);
+                                            if (!module) {
+                                                ogs_error("Cannot read "
+                                                        "smf.freeDiameter.load_extension."
+                                                        "module");
+                                                return OGS_ERROR;
+                                            }
                                         } else if (!strcmp(ext_key, "conf")) {
                                             conf = ogs_yaml_iter_value(
                                                     &ext_iter);
+                                            if (!conf) {
+                                                ogs_error("Cannot read "
+                                                        "smf.freeDiameter.load_extension.conf");
+                                                return OGS_ERROR;
+                                            }
                                         } else
                                             ogs_warn("unknown key `%s`",
                                                     ext_key);
@@ -430,22 +486,46 @@ int smf_context_parse_config(void)
                                     while (ogs_yaml_iter_next(&conn_iter)) {
                                         const char *conn_key =
                                             ogs_yaml_iter_key(&conn_iter);
-                                        ogs_assert(conn_key);
+                                        if (!conn_key) {
+                                            ogs_error("Invalid key in "
+                                                    "smf.freeDiameter.connect");
+                                            return OGS_ERROR;
+                                        }
                                         if (!strcmp(conn_key, "identity")) {
                                             identity =
                                                 ogs_yaml_iter_value(&conn_iter);
+                                            if (!identity) {
+                                                ogs_error("Cannot read "
+                                                        "smf.freeDiameter.connect.identity");
+                                                return OGS_ERROR;
+                                            }
                                         } else if (!strcmp(conn_key,
                                                     "address")) {
                                             addr =
                                                 ogs_yaml_iter_value(&conn_iter);
+                                            if (!addr) {
+                                                ogs_error("Cannot read "
+                                                        "smf.freeDiameter.connect.address");
+                                                return OGS_ERROR;
+                                            }
                                         } else if (!strcmp(conn_key, "port")) {
                                             const char *v =
                                                 ogs_yaml_iter_value(&conn_iter);
-                                            if (v) port = atoi(v);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "smf.freeDiameter.connect.port");
+                                                return OGS_ERROR;
+                                            }
+                                            port = atoi(v);
                                         } else if (!strcmp(conn_key, "tc_timer")) {
                                             const char *v =
                                                 ogs_yaml_iter_value(&conn_iter);
-                                            if (v) tc_timer = atoi(v);
+                                            if (!v) {
+                                                ogs_error("Cannot read "
+                                                        "smf.freeDiameter.connect.tc_timer");
+                                                return OGS_ERROR;
+                                            }
+                                            tc_timer = atoi(v);
                                         } else
                                             ogs_warn("unknown key `%s`",
                                                     conn_key);
@@ -470,27 +550,37 @@ int smf_context_parse_config(void)
                                         YAML_SEQUENCE_NODE);
                             } else if (!strcmp(fd_key, "tc_timer")) {
                                 const char *v = ogs_yaml_iter_value(&fd_iter);
-                                if (v) self.diam_config->cnf_timer_tc = atoi(v);
+                                if (!v) {
+                                    ogs_error("Cannot read "
+                                            "smf.freeDiameter.tc_timer");
+                                    return OGS_ERROR;
+                                }
+                                self.diam_config->cnf_timer_tc = atoi(v);
                             } else
                                 ogs_warn("unknown key `%s`", fd_key);
                         }
                     }
                 } else if (!strcmp(smf_key, "ctf")) {
                     ogs_yaml_iter_t ctf_iter;
-                    yaml_node_t *node =
-                        yaml_document_get_node(document, smf_iter.pair->value);
-                    ogs_assert(node);
-                    ogs_assert(node->type == YAML_MAPPING_NODE);
                     ogs_yaml_iter_recurse(&smf_iter, &ctf_iter);
+                    if (ogs_yaml_iter_require_type(&ctf_iter,
+                                smf_key, YAML_MAPPING_NODE) != OGS_OK) {
+                        ogs_error("Cannot read smf.ctf");
+                        return OGS_ERROR;
+                    }
                     while (ogs_yaml_iter_next(&ctf_iter)) {
                         const char *ctf_key = ogs_yaml_iter_key(&ctf_iter);
-                        ogs_assert(ctf_key);
+                        if (!ctf_key) {
+                            ogs_error("Invalid key in smf.ctf");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(ctf_key, "enabled")) {
-                            yaml_node_t *ctf_node = yaml_document_get_node(
-                                    document, ctf_iter.pair->value);
-                            ogs_assert(ctf_node->type == YAML_SCALAR_NODE);
-                            const char* enabled =
+                            const char *enabled =
                                 ogs_yaml_iter_value(&ctf_iter);
+                            if (!enabled) {
+                                ogs_error("Cannot read smf.ctf.enabled");
+                                return OGS_ERROR;
+                            }
                             if (!strcmp(enabled, "auto"))
                                 self.ctf_config.enabled = SMF_CTF_ENABLED_AUTO;
                             else if (!strcmp(enabled, "yes"))
@@ -509,9 +599,11 @@ int smf_context_parse_config(void)
                     /* handle config in gtp library */
                 } else if (!strcmp(smf_key, "dns")) {
                     ogs_yaml_iter_t dns_iter;
-                    ogs_yaml_iter_recurse(&smf_iter, &dns_iter);
-                    ogs_assert(ogs_yaml_iter_type(&dns_iter) !=
-                        YAML_MAPPING_NODE);
+                    if (ogs_yaml_iter_recurse_values(
+                                &smf_iter, &dns_iter) != OGS_OK) {
+                        ogs_error("Cannot read smf.dns");
+                        return OGS_ERROR;
+                    }
 
                     do {
                         const char *v = NULL;
@@ -546,15 +638,20 @@ int smf_context_parse_config(void)
                     } while (ogs_yaml_iter_type(&dns_iter) ==
                                 YAML_SEQUENCE_NODE);
                 } else if (!strcmp(smf_key, "mtu")) {
-                    ogs_assert(ogs_yaml_iter_type(&smf_iter) !=
-                            YAML_SCALAR_NODE);
-                    self.mtu = atoi(ogs_yaml_iter_value(&smf_iter));
+                    const char *v = ogs_yaml_iter_value(&smf_iter);
+                    if (!v) {
+                        ogs_error("Cannot read smf.mtu");
+                        return OGS_ERROR;
+                    }
+                    self.mtu = atoi(v);
                     ogs_assert(self.mtu);
                 } else if (!strcmp(smf_key, "p-cscf")) {
                     ogs_yaml_iter_t p_cscf_iter;
-                    ogs_yaml_iter_recurse(&smf_iter, &p_cscf_iter);
-                    ogs_assert(ogs_yaml_iter_type(&p_cscf_iter) !=
-                            YAML_MAPPING_NODE);
+                    if (ogs_yaml_iter_recurse_values(
+                                &smf_iter, &p_cscf_iter) != OGS_OK) {
+                        ogs_error("Cannot read smf.p-cscf");
+                        return OGS_ERROR;
+                    }
 
                     self.num_of_p_cscf = 0;
                     self.num_of_p_cscf6 = 0;
@@ -656,7 +753,10 @@ int smf_context_parse_config(void)
                         while (ogs_yaml_iter_next(&info_iter)) {
                             const char *info_key =
                                 ogs_yaml_iter_key(&info_iter);
-                            ogs_assert(info_key);
+                            if (!info_key) {
+                                ogs_error("Invalid key in smf.info");
+                                return OGS_ERROR;
+                            }
                             if (!strcmp(info_key, "s_nssai")) {
                                 int num_of_slice = 0;
 
@@ -696,21 +796,37 @@ int smf_context_parse_config(void)
                                     while (ogs_yaml_iter_next(&s_nssai_iter)) {
                                         const char *s_nssai_key =
                                             ogs_yaml_iter_key(&s_nssai_iter);
-                                        ogs_assert(s_nssai_key);
+                                        if (!s_nssai_key) {
+                                            ogs_error("Invalid key in "
+                                                    "smf.info.s_nssai");
+                                            return OGS_ERROR;
+                                        }
                                         if (!strcmp(s_nssai_key, "sst")) {
                                             sst = ogs_yaml_iter_value(
                                                     &s_nssai_iter);
+                                            if (!sst) {
+                                                ogs_error("Cannot read "
+                                                        "smf.info.s_nssai.sst");
+                                                return OGS_ERROR;
+                                            }
                                         } else if (!strcmp(s_nssai_key, "sd")) {
                                             sd = ogs_yaml_iter_value(
                                                     &s_nssai_iter);
+                                            if (!sd) {
+                                                ogs_error("Cannot read "
+                                                        "smf.info.s_nssai.sd");
+                                                return OGS_ERROR;
+                                            }
                                         } else if (!strcmp(s_nssai_key,
                                                     "dnn")) {
                                             ogs_yaml_iter_t dnn_iter;
-                                            ogs_yaml_iter_recurse(&s_nssai_iter,
-                                                    &dnn_iter);
-                                            ogs_assert(ogs_yaml_iter_type(
-                                                        &dnn_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                            if (ogs_yaml_iter_recurse_values(
+                                                        &s_nssai_iter,
+                                                        &dnn_iter) != OGS_OK) {
+                                                ogs_error("Cannot read "
+                                                        "smf.info.s_nssai.dnn");
+                                                return OGS_ERROR;
+                                            }
 
                                             do {
                                                 const char *v = NULL;
@@ -800,7 +916,11 @@ int smf_context_parse_config(void)
                                     while (ogs_yaml_iter_next(&tai_iter)) {
                                         const char *tai_key =
                                             ogs_yaml_iter_key(&tai_iter);
-                                        ogs_assert(tai_key);
+                                        if (!tai_key) {
+                                            ogs_error("Invalid key in "
+                                                    "smf.info.tai");
+                                            return OGS_ERROR;
+                                        }
                                         if (!strcmp(tai_key, "plmn_id")) {
                                             ogs_yaml_iter_t plmn_id_iter;
 
@@ -811,24 +931,40 @@ int smf_context_parse_config(void)
                                                 const char *plmn_id_key =
                                                     ogs_yaml_iter_key(
                                                             &plmn_id_iter);
-                                                ogs_assert(plmn_id_key);
+                                                if (!plmn_id_key) {
+                                                    ogs_error("Invalid key in "
+                                                            "smf.info.tai.plmn_id");
+                                                    return OGS_ERROR;
+                                                }
                                                 if (!strcmp(plmn_id_key,
                                                             "mcc")) {
                                                     mcc = ogs_yaml_iter_value(
                                                             &plmn_id_iter);
+                                                    if (!mcc) {
+                                                        ogs_error("Cannot read "
+                                                                "smf.info.tai.plmn_id.mcc");
+                                                        return OGS_ERROR;
+                                                    }
                                                 } else if (!strcmp(plmn_id_key,
                                                             "mnc")) {
                                                     mnc = ogs_yaml_iter_value(
                                                             &plmn_id_iter);
+                                                    if (!mnc) {
+                                                        ogs_error("Cannot read "
+                                                                "smf.info.tai.plmn_id.mnc");
+                                                        return OGS_ERROR;
+                                                    }
                                                 }
                                             }
                                         } else if (!strcmp(tai_key, "tac")) {
                                             ogs_yaml_iter_t tac_iter;
-                                            ogs_yaml_iter_recurse(&tai_iter,
-                                                    &tac_iter);
-                                            ogs_assert(ogs_yaml_iter_type(
-                                                    &tac_iter) !=
-                                                        YAML_MAPPING_NODE);
+                                            if (ogs_yaml_iter_recurse_values(
+                                                        &tai_iter,
+                                                        &tac_iter) != OGS_OK) {
+                                                ogs_error("Cannot read "
+                                                        "smf.info.tai.tac");
+                                                return OGS_ERROR;
+                                            }
                                             do {
                                                 char *v = NULL;
                                                 char *low = NULL, *high = NULL;
@@ -959,31 +1095,60 @@ int smf_context_parse_config(void)
                     while (ogs_yaml_iter_next(&security_indication_iter)) {
                         const char *security_indication_key =
                             ogs_yaml_iter_key(&security_indication_iter);
-                        ogs_assert(security_indication_key);
+                        if (!security_indication_key) {
+                            ogs_error("Invalid key in smf.security_indication");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(security_indication_key,
                             "integrity_protection_indication")) {
+                            const char *v = ogs_yaml_iter_value(
+                                    &security_indication_iter);
+                            if (!v) {
+                                ogs_error("Cannot read "
+                                        "smf.security_indication."
+                                        "integrity_protection_indication");
+                                return OGS_ERROR;
+                            }
                             self.security_indication.
-                                integrity_protection_indication =
-                                    ogs_yaml_iter_value(
-                                        &security_indication_iter);
+                                integrity_protection_indication = v;
                         } else if (!strcmp(security_indication_key,
                             "confidentiality_protection_indication")) {
+                            const char *v = ogs_yaml_iter_value(
+                                    &security_indication_iter);
+                            if (!v) {
+                                ogs_error("Cannot read "
+                                        "smf.security_indication."
+                                        "confidentiality_protection_indication");
+                                return OGS_ERROR;
+                            }
                             self.security_indication.
-                                confidentiality_protection_indication =
-                                    ogs_yaml_iter_value(
-                                            &security_indication_iter);
+                                confidentiality_protection_indication = v;
                         } else if (!strcmp(security_indication_key,
                             "maximum_integrity_protected_data_rate_uplink")) {
+                            const char *v = ogs_yaml_iter_value(
+                                    &security_indication_iter);
+                            if (!v) {
+                                ogs_error("Cannot read "
+                                        "smf.security_indication."
+                                        "maximum_integrity_protected_data_rate_uplink");
+                                return OGS_ERROR;
+                            }
                             self.security_indication.
                                 maximum_integrity_protected_data_rate_uplink =
-                                    ogs_yaml_iter_value(
-                                            &security_indication_iter);
+                                    v;
                         } else if (!strcmp(security_indication_key,
                             "maximum_integrity_protected_data_rate_downlink")) {
+                            const char *v = ogs_yaml_iter_value(
+                                    &security_indication_iter);
+                            if (!v) {
+                                ogs_error("Cannot read "
+                                        "smf.security_indication."
+                                        "maximum_integrity_protected_data_rate_downlink");
+                                return OGS_ERROR;
+                            }
                             self.security_indication.
                                 maximum_integrity_protected_data_rate_downlink =
-                                    ogs_yaml_iter_value(
-                                            &security_indication_iter);
+                                    v;
                         }
                     }
                 } else if (!strcmp(smf_key, "pfcp")) {

@@ -182,6 +182,7 @@ static int read_config(void)
     FILE *file;
     yaml_parser_t parser;
     yaml_document_t *document = NULL;
+    yaml_node_t *root;
 
     ogs_assert(ogs_app()->file);
 
@@ -247,11 +248,19 @@ static int read_config(void)
         return OGS_ERROR;
     }
 
-    ogs_app()->document = document;
-
     yaml_parser_delete(&parser);
     ogs_assert(!fclose(file));
 
+    /* All daemons start by looking up named top-level sections. */
+    root = yaml_document_get_root_node(document);
+    if (!root || root->type != YAML_MAPPING_NODE) {
+        ogs_error("Expected a mapping at the root of '%s'", ogs_app()->file);
+        yaml_document_delete(document);
+        free(document);
+        return OGS_ERROR;
+    }
+
+    ogs_app()->document = document;
     return OGS_OK;
 }
 
@@ -273,8 +282,8 @@ static int context_validation(void)
     return OGS_OK;
 }
 
-static void parse_config_logger_file(ogs_yaml_iter_t *logger_iter,
-                                     const char *logger_key)
+static int parse_config_logger_file(ogs_yaml_iter_t *logger_iter,
+                                    const char *logger_key)
 {
     ogs_yaml_iter_t iter;
 
@@ -293,7 +302,7 @@ static void parse_config_logger_file(ogs_yaml_iter_t *logger_iter,
         ogs_log_print(OGS_LOG_WARN, "  file:\n");
         ogs_log_print(OGS_LOG_WARN, "    path: %s\n", ogs_app()->logger.file);
         ogs_log_print(OGS_LOG_WARN, "\n\n\n");
-        return;
+        return OGS_OK;
     }
 
     /* Current format:
@@ -304,13 +313,27 @@ static void parse_config_logger_file(ogs_yaml_iter_t *logger_iter,
      *       path: /var/log/open5gs/mme.log
      *       timestamp: true */
     ogs_yaml_iter_recurse(logger_iter, &iter);
+    if (ogs_yaml_iter_require_type(
+                &iter, logger_key, YAML_MAPPING_NODE) != OGS_OK) {
+        ogs_error("Expected a mapping for logger.%s", logger_key);
+        return OGS_ERROR;
+    }
+
     while (ogs_yaml_iter_next(&iter)) {
         const char *key = ogs_yaml_iter_key(&iter);
-        ogs_assert(key);
+        if (!key) {
+            ogs_error("Invalid key in logger.%s", logger_key);
+            return OGS_ERROR;
+        }
         if (!strcmp(key, "timestamp")) {
-            ogs_log_ts_e ts = ogs_yaml_iter_bool(&iter)
-                              ? OGS_LOG_TS_ENABLED
-                              : OGS_LOG_TS_DISABLED;
+            int enabled = ogs_yaml_iter_bool(&iter);
+            ogs_log_ts_e ts;
+
+            if (enabled == OGS_ERROR) {
+                ogs_error("Cannot read logger.%s.timestamp", logger_key);
+                return OGS_ERROR;
+            }
+            ts = enabled ? OGS_LOG_TS_ENABLED : OGS_LOG_TS_DISABLED;
             if (!strcmp(logger_key, "default")) {
                 ogs_app()->logger_default.timestamp = ts;
             } else if (!strcmp(logger_key, "file")) {
@@ -319,9 +342,15 @@ static void parse_config_logger_file(ogs_yaml_iter_t *logger_iter,
         } else if (!strcmp(key, "path")) {
             if (!strcmp(logger_key, "file")) {
                 ogs_app()->logger.file = ogs_yaml_iter_value(&iter);
+                if (!ogs_app()->logger.file) {
+                    ogs_error("Cannot read logger.file.path");
+                    return OGS_ERROR;
+                }
             }
         }
     }
+
+    return OGS_OK;
 }
 
 static int parse_config(void)
@@ -339,28 +368,52 @@ static int parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (!strcmp(root_key, "db_uri")) {
             ogs_app()->db_uri = ogs_yaml_iter_value(&root_iter);
+            if (!ogs_app()->db_uri) {
+                ogs_error("Cannot read db_uri");
+                return OGS_ERROR;
+            }
         } else if (!strcmp(root_key, "logger")) {
             ogs_yaml_iter_t logger_iter;
             ogs_yaml_iter_recurse(&root_iter, &logger_iter);
             while (ogs_yaml_iter_next(&logger_iter)) {
                 const char *logger_key = ogs_yaml_iter_key(&logger_iter);
-                ogs_assert(logger_key);
-                parse_config_logger_file(&logger_iter, logger_key);
-                if (!strcmp(logger_key, "level")) {
+                if (!logger_key) {
+                    ogs_error("Invalid key in logger");
+                    return OGS_ERROR;
+                }
+                if (!strcmp(logger_key, "file") ||
+                        !strcmp(logger_key, "default")) {
+                    rv = parse_config_logger_file(&logger_iter, logger_key);
+                    if (rv != OGS_OK) {
+                        ogs_error("Cannot parse logger.%s", logger_key);
+                        return rv;
+                    }
+                } else if (!strcmp(logger_key, "level")) {
                     ogs_app()->logger.level =
                         ogs_yaml_iter_value(&logger_iter);
+                    if (!ogs_app()->logger.level) {
+                        ogs_error("Cannot read logger.level");
+                        return OGS_ERROR;
+                    }
                 } else if (!strcmp(logger_key, "domain")) {
                     ogs_app()->logger.domain =
                         ogs_yaml_iter_value(&logger_iter);
+                    if (!ogs_app()->logger.domain) {
+                        ogs_error("Cannot read logger.domain");
+                        return OGS_ERROR;
+                    }
                 }
             }
         } else if (!strcmp(root_key, "global")) {
             rv = ogs_app_parse_global_conf(&root_iter);
             if (rv != OGS_OK) {
-                ogs_error("ogs_global_conf_parse_config() failed");
+                ogs_error("ogs_app_parse_global_conf() failed");
                 return rv;
             }
         } else {

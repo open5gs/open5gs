@@ -15,73 +15,94 @@
 static char *eir_uri;
 static char *nrf_uri;
 
-static bool config_member(ogs_yaml_iter_t *parent,
+static int config_member(ogs_yaml_iter_t *parent,
         const char *name, ogs_yaml_iter_t *child)
 {
     ogs_yaml_iter_t iter = *parent;
 
-    if (ogs_yaml_iter_type(&iter) != YAML_MAPPING_NODE)
-        return false;
+    if (ogs_yaml_iter_type(&iter) != YAML_MAPPING_NODE) {
+        ogs_error("Expected a mapping for EIR test option '%s'", name);
+        return OGS_ERROR;
+    }
 
     while (ogs_yaml_iter_next(&iter)) {
-        if (!strcmp(ogs_yaml_iter_key(&iter), name)) {
+        const char *key = ogs_yaml_iter_key(&iter);
+        if (!key) {
+            ogs_error("Invalid key while reading EIR test option '%s'", name);
+            return OGS_ERROR;
+        }
+        if (!strcmp(key, name)) {
             ogs_yaml_iter_recurse(&iter, child);
-            return true;
+            return OGS_OK;
         }
     }
-    return false;
+    return OGS_NOTFOUND;
 }
 
 static char *config_sbi_uri(const char *nf)
 {
     ogs_yaml_iter_t node, server, address, port;
     const char *host, *value;
-    const char *field = "section";
-    const char *reason = "missing or invalid mapping";
     char *end = NULL, *uri;
     unsigned long number = OGS_SBI_HTTP_PORT;
+    int rv;
 
     ogs_yaml_iter_init(&node, ogs_app()->document);
-    if (!config_member(&node, nf, &node))
-        goto invalid;
-    field = "sbi";
-    if (!config_member(&node, "sbi", &node))
-        goto invalid;
-    field = "sbi.server";
-    if (!config_member(&node, "server", &node))
-        goto invalid;
+    if (config_member(&node, nf, &node) != OGS_OK) {
+        ogs_error("Cannot read %s in EIR test config", nf);
+        return NULL;
+    }
+    if (config_member(&node, "sbi", &node) != OGS_OK) {
+        ogs_error("Cannot read %s.sbi in EIR test config", nf);
+        return NULL;
+    }
+    if (config_member(&node, "server", &node) != OGS_OK) {
+        ogs_error("Cannot read %s.sbi.server in EIR test config", nf);
+        return NULL;
+    }
 
     if (ogs_yaml_iter_type(&node) == YAML_SEQUENCE_NODE) {
-        reason = "empty server list";
-        if (!ogs_yaml_iter_next(&node))
-            goto invalid;
+        if (!ogs_yaml_iter_next(&node)) {
+            ogs_error("Empty %s.sbi.server list in EIR test config", nf);
+            return NULL;
+        }
         ogs_yaml_iter_recurse(&node, &server);
-        reason = "multiple servers are not supported by this test";
-        if (ogs_yaml_iter_next(&node))
-            goto invalid;
+        if (ogs_yaml_iter_next(&node)) {
+            ogs_error("EIR test requires a single %s.sbi.server", nf);
+            return NULL;
+        }
         node = server;
     }
 
-    field = "sbi.server.address";
-    reason = "missing or non-scalar value";
-    if (!config_member(&node, "address", &address) ||
-            ogs_yaml_iter_type(&address) != YAML_SCALAR_NODE)
-        goto invalid;
+    if (config_member(&node, "address", &address) != OGS_OK ||
+            ogs_yaml_iter_type(&address) != YAML_SCALAR_NODE) {
+        ogs_error("Expected a scalar %s.sbi.server.address", nf);
+        return NULL;
+    }
     host = ogs_yaml_iter_value(&address);
-    reason = "empty address";
-    if (!*host)
-        goto invalid;
+    if (!host || !*host) {
+        ogs_error("Empty %s.sbi.server.address in EIR test config", nf);
+        return NULL;
+    }
 
-    if (config_member(&node, "port", &port)) {
-        field = "sbi.server.port";
-        reason = "non-scalar value";
-        if (ogs_yaml_iter_type(&port) != YAML_SCALAR_NODE)
-            goto invalid;
+    /* Only a missing port may use the default. */
+    rv = config_member(&node, "port", &port);
+    if (rv == OGS_ERROR) {
+        ogs_error("Cannot read %s.sbi.server.port in EIR test config", nf);
+        return NULL;
+    }
+    if (rv == OGS_OK) {
+        if (ogs_yaml_iter_type(&port) != YAML_SCALAR_NODE) {
+            ogs_error("Expected a scalar %s.sbi.server.port", nf);
+            return NULL;
+        }
         value = ogs_yaml_iter_value(&port);
         number = strtoul(value, &end, 10);
-        reason = "port must be an integer between 1 and 65535";
-        if (!*value || !end || *end || !number || number > 65535)
-            goto invalid;
+        if (!*value || !end || *end || !number || number > 65535) {
+            ogs_error("%s.sbi.server.port must be an integer from 1 to 65535",
+                    nf);
+            return NULL;
+        }
     }
 
     uri = strchr(host, ':') ?
@@ -90,11 +111,6 @@ static char *config_sbi_uri(const char *nf)
     if (!uri)
         ogs_error("Cannot allocate EIR integration SBI URI for %s", nf);
     return uri;
-
-invalid:
-    ogs_error("Invalid EIR integration config [%s.%s]: %s",
-            nf, field, reason);
-    return NULL;
 }
 
 typedef struct http_result_s {

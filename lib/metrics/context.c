@@ -101,21 +101,30 @@ int ogs_metrics_context_parse_config(const char *local)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (local && !strcmp(root_key, local) &&
             (idx++ == ogs_app()->config_section_id)) {
             ogs_yaml_iter_t local_iter;
             ogs_yaml_iter_recurse(&root_iter, &local_iter);
             while (ogs_yaml_iter_next(&local_iter)) {
                 const char *local_key = ogs_yaml_iter_key(&local_iter);
-                ogs_assert(local_key);
+                if (!local_key) {
+                    ogs_error("Invalid key in %s", local);
+                    return OGS_ERROR;
+                }
                 if (!strcmp(local_key, "metrics")) {
                     ogs_yaml_iter_t metrics_iter;
                     ogs_yaml_iter_recurse(&local_iter, &metrics_iter);
                     while (ogs_yaml_iter_next(&metrics_iter)) {
                         const char *metrics_key =
                             ogs_yaml_iter_key(&metrics_iter);
-                        ogs_assert(metrics_key);
+                        if (!metrics_key) {
+                            ogs_error("Invalid key in metrics");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(metrics_key, "server")) {
                             ogs_list_t list, list6;
                             ogs_socknode_t *node = NULL, *node6 = NULL;
@@ -153,11 +162,20 @@ int ogs_metrics_context_parse_config(const char *local)
                                 while (ogs_yaml_iter_next(&server_iter)) {
                                     const char *server_key =
                                         ogs_yaml_iter_key(&server_iter);
-                                    ogs_assert(server_key);
+                                    if (!server_key) {
+                                        ogs_error("Invalid key in "
+                                                "metrics.server");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(server_key, "family")) {
                                         const char *v = ogs_yaml_iter_value(
                                                 &server_iter);
-                                        if (v) family = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "metrics.server.family");
+                                            return OGS_ERROR;
+                                        }
+                                        family = atoi(v);
                                         if (family != AF_UNSPEC &&
                                             family != AF_INET &&
                                             family != AF_INET6) {
@@ -170,11 +188,13 @@ int ogs_metrics_context_parse_config(const char *local)
                                         }
                                     } else if (!strcmp(server_key, "address")) {
                                         ogs_yaml_iter_t hostname_iter;
-                                        ogs_yaml_iter_recurse(&server_iter,
-                                                &hostname_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                    &hostname_iter) !=
-                                                YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &server_iter,
+                                                    &hostname_iter) != OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "metrics.server.address");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             if (ogs_yaml_iter_type(
@@ -196,10 +216,19 @@ int ogs_metrics_context_parse_config(const char *local)
                                     } else if (!strcmp(server_key, "port")) {
                                         const char *v = ogs_yaml_iter_value(
                                                 &server_iter);
-                                        if (v)
-                                            port = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "metrics.server.port");
+                                            return OGS_ERROR;
+                                        }
+                                        port = atoi(v);
                                     } else if (!strcmp(server_key, "dev")) {
                                         dev = ogs_yaml_iter_value(&server_iter);
+                                        if (!dev) {
+                                            ogs_error("Cannot read "
+                                                    "metrics.server.dev");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key, "option")) {
                                         rv = ogs_app_parse_sockopt_config(
                                                 &server_iter, &option);

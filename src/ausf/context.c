@@ -94,14 +94,20 @@ int ausf_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if ((!strcmp(root_key, "ausf")) &&
             (idx++ == ogs_app()->config_section_id)) {
             ogs_yaml_iter_t ausf_iter;
             ogs_yaml_iter_recurse(&root_iter, &ausf_iter);
             while (ogs_yaml_iter_next(&ausf_iter)) {
                 const char *ausf_key = ogs_yaml_iter_key(&ausf_iter);
-                ogs_assert(ausf_key);
+                if (!ausf_key) {
+                    ogs_error("Invalid key in ausf");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(ausf_key, "default")) {
                     /* handle config in sbi library */
                 } else if (!strcmp(ausf_key, "sbi")) {

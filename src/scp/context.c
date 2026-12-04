@@ -129,13 +129,19 @@ int scp_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (!strcmp(root_key, "scp")) {
             ogs_yaml_iter_t scp_iter;
             ogs_yaml_iter_recurse(&root_iter, &scp_iter);
             while (ogs_yaml_iter_next(&scp_iter)) {
                 const char *scp_key = ogs_yaml_iter_key(&scp_iter);
-                ogs_assert(scp_key);
+                if (!scp_key) {
+                    ogs_error("Invalid key in scp");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(scp_key, "default")) {
                     /* handle config in sbi library */
                 } else if (!strcmp(scp_key, "sbi")) {
@@ -169,7 +175,10 @@ int scp_context_parse_config(void)
                     while (ogs_yaml_iter_next(&info_iter)) {
                         const char *info_key =
                             ogs_yaml_iter_key(&info_iter);
-                        ogs_assert(info_key);
+                        if (!info_key) {
+                            ogs_error("Invalid key in scp.info");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(info_key, "domain")) {
                             ogs_yaml_iter_t domain_array, domain_iter;
                             ogs_yaml_iter_recurse(&info_iter, &domain_array);
@@ -194,7 +203,11 @@ int scp_context_parse_config(void)
                                 while (ogs_yaml_iter_next(&domain_iter)) {
                                     const char *domain_key =
                                         ogs_yaml_iter_key(&domain_iter);
-                                    ogs_assert(domain_key);
+                                    if (!domain_key) {
+                                        ogs_error("Invalid key in "
+                                                "scp.info.domain");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(domain_key, "port")) {
                                         ogs_yaml_iter_t port_iter;
                                         ogs_yaml_iter_recurse(&domain_iter,
@@ -202,39 +215,49 @@ int scp_context_parse_config(void)
                                         while (ogs_yaml_iter_next(&port_iter)) {
                                             const char *port_key =
                                                 ogs_yaml_iter_key(&port_iter);
-                                            ogs_assert(port_key);
+                                            if (!port_key) {
+                                                ogs_error("Invalid key in "
+                                                        "scp.info.domain.port");
+                                                return OGS_ERROR;
+                                            }
                                             if (!strcmp(port_key, "http")) {
                                                 const char *v =
                                                     ogs_yaml_iter_value(
                                                             &port_iter);
-                                                if (v) {
-                                                    scp_info->domain[
-                                                        scp_info->
-                                                            num_of_domain].
-                                                            http.presence =
-                                                                true;
-                                                    scp_info->domain[
-                                                        scp_info->
-                                                            num_of_domain].
-                                                            http.port = atoi(v);
+                                                if (!v) {
+                                                    ogs_error("Cannot read "
+                                                            "scp.info.domain.port.http");
+                                                    return OGS_ERROR;
                                                 }
+                                                scp_info->domain[
+                                                    scp_info->
+                                                        num_of_domain].
+                                                        http.presence =
+                                                            true;
+                                                scp_info->domain[
+                                                    scp_info->
+                                                        num_of_domain].
+                                                        http.port = atoi(v);
                                             } else if (!strcmp(port_key,
                                                         "https")) {
                                                 const char *v =
                                                     ogs_yaml_iter_value(
                                                             &port_iter);
-                                                if (v) {
-                                                    scp_info->domain[
-                                                        scp_info->
-                                                            num_of_domain].
-                                                            https.presence =
-                                                                true;
-                                                    scp_info->domain[
-                                                        scp_info->
-                                                            num_of_domain].
-                                                            https.port =
-                                                                atoi(v);
+                                                if (!v) {
+                                                    ogs_error("Cannot read "
+                                                            "scp.info.domain.port.https");
+                                                    return OGS_ERROR;
                                                 }
+                                                scp_info->domain[
+                                                    scp_info->
+                                                        num_of_domain].
+                                                        https.presence =
+                                                            true;
+                                                scp_info->domain[
+                                                    scp_info->
+                                                        num_of_domain].
+                                                        https.port =
+                                                            atoi(v);
                                             } else
                                                 ogs_warn("unknown key `%s`",
                                                         port_key);
@@ -242,17 +265,25 @@ int scp_context_parse_config(void)
                                     } else if (!strcmp(domain_key, "name")) {
                                         const char *v = ogs_yaml_iter_value(
                                                     &domain_iter);
-                                        if (v)
-                                            scp_info->domain[
-                                                scp_info->num_of_domain].
-                                                name = ogs_strdup(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "scp.info.domain.name");
+                                            return OGS_ERROR;
+                                        }
+                                        scp_info->domain[
+                                            scp_info->num_of_domain].
+                                            name = ogs_strdup(v);
                                     } else if (!strcmp(domain_key, "fqdn")) {
                                         const char *v = ogs_yaml_iter_value(
                                                     &domain_iter);
-                                        if (v)
-                                            scp_info->domain[
-                                                scp_info->num_of_domain].
-                                                fqdn = ogs_strdup(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "scp.info.domain.fqdn");
+                                            return OGS_ERROR;
+                                        }
+                                        scp_info->domain[
+                                            scp_info->num_of_domain].
+                                            fqdn = ogs_strdup(v);
                                     } else
                                         ogs_warn("unknown key `%s`",
                                                 domain_key);
@@ -271,21 +302,30 @@ int scp_context_parse_config(void)
                             while (ogs_yaml_iter_next(&port_iter)) {
                                 const char *port_key =
                                     ogs_yaml_iter_key(&port_iter);
-                                ogs_assert(port_key);
+                                if (!port_key) {
+                                    ogs_error("Invalid key in scp.info.port");
+                                    return OGS_ERROR;
+                                }
                                 if (!strcmp(port_key, "http")) {
                                     const char *v =
                                         ogs_yaml_iter_value(&port_iter);
-                                    if (v) {
-                                        scp_info->http.presence = true;
-                                        scp_info->http.port = atoi(v);
+                                    if (!v) {
+                                        ogs_error("Cannot read "
+                                                "scp.info.port.http");
+                                        return OGS_ERROR;
                                     }
+                                    scp_info->http.presence = true;
+                                    scp_info->http.port = atoi(v);
                                 } else if (!strcmp(port_key, "https")) {
                                     const char *v =
                                         ogs_yaml_iter_value(&port_iter);
-                                    if (v) {
-                                        scp_info->https.presence = true;
-                                        scp_info->https.port = atoi(v);
+                                    if (!v) {
+                                        ogs_error("Cannot read "
+                                                "scp.info.port.https");
+                                        return OGS_ERROR;
                                     }
+                                    scp_info->https.presence = true;
+                                    scp_info->https.port = atoi(v);
                                 } else
                                     ogs_warn("unknown key `%s`", port_key);
                             }

@@ -160,13 +160,19 @@ int sepp_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (!strcmp(root_key, "sepp")) {
             ogs_yaml_iter_t sepp_iter;
             ogs_yaml_iter_recurse(&root_iter, &sepp_iter);
             while (ogs_yaml_iter_next(&sepp_iter)) {
                 const char *sepp_key = ogs_yaml_iter_key(&sepp_iter);
-                ogs_assert(sepp_key);
+                if (!sepp_key) {
+                    ogs_error("Invalid key in sepp");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(sepp_key, "default")) {
                     /* handle config in sbi library */
                 } else if (!strcmp(sepp_key, "n32")) {
@@ -174,7 +180,10 @@ int sepp_context_parse_config(void)
                     ogs_yaml_iter_recurse(&sepp_iter, &sbi_iter);
                     while (ogs_yaml_iter_next(&sbi_iter)) {
                         const char *sbi_key = ogs_yaml_iter_key(&sbi_iter);
-                        ogs_assert(sbi_key);
+                        if (!sbi_key) {
+                            ogs_error("Invalid key in sepp.n32");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(sbi_key, "server")) {
                             const char *sender = NULL;
                             ogs_yaml_iter_t server_iter, server_array;
@@ -199,10 +208,19 @@ int sepp_context_parse_config(void)
                                 while (ogs_yaml_iter_next(&server_iter)) {
                                     const char *server_key =
                                         ogs_yaml_iter_key(&server_iter);
-                                    ogs_assert(server_key);
+                                    if (!server_key) {
+                                        ogs_error("Invalid key in "
+                                                "sepp.n32.server");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(server_key, "sender")) {
                                         sender =
                                             ogs_yaml_iter_value(&server_iter);
+                                        if (!sender) {
+                                            ogs_error("Cannot read "
+                                                    "sepp.n32.server.sender");
+                                            return OGS_ERROR;
+                                        }
                                     }
                                 }
                             } while (ogs_yaml_iter_type(&server_array) ==
@@ -235,7 +253,10 @@ int sepp_context_parse_config(void)
                             while (ogs_yaml_iter_next(&client_iter)) {
                                 const char *client_key =
                                     ogs_yaml_iter_key(&client_iter);
-                                ogs_assert(client_key);
+                                if (!client_key) {
+                                    ogs_error("Invalid key in sepp.n32.client");
+                                    return OGS_ERROR;
+                                }
                                 if (!strcmp(client_key, "sepp")) {
                                     ogs_yaml_iter_t peer_array, peer_iter;
                                     ogs_yaml_iter_t saved_iter;
@@ -271,10 +292,19 @@ int sepp_context_parse_config(void)
                                         while (ogs_yaml_iter_next(&peer_iter)) {
                                             const char *peer_key =
                                                 ogs_yaml_iter_key(&peer_iter);
-                                            ogs_assert(peer_key);
+                                            if (!peer_key) {
+                                                ogs_error("Invalid key in "
+                                                        "sepp.n32.client.sepp");
+                                                return OGS_ERROR;
+                                            }
                                             if (!strcmp(peer_key, "receiver")) {
                                                 receiver = ogs_yaml_iter_value(
                                                         &peer_iter);
+                                                if (!receiver) {
+                                                    ogs_error("Cannot read "
+                                                            "sepp.n32.client.sepp.receiver");
+                                                    return OGS_ERROR;
+                                                }
                                             } else if (!strcmp(peer_key,
                                                         "target_plmn_id")) {
                                                 ogs_yaml_iter_t plmn_id_iter;
@@ -287,18 +317,35 @@ int sepp_context_parse_config(void)
                                                     const char *plmn_id_key =
                                                         ogs_yaml_iter_key(
                                                                 &plmn_id_iter);
-                                                    ogs_assert(plmn_id_key);
+                                                    if (!plmn_id_key) {
+                                                        ogs_error("Invalid key in "
+                                                                "sepp.n32.client.sepp."
+                                                                "target_plmn_id");
+                                                        return OGS_ERROR;
+                                                    }
                                                     if (!strcmp(plmn_id_key,
                                                                 "mcc")) {
                                                         mcc =
                                                             ogs_yaml_iter_value(
                                                                 &plmn_id_iter);
+                                                        if (!mcc) {
+                                                            ogs_error("Cannot read "
+                                                                    "sepp.n32.client.sepp."
+                                                                    "target_plmn_id.mcc");
+                                                            return OGS_ERROR;
+                                                        }
                                                     } else if (!strcmp(
                                                                 plmn_id_key,
                                                                 "mnc")) {
                                                         mnc =
                                                             ogs_yaml_iter_value(
                                                                 &plmn_id_iter);
+                                                        if (!mnc) {
+                                                            ogs_error("Cannot read "
+                                                                    "sepp.n32.client.sepp."
+                                                                    "target_plmn_id.mnc");
+                                                            return OGS_ERROR;
+                                                        }
                                                     }
                                                 }
                                             }
@@ -357,7 +404,11 @@ int sepp_context_parse_config(void)
                                         while (ogs_yaml_iter_next(&peer_iter)) {
                                             const char *peer_key =
                                                 ogs_yaml_iter_key(&peer_iter);
-                                            ogs_assert(peer_key);
+                                            if (!peer_key) {
+                                                ogs_error("Invalid key in "
+                                                        "sepp.n32.client.sepp");
+                                                return OGS_ERROR;
+                                            }
                                             if (!strcmp(peer_key,
                                                 OGS_SBI_INTERFACE_NAME_N32F)) {
                                                 ogs_yaml_iter_t n32f_iter;
@@ -415,28 +466,40 @@ int sepp_context_parse_config(void)
                     while (ogs_yaml_iter_next(&info_iter)) {
                         const char *info_key =
                             ogs_yaml_iter_key(&info_iter);
-                        ogs_assert(info_key);
+                        if (!info_key) {
+                            ogs_error("Invalid key in sepp.info");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(info_key, "port")) {
                             ogs_yaml_iter_t port_iter;
                             ogs_yaml_iter_recurse(&info_iter, &port_iter);
                             while (ogs_yaml_iter_next(&port_iter)) {
                                 const char *port_key =
                                     ogs_yaml_iter_key(&port_iter);
-                                ogs_assert(port_key);
+                                if (!port_key) {
+                                    ogs_error("Invalid key in sepp.info.port");
+                                    return OGS_ERROR;
+                                }
                                 if (!strcmp(port_key, "http")) {
                                     const char *v =
                                         ogs_yaml_iter_value(&port_iter);
-                                    if (v) {
-                                        sepp_info->http.presence = true;
-                                        sepp_info->http.port = atoi(v);
+                                    if (!v) {
+                                        ogs_error("Cannot read "
+                                                "sepp.info.port.http");
+                                        return OGS_ERROR;
                                     }
+                                    sepp_info->http.presence = true;
+                                    sepp_info->http.port = atoi(v);
                                 } else if (!strcmp(port_key, "https")) {
                                     const char *v =
                                         ogs_yaml_iter_value(&port_iter);
-                                    if (v) {
-                                        sepp_info->https.presence = true;
-                                        sepp_info->https.port = atoi(v);
+                                    if (!v) {
+                                        ogs_error("Cannot read "
+                                                "sepp.info.port.https");
+                                        return OGS_ERROR;
                                     }
+                                    sepp_info->https.presence = true;
+                                    sepp_info->https.port = atoi(v);
                                 } else
                                     ogs_warn("unknown key `%s`", port_key);
                             }

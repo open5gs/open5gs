@@ -57,6 +57,10 @@ static const eir_config_case_t cases[] = {
         OGS_ERROR, OGS_EIR_ACTION_ALLOW },
     { "missing_pei_action: 1", OGS_EIR_ACTION_REJECT,
         OGS_ERROR, OGS_EIR_ACTION_REJECT },
+    { "unknown_action: { value: allow }", OGS_EIR_ACTION_REJECT,
+        OGS_ERROR, OGS_EIR_ACTION_REJECT },
+    { "failure_action: [reject]", OGS_EIR_ACTION_ALLOW,
+        OGS_ERROR, OGS_EIR_ACTION_ALLOW },
     /* YAML null/empty scalars are strings, not a NULL value pointer. */
     { "unknown_action:", OGS_EIR_ACTION_REJECT,
         OGS_ERROR, OGS_EIR_ACTION_REJECT },
@@ -92,11 +96,17 @@ static void eir_config_parse_action(abts_case *tc, void *data)
     rv = ogs_yaml_iter_next(&iter);
     ABTS_TRUE(tc, rv);
     if (rv) {
+        const char *key = ogs_yaml_iter_key(&iter);
+        ABTS_PTR_NOTNULL(tc, key);
+        if (!key) {
+            ogs_error("Invalid EIR action configuration key");
+            yaml_document_delete(&document);
+            return;
+        }
         if (test->result == OGS_ERROR &&
                 level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
             ogs_log_set_domain_level(__ogs_app_domain, OGS_LOG_FATAL);
-        rv = ogs_app_parse_eir_action(
-                &iter, ogs_yaml_iter_key(&iter), &action);
+        rv = ogs_app_parse_eir_action(&iter, key, &action);
         ogs_log_set_domain_level(__ogs_app_domain, level);
         ABTS_INT_EQUAL(tc, test->result, rv);
         ABTS_INT_EQUAL(tc, test->expected_action, action);

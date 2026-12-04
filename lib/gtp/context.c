@@ -88,20 +88,29 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if ((!strcmp(root_key, local)) &&
             (idx++ == ogs_app()->config_section_id)) {
             ogs_yaml_iter_t local_iter;
             ogs_yaml_iter_recurse(&root_iter, &local_iter);
             while (ogs_yaml_iter_next(&local_iter)) {
                 const char *local_key = ogs_yaml_iter_key(&local_iter);
-                ogs_assert(local_key);
+                if (!local_key) {
+                    ogs_error("Invalid key in %s", local);
+                    return OGS_ERROR;
+                }
                 if (!strcmp(local_key, "gtpc")) {
                     ogs_yaml_iter_t gtpc_iter;
                     ogs_yaml_iter_recurse(&local_iter, &gtpc_iter);
                     while (ogs_yaml_iter_next(&gtpc_iter)) {
                         const char *gtpc_key = ogs_yaml_iter_key(&gtpc_iter);
-                        ogs_assert(gtpc_key);
+                        if (!gtpc_key) {
+                            ogs_error("Invalid key in gtpc");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(gtpc_key, "server")) {
                             ogs_yaml_iter_t server_array, server_iter;
                             ogs_yaml_iter_recurse(&gtpc_iter, &server_array);
@@ -135,11 +144,19 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                 while (ogs_yaml_iter_next(&server_iter)) {
                                     const char *server_key =
                                         ogs_yaml_iter_key(&server_iter);
-                                    ogs_assert(server_key);
+                                    if (!server_key) {
+                                        ogs_error("Invalid key in gtpc.server");
+                                        return OGS_ERROR;
+                                    }
                                     if (!strcmp(server_key, "family")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) family = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "gtpc.server.family");
+                                            return OGS_ERROR;
+                                        }
+                                        family = atoi(v);
                                         if (family != AF_UNSPEC &&
                                             family != AF_INET &&
                                             family != AF_INET6) {
@@ -152,11 +169,13 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                         }
                                     } else if (!strcmp(server_key, "address")) {
                                         ogs_yaml_iter_t hostname_iter;
-                                        ogs_yaml_iter_recurse(&server_iter,
-                                                &hostname_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                    &hostname_iter) !=
-                                                YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &server_iter,
+                                                    &hostname_iter) != OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "gtpc.server.address");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             if (ogs_yaml_iter_type(
@@ -178,9 +197,19 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                     } else if (!strcmp(server_key, "port")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) port = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "gtpc.server.port");
+                                            return OGS_ERROR;
+                                        }
+                                        port = atoi(v);
                                     } else if (!strcmp(server_key, "dev")) {
                                         dev = ogs_yaml_iter_value(&server_iter);
+                                        if (!dev) {
+                                            ogs_error("Cannot read "
+                                                    "gtpc.server.dev");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key, "option")) {
                                         rv = ogs_app_parse_sockopt_config(
                                                 &server_iter, &option);
@@ -265,7 +294,10 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                     ogs_yaml_iter_recurse(&local_iter, &gtpu_iter);
                     while (ogs_yaml_iter_next(&gtpu_iter)) {
                         const char *gtpu_key = ogs_yaml_iter_key(&gtpu_iter);
-                        ogs_assert(gtpu_key);
+                        if (!gtpu_key) {
+                            ogs_error("Invalid key in gtpu");
+                            return OGS_ERROR;
+                        }
                         if (!strcmp(gtpu_key, "server")) {
                             ogs_yaml_iter_t server_array, server_iter;
                             ogs_yaml_iter_recurse(&gtpu_iter, &server_array);
@@ -307,7 +339,10 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                 while (ogs_yaml_iter_next(&server_iter)) {
                                     const char *server_key =
                                         ogs_yaml_iter_key(&server_iter);
-                                    ogs_assert(server_key);
+                                    if (!server_key) {
+                                        ogs_error("Invalid key in gtpu.server");
+                                        return OGS_ERROR;
+                                    }
 
                                     if (ogs_list_count(
                                                 &self.gtpu_resource_list) >=
@@ -322,7 +357,12 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                     if (!strcmp(server_key, "family")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) family = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "gtpu.server.family");
+                                            return OGS_ERROR;
+                                        }
+                                        family = atoi(v);
                                         if (family != AF_UNSPEC &&
                                             family != AF_INET &&
                                             family != AF_INET6) {
@@ -335,11 +375,13 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                         }
                                     } else if (!strcmp(server_key, "address")) {
                                         ogs_yaml_iter_t hostname_iter;
-                                        ogs_yaml_iter_recurse(&server_iter,
-                                                &hostname_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
-                                                    &hostname_iter) !=
-                                                YAML_MAPPING_NODE);
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &server_iter,
+                                                    &hostname_iter) != OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "gtpu.server.address");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             if (ogs_yaml_iter_type(
@@ -361,11 +403,14 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                     } else if (!strcmp(server_key,
                                                 "advertise")) {
                                         ogs_yaml_iter_t advertise_iter;
-                                        ogs_yaml_iter_recurse(
-                                                &server_iter, &advertise_iter);
-                                        ogs_assert(ogs_yaml_iter_type(
+                                        if (ogs_yaml_iter_recurse_values(
+                                                    &server_iter,
                                                     &advertise_iter) !=
-                                                YAML_MAPPING_NODE);
+                                                OGS_OK) {
+                                            ogs_error("Cannot read "
+                                                    "gtpu.server.advertise");
+                                            return OGS_ERROR;
+                                        }
 
                                         do {
                                             if (ogs_yaml_iter_type(
@@ -387,9 +432,19 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                     } else if (!strcmp(server_key, "port")) {
                                         const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (v) port = atoi(v);
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "gtpu.server.port");
+                                            return OGS_ERROR;
+                                        }
+                                        port = atoi(v);
                                     } else if (!strcmp(server_key, "dev")) {
                                         dev = ogs_yaml_iter_value(&server_iter);
+                                        if (!dev) {
+                                            ogs_error("Cannot read "
+                                                    "gtpu.server.dev");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key, "option")) {
                                         rv = ogs_app_parse_sockopt_config(
                                                 &server_iter, &option);
@@ -403,18 +458,41 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                                 "teid_range_indication")) {
                                         teid_range_indication =
                                             ogs_yaml_iter_value(&server_iter);
+                                        if (!teid_range_indication) {
+                                            ogs_error("Cannot read "
+                                                    "gtpu.server.%s",
+                                                    server_key);
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key,
                                                 "teid_range")) {
                                         teid_range = ogs_yaml_iter_value(
                                                 &server_iter);
+                                        if (!teid_range) {
+                                            ogs_error("Cannot read "
+                                                    "gtpu.server.teid_range");
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key,
                                                 "network_instance")) {
                                         network_instance =
                                             ogs_yaml_iter_value(&server_iter);
+                                        if (!network_instance) {
+                                            ogs_error("Cannot read "
+                                                    "gtpu.server.%s",
+                                                    server_key);
+                                            return OGS_ERROR;
+                                        }
                                     } else if (!strcmp(server_key,
                                                 "source_interface")) {
                                         source_interface =
                                             ogs_yaml_iter_value(&server_iter);
+                                        if (!source_interface) {
+                                            ogs_error("Cannot read "
+                                                    "gtpu.server.%s",
+                                                    server_key);
+                                            return OGS_ERROR;
+                                        }
                                     } else
                                         ogs_warn("unknown key `%s`",
                                                 server_key);

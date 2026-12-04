@@ -93,14 +93,20 @@ int bsf_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if ((!strcmp(root_key, "bsf")) &&
             (idx++ == ogs_app()->config_section_id)) {
             ogs_yaml_iter_t bsf_iter;
             ogs_yaml_iter_recurse(&root_iter, &bsf_iter);
             while (ogs_yaml_iter_next(&bsf_iter)) {
                 const char *bsf_key = ogs_yaml_iter_key(&bsf_iter);
-                ogs_assert(bsf_key);
+                if (!bsf_key) {
+                    ogs_error("Invalid key in bsf");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(bsf_key, "default")) {
                     /* handle config in sbi library */
                 } else if (!strcmp(bsf_key, "sbi")) {

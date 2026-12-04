@@ -154,14 +154,20 @@ int upf_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if ((!strcmp(root_key, "upf")) &&
             (idx++ == ogs_app()->config_section_id)) {
             ogs_yaml_iter_t upf_iter;
             ogs_yaml_iter_recurse(&root_iter, &upf_iter);
             while (ogs_yaml_iter_next(&upf_iter)) {
                 const char *upf_key = ogs_yaml_iter_key(&upf_iter);
-                ogs_assert(upf_key);
+                if (!upf_key) {
+                    ogs_error("Invalid key in upf");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(upf_key, "gtpu")) {
                     /* handle config in gtp library */
                 } else if (!strcmp(upf_key, "pfcp")) {

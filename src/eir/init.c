@@ -29,6 +29,9 @@ int eir_initialize(void)
     int rv;
 
 #define APP_NAME "eir"
+    /* Local configuration can fail before eir_context_init() runs. */
+    ogs_log_install_domain(&__eir_log_domain, "eir", ogs_core()->log.level);
+
     rv = ogs_app_parse_local_conf(APP_NAME);
     if (rv != OGS_OK) {
         ogs_error("Failed to parse EIR application configuration [%d]", rv);

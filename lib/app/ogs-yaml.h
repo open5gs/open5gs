@@ -57,9 +57,16 @@ int ogs_yaml_iter_next(ogs_yaml_iter_t *iter);
 void ogs_yaml_iter_recurse(ogs_yaml_iter_t *parent, ogs_yaml_iter_t *iter);
 
 int ogs_yaml_iter_type(ogs_yaml_iter_t *iter);
+int ogs_yaml_iter_require_type(ogs_yaml_iter_t *iter,
+        const char *key, yaml_node_type_t type);
+int ogs_yaml_iter_recurse_values(ogs_yaml_iter_t *parent, ogs_yaml_iter_t *iter);
+
+/* A type mismatch is logged and returned as NULL, never an empty string. */
 const char *ogs_yaml_iter_key(ogs_yaml_iter_t *iter);
 const char *ogs_yaml_iter_value(ogs_yaml_iter_t *iter);
 int ogs_yaml_iter_has_value(ogs_yaml_iter_t *iter);
+
+/* Check for OGS_ERROR before assigning the result to a boolean. */
 int ogs_yaml_iter_bool(ogs_yaml_iter_t *iter);
 
 #ifdef __cplusplus

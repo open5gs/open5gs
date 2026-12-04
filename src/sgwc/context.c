@@ -135,13 +135,19 @@ int sgwc_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (!strcmp(root_key, "sgwc")) {
             ogs_yaml_iter_t sgwc_iter;
             ogs_yaml_iter_recurse(&root_iter, &sgwc_iter);
             while (ogs_yaml_iter_next(&sgwc_iter)) {
                 const char *sgwc_key = ogs_yaml_iter_key(&sgwc_iter);
-                ogs_assert(sgwc_key);
+                if (!sgwc_key) {
+                    ogs_error("Invalid key in sgwc");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(sgwc_key, "gtpc")) {
                     /* handle config in gtp library */
                 } else if (!strcmp(sgwc_key, "pfcp")) {

@@ -106,13 +106,19 @@ int sgwu_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (!strcmp(root_key, "sgwu")) {
             ogs_yaml_iter_t sgwu_iter;
             ogs_yaml_iter_recurse(&root_iter, &sgwu_iter);
             while (ogs_yaml_iter_next(&sgwu_iter)) {
                 const char *sgwu_key = ogs_yaml_iter_key(&sgwu_iter);
-                ogs_assert(sgwu_key);
+                if (!sgwu_key) {
+                    ogs_error("Invalid key in sgwu");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(sgwu_key, "gtpu")) {
                     /* handle config in gtp library */
                 } else if (!strcmp(sgwu_key, "pfcp")) {

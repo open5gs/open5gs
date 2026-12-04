@@ -109,111 +109,148 @@ int ogs_yaml_iter_type(ogs_yaml_iter_t *iter)
     return iter->node->type;
 }
 
+static const char *type_name(yaml_node_type_t type)
+{
+    switch (type) {
+    case YAML_SCALAR_NODE: return "scalar";
+    case YAML_MAPPING_NODE: return "mapping";
+    case YAML_SEQUENCE_NODE: return "sequence";
+    default: return "unknown";
+    }
+}
+
+/* Report the location without exposing configuration values. The caller
+ * identifies the option in its own log domain. libyaml counts from zero. */
+#define YAML_LOCATION(node) \
+    (ogs_app()->file ? ogs_app()->file : "configuration"), \
+    (node)->start_mark.line + 1, (node)->start_mark.column + 1
+
+int ogs_yaml_iter_require_type(ogs_yaml_iter_t *iter,
+        const char *key, yaml_node_type_t type)
+{
+    if (iter->node->type != type) {
+        ogs_error("%s:%zu:%zu: Invalid %s: expected %s, got %s",
+                YAML_LOCATION(iter->node), key,
+                type_name(type), type_name(iter->node->type));
+        return OGS_ERROR;
+    }
+    return OGS_OK;
+}
 
 const char *ogs_yaml_iter_key(ogs_yaml_iter_t *iter)
 {
-    yaml_node_t *node = NULL;
+    yaml_node_t *node;
 
-    ogs_assert(iter);
-    ogs_assert(iter->document);
-    ogs_assert(iter->node);
-
-    if (iter->node->type == YAML_MAPPING_NODE)
-    {
-        ogs_assert(iter->pair);
-        node = yaml_document_get_node(iter->document, iter->pair->key);
-        ogs_assert(node);
-        ogs_assert(node->type == YAML_SCALAR_NODE);
-
-        return (const char *)node->data.scalar.value;
+    if (iter->node->type != YAML_MAPPING_NODE) {
+        ogs_error("%s:%zu:%zu: Expected mapping, got %s",
+                YAML_LOCATION(iter->node), type_name(iter->node->type));
+        return NULL;
     }
-    else if (iter->node->type == YAML_SEQUENCE_NODE)
-    {
+
+    ogs_assert(iter->pair);
+    node = yaml_document_get_node(iter->document, iter->pair->key);
+    ogs_assert(node);
+    if (node->type != YAML_SCALAR_NODE) {
+        ogs_error("%s:%zu:%zu: Invalid mapping key: expected scalar, got %s",
+                YAML_LOCATION(node), type_name(node->type));
+        return NULL;
+    }
+
+    return (const char *)node->data.scalar.value;
+}
+
+static yaml_node_t *value_node(ogs_yaml_iter_t *iter)
+{
+    yaml_node_t *node;
+
+    if (iter->node->type == YAML_SCALAR_NODE)
+        return iter->node;
+
+    if (iter->node->type == YAML_MAPPING_NODE) {
+        ogs_assert(iter->pair);
+        node = yaml_document_get_node(iter->document, iter->pair->value);
+    } else {
+        ogs_assert(iter->node->type == YAML_SEQUENCE_NODE);
         ogs_assert(iter->item);
         node = yaml_document_get_node(iter->document, *iter->item);
-        ogs_assert(node);
-        ogs_assert(node->type == YAML_SCALAR_NODE);
-
-        return (const char *)node->data.scalar.value;
     }
-
-    ogs_assert_if_reached();
-    return NULL;
+    ogs_assert(node);
+    return node;
 }
 
 const char *ogs_yaml_iter_value(ogs_yaml_iter_t *iter)
 {
-    ogs_assert(iter);
-    ogs_assert(iter->document);
-    ogs_assert(iter->node);
+    yaml_node_t *node = value_node(iter);
 
-    if (iter->node->type == YAML_SCALAR_NODE)
-    {
-        return (const char *)iter->node->data.scalar.value;
-    }
-    else if (iter->node->type == YAML_MAPPING_NODE)
-    {
-        yaml_node_t *node = NULL;
+    if (node->type != YAML_SCALAR_NODE) {
+        const char *key = iter->node->type == YAML_MAPPING_NODE ?
+            ogs_yaml_iter_key(iter) : NULL;
 
-        ogs_assert(iter->pair);
-        node = yaml_document_get_node(iter->document, iter->pair->value);
-        ogs_assert(node);
-        ogs_assert(node->type == YAML_SCALAR_NODE);
-
-        return (const char *)node->data.scalar.value;
-    }
-    else if (iter->node->type == YAML_SEQUENCE_NODE)
-    {
-        yaml_node_t *node = NULL;
-
-        ogs_assert(iter->item);
-        node = yaml_document_get_node(iter->document, *iter->item);
-        ogs_assert(node);
-        ogs_assert(node->type == YAML_SCALAR_NODE);
-
-        return (const char *)node->data.scalar.value;
+        ogs_error("%s:%zu:%zu: Invalid %s: expected scalar, got %s",
+                YAML_LOCATION(node), key ? key : "value", type_name(node->type));
+        return NULL;
     }
 
-    ogs_assert_if_reached();
-    return NULL;
+    return (const char *)node->data.scalar.value;
 }
 
 int ogs_yaml_iter_has_value(ogs_yaml_iter_t *iter)
 {
-    ogs_assert(iter);
-    ogs_assert(iter->document);
-    ogs_assert(iter->node);
+    /* Some options accept both a scalar and a mapping. Probing is silent. */
+    return value_node(iter)->type == YAML_SCALAR_NODE;
+}
 
-    if (iter->node->type == YAML_SCALAR_NODE) {
-        return 1;
-    } else if (iter->node->type == YAML_MAPPING_NODE) {
-        yaml_node_t *node = NULL;
+int ogs_yaml_iter_recurse_values(ogs_yaml_iter_t *parent, ogs_yaml_iter_t *iter)
+{
+    ogs_yaml_iter_t item;
+    const char *key;
 
-        ogs_assert(iter->pair);
-        node = yaml_document_get_node(iter->document, iter->pair->value);
-        ogs_assert(node);
-        return node->type == YAML_SCALAR_NODE;
-    } else if (iter->node->type == YAML_SEQUENCE_NODE) {
-        yaml_node_t *node = NULL;
+    ogs_yaml_iter_recurse(parent, iter);
+    if (iter->node->type == YAML_SCALAR_NODE)
+        return OGS_OK;
 
-        ogs_assert(iter->item);
-        node = yaml_document_get_node(iter->document, *iter->item);
-        ogs_assert(node);
-        return node->type == YAML_SCALAR_NODE;
+    key = parent->node->type == YAML_MAPPING_NODE ?
+        ogs_yaml_iter_key(parent) : NULL;
+    if (iter->node->type != YAML_SEQUENCE_NODE) {
+        ogs_error("%s:%zu:%zu: Invalid %s: expected scalar or sequence, got %s",
+                YAML_LOCATION(iter->node), key ? key : "value",
+                type_name(iter->node->type));
+        return OGS_ERROR;
     }
 
-    ogs_assert_if_reached();
-    return 0;
+    /* Check every item before the caller starts applying the list.
+     * Walk a copy so the caller still sees the first item. */
+    item = *iter;
+    while (ogs_yaml_iter_next(&item)) {
+        yaml_node_t *node = value_node(&item);
+        if (node->type != YAML_SCALAR_NODE) {
+            ogs_error("%s:%zu:%zu: Invalid %s: expected scalar, got %s",
+                    YAML_LOCATION(node), key ? key : "sequence item",
+                    type_name(node->type));
+            return OGS_ERROR;
+        }
+    }
+    return OGS_OK;
 }
 
 int ogs_yaml_iter_bool(ogs_yaml_iter_t *iter)
 {
-    const char *v = ogs_yaml_iter_value(iter);
-    if (v)
-    {
-        if (!strcasecmp(v, "true") || !strcasecmp(v, "yes")) return 1;
-        if (atoi(v)) return 1;
+    yaml_node_t *node = value_node(iter);
+    const char *value;
+
+    if (node->type != YAML_SCALAR_NODE) {
+        const char *key = iter->node->type == YAML_MAPPING_NODE ?
+            ogs_yaml_iter_key(iter) : NULL;
+
+        ogs_error("%s:%zu:%zu: Invalid %s: expected scalar, got %s",
+                YAML_LOCATION(node), key ? key : "boolean",
+                type_name(node->type));
+        return OGS_ERROR;
     }
 
-    return 0;
+    value = (const char *)node->data.scalar.value;
+    if (!strcasecmp(value, "true") || !strcasecmp(value, "yes"))
+        return 1;
+
+    return atoi(value) != 0;
 }

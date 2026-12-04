@@ -76,13 +76,19 @@ static int test_udm_context_parse_config(void)
     ogs_yaml_iter_init(&root_iter, document);
     while (ogs_yaml_iter_next(&root_iter)) {
         const char *root_key = ogs_yaml_iter_key(&root_iter);
-        ogs_assert(root_key);
+        if (!root_key) {
+            ogs_error("Invalid top-level configuration key");
+            return OGS_ERROR;
+        }
         if (!strcmp(root_key, "udm")) {
             ogs_yaml_iter_t udm_iter;
             ogs_yaml_iter_recurse(&root_iter, &udm_iter);
             while (ogs_yaml_iter_next(&udm_iter)) {
                 const char *udm_key = ogs_yaml_iter_key(&udm_iter);
-                ogs_assert(udm_key);
+                if (!udm_key) {
+                    ogs_error("Invalid key in udm");
+                    return OGS_ERROR;
+                }
                 if (!strcmp(udm_key, "sbi")) {
                     /* handle config in sbi library */
                 } else if (!strcmp(udm_key, "service_name")) {
