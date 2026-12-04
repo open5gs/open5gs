@@ -20,6 +20,11 @@
 #include "test-config-private.h"
 #include "test-common.h"
 
+#if !defined(_WIN32)
+#include <signal.h>
+#include <sys/wait.h>
+#endif
+
 static void run(int argc, const char *const argv[],
         const char *name, void (*init)(const char * const argv[]))
 {
@@ -83,6 +88,140 @@ void test_app_run(int argc, const char *const argv[],
 static ogs_proc_t process[MAX_CHILD_PROCESS];
 static int process_num = 0;
 
+#if !defined(_WIN32)
+/*
+ * A failed assertion aborts the test without running its atexit() handler,
+ * and a timeout (SIGTERM from meson) does the same.  The NFs it started
+ * would keep running and keep their addresses, and every test after it
+ * would fail to start its own.  Stop them before the test process dies.
+ *
+ * Only async-signal-safe calls.  The child_main() threads still reap the
+ * children: waitid(WNOWAIT) only looks.
+ *
+ * A child is registered in two steps, a slot and then its pid after fork().
+ * The thread doing it blocks the signals meanwhile, and the handler waits
+ * for registrations in progress, so it sees every child.  Once cleanup has
+ * started, no new child is started.
+ */
+#define CHILD_EXIT_WAIT_MSEC            5000
+#define CHILD_REGISTER_WAIT_MSEC        1000
+#define CHILD_EXIT_POLL_MSEC            100
+
+static int terminating = 0;
+static int registering = 0;
+
+static void cleanup_signals(sigset_t *set)
+{
+    sigemptyset(set);
+    sigaddset(set, SIGABRT);
+    sigaddset(set, SIGTERM);
+    sigaddset(set, SIGINT);
+}
+
+/* The NF must not start with the signals blocked */
+static void fork_child_unblock(void)
+{
+    sigset_t set;
+
+    cleanup_signals(&set);
+    sigprocmask(SIG_UNBLOCK, &set, NULL);
+}
+
+static bool child_registration_begin(sigset_t *old)
+{
+    sigset_t set;
+
+    cleanup_signals(&set);
+    pthread_sigmask(SIG_BLOCK, &set, old);
+    __sync_fetch_and_add(&registering, 1);
+    if (__sync_fetch_and_add(&terminating, 0)) {
+        __sync_fetch_and_sub(&registering, 1);
+        pthread_sigmask(SIG_SETMASK, old, NULL);
+        return false;
+    }
+    return true;
+}
+
+static void child_registration_end(sigset_t *old)
+{
+    __sync_fetch_and_sub(&registering, 1);
+    pthread_sigmask(SIG_SETMASK, old, NULL);
+}
+
+static bool child_running(pid_t pid)
+{
+    siginfo_t info;
+
+    memset(&info, 0, sizeof(info));
+    if (waitid(P_PID, pid, &info, WEXITED|WNOHANG|WNOWAIT) == -1)
+        return false;   /* Already reaped */
+    return info.si_pid == 0;
+}
+
+static int children_running(void)
+{
+    int i, n = 0;
+
+    for (i = 0; i < process_num && i < MAX_CHILD_PROCESS; i++)
+        if (process[i].child > 0 && child_running(process[i].child))
+            n++;
+    return n;
+}
+
+static void signal_children(int sig)
+{
+    int i;
+
+    for (i = 0; i < process_num && i < MAX_CHILD_PROCESS; i++)
+        if (process[i].child > 0 && child_running(process[i].child))
+            kill(process[i].child, sig);
+}
+
+static void terminate_children_and_die(int sig)
+{
+    struct timespec poll = { 0, CHILD_EXIT_POLL_MSEC * 1000000L };
+    int waited;
+
+    /* Cleanup is running in another thread, and will end the test */
+    if (__sync_lock_test_and_set(&terminating, 1))
+        for (;;)
+            pause();
+
+    for (waited = 0; waited < CHILD_REGISTER_WAIT_MSEC &&
+            __sync_fetch_and_add(&registering, 0);
+            waited += CHILD_EXIT_POLL_MSEC)
+        nanosleep(&poll, NULL);
+
+    signal_children(SIGTERM);
+    for (waited = 0; waited < CHILD_EXIT_WAIT_MSEC &&
+            children_running(); waited += CHILD_EXIT_POLL_MSEC)
+        nanosleep(&poll, NULL);
+    signal_children(SIGKILL);
+
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static void child_cleanup_install(void)
+{
+    static bool installed = false;
+    struct sigaction sa;
+
+    if (installed)
+        return;
+    installed = true;
+
+    pthread_atfork(NULL, NULL, fork_child_unblock);
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = terminate_children_and_die;
+    cleanup_signals(&sa.sa_mask);
+    sigaction(SIGABRT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+}
+#endif
+
 static void child_main(void *data)
 {
     thread_data_t *thread_data = data;
@@ -90,23 +229,34 @@ static void child_main(void *data)
     ogs_proc_t *current = NULL;
     FILE *out = NULL;
     char buf[OGS_HUGE_LEN];
-    int ret = 0, out_return_code = 0;
+    int ret = 0, out_return_code = 0, slot;
+#if !defined(_WIN32)
+    sigset_t old;
 
-    current = &process[process_num++];
+    if (!child_registration_begin(&old))
+        return;     /* The test is going down */
+    slot = __sync_fetch_and_add(&process_num, 1);
+#else
+    slot = process_num++;
+#endif
+
+    if (slot >= MAX_CHILD_PROCESS) {
+        ogs_fatal("Process limit reached");
+        ogs_assert_if_reached();
+    }
+    current = &process[slot];
 
     // get name and index of NF into the process.
     current->nf_name =  ogs_strdup(thread_data->nf_name);
     current->index = thread_data->index;
 
-    if (process_num > MAX_CHILD_PROCESS) {
-        ogs_fatal("Process limit reached");
-        ogs_assert_if_reached();
-    }
-
     ret = ogs_proc_create(commandLine,
             ogs_proc_option_combined_stdout_stderr|
             ogs_proc_option_inherit_environment,
             current);
+#if !defined(_WIN32)
+    child_registration_end(&old);
+#endif
     ogs_assert(ret == 0);
     out = ogs_proc_stdout(current);
     ogs_assert(out);
@@ -133,6 +283,10 @@ ogs_thread_t *test_child_create(const char *name, int index, const char *const a
     char command[OGS_MAX_FILEPATH_LEN];
 
     memset(&thread_data, 0, sizeof(thread_data));
+
+#if !defined(_WIN32)
+    child_cleanup_install();
+#endif
 
     while(argv[i] && i < 32) {
         commandLine[i] = argv[i];
