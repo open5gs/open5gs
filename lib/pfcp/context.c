@@ -2145,12 +2145,25 @@ ogs_pfcp_far_t *ogs_pfcp_far_find_by_pfcp_session_report(
     remote_f_teid = error_indication_report->remote_f_teid.data;
     ogs_assert(remote_f_teid);
 
+    /* Flags (1 octet) and TEID (4 octets) must be present */
+    if (error_indication_report->remote_f_teid.len < 5) {
+        ogs_error("Invalid Remote F-TEID length [%d]",
+                error_indication_report->remote_f_teid.len);
+        return NULL;
+    }
+
     if (remote_f_teid->ipv4 && remote_f_teid->ipv6) {
         ogs_error("User plane should not set both IPv4 and IPv6");
         return NULL;
     }
     if (!remote_f_teid->ipv4 && !remote_f_teid->ipv6) {
         ogs_error("No IPv4 and IPv6");
+        return NULL;
+    }
+    if (error_indication_report->remote_f_teid.len <
+            5 + (remote_f_teid->ipv4 ? OGS_IPV4_LEN : OGS_IPV6_LEN)) {
+        ogs_error("Remote F-TEID too short for its address [%d]",
+                error_indication_report->remote_f_teid.len);
         return NULL;
     }
 
