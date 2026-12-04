@@ -376,7 +376,10 @@ void smf_gn_handle_update_pdp_context_request(
     ogs_pfcp_pdr_t *pdr = NULL;
     smf_bearer_t *bearer = NULL;
     smf_ue_t *smf_ue = NULL;
-    ogs_gtp1_qos_profile_decoded_t *qos_pdec;
+    ogs_gtp1_qos_profile_decoded_t qos_pdec;
+    ogs_ip_t control_ip, user_ip;
+    uint32_t response_teid;
+    bool update_control;
     uint8_t qci;
 
     ogs_debug("Update PDP Context Request");
@@ -436,6 +439,39 @@ void smf_gn_handle_update_pdp_context_request(
         }
     }
 
+    update_control = req->tunnel_endpoint_identifier_control_plane.presence;
+    /* Keep the existing reply TEID selection even if validation fails. */
+    response_teid = update_control ?
+        req->tunnel_endpoint_identifier_control_plane.u32 : sess->sgw_s5c_teid;
+
+    /* Parse into locals: a rejected update must keep the active context. */
+    if (update_control) {
+        rv = ogs_gtp1_gsn_addr_to_ip(req->sgsn_address_for_control_plane.data,
+                req->sgsn_address_for_control_plane.len, &control_ip);
+        if (rv != OGS_OK) {
+            ogs_debug("Gn Update PDP Context: invalid SGSN control address "
+                    "[len:%u, rv:%d]",
+                    req->sgsn_address_for_control_plane.len, rv);
+            goto invalid_ie;
+        }
+    }
+
+    rv = ogs_gtp1_gsn_addr_to_ip(req->sgsn_address_for_user_traffic.data,
+            req->sgsn_address_for_user_traffic.len, &user_ip);
+    if (rv != OGS_OK) {
+        ogs_debug("Gn Update PDP Context: invalid SGSN user address "
+                "[len:%u, rv:%d]",
+                req->sgsn_address_for_user_traffic.len, rv);
+        goto invalid_ie;
+    }
+
+    rv = ogs_gtp1_parse_qos_profile(&qos_pdec,
+            &req->quality_of_service_profile);
+    if (rv < 0) {
+        ogs_debug("Gn Update PDP Context: invalid QoS profile [rv:%d]", rv);
+        goto invalid_ie;
+    }
+
     /* Common Flags 7.7.48 */
     if (req->common_flags.presence &&
         req->common_flags.len >= sizeof(ogs_gtp1_common_flags_t)) {
@@ -446,62 +482,34 @@ void smf_gn_handle_update_pdp_context_request(
     }
 
     /* Control Plane(DL) : SGW-S5C */
-    if (req->tunnel_endpoint_identifier_control_plane.presence) {
-        sess->sgw_s5c_teid = req->tunnel_endpoint_identifier_control_plane.u32;
-        rv = ogs_gtp1_gsn_addr_to_ip(req->sgsn_address_for_control_plane.data,
-                                     req->sgsn_address_for_control_plane.len,
-                                     &sess->sgw_s5c_ip);
-        if (rv != OGS_OK) {
-            ogs_error("Invalid SGSN Address for control plane");
-            ogs_gtp1_send_error_message(xact, sess->sgw_s5c_teid,
-                    OGS_GTP1_UPDATE_PDP_CONTEXT_RESPONSE_TYPE,
-                    OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT);
-            return;
-        }
+    if (update_control) {
+        sess->sgw_s5c_teid = response_teid;
+        sess->sgw_s5c_ip = control_ip;
         ogs_debug("    Updated SGW_S5C_TEID[0x%x] SMF_N4_TEID[0x%x]",
                 sess->sgw_s5c_teid, sess->smf_n4_teid);
     }
 
     /* User Plane(DL) : SGW-S5U */
     bearer->sgw_s5u_teid = req->tunnel_endpoint_identifier_data_i.u32;
-    rv = ogs_gtp1_gsn_addr_to_ip(req->sgsn_address_for_user_traffic.data,
-                                 req->sgsn_address_for_user_traffic.len,
-                                 &bearer->sgw_s5u_ip);
-
-    if (rv != OGS_OK) {
-        ogs_error("Invalid SGSN Address for user traffic");
-        ogs_gtp1_send_error_message(xact, sess->sgw_s5c_teid,
-                OGS_GTP1_UPDATE_PDP_CONTEXT_RESPONSE_TYPE,
-                OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT);
-        return;
-    }
+    bearer->sgw_s5u_ip = user_ip;
     ogs_debug("    Updated SGW_S5U_TEID[0x%x] PGW_S5U_TEID[0x%x]",
             bearer->sgw_s5u_teid, bearer->pgw_s5u_teid);
 
-
     /* Set Bearer QoS */
     OGS_TLV_STORE_DATA(&sess->gtp.v1.qos, &req->quality_of_service_profile);
-    qos_pdec = &sess->gtp.v1.qos_pdec;
-    rv = ogs_gtp1_parse_qos_profile(qos_pdec, &req->quality_of_service_profile);
-    if(rv < 0) {
-        ogs_error("ogs_gtp1_parse_qos_profile() failed");
-        ogs_gtp1_send_error_message(xact, sess->sgw_s5c_teid,
-                OGS_GTP1_UPDATE_PDP_CONTEXT_RESPONSE_TYPE,
-                OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT);
-        return;
-    }
+    sess->gtp.v1.qos_pdec = qos_pdec;
 
     /* 3GPP TS 23.060 section 9.2.1A: "The QoS profiles of the PDP context and EPS bearer are mapped as specified in TS 23.401"
      * 3GPP TS 23.401 Annex E: "Mapping between EPS and Release 99 QoS parameters"
      */
-    ogs_gtp1_qos_profile_to_qci(qos_pdec, &qci);
+    ogs_gtp1_qos_profile_to_qci(&qos_pdec, &qci);
     sess->session.qos.index = qci;
-    sess->session.qos.arp.priority_level = qos_pdec->qos_profile.arp; /* 3GPP TS 23.401 Annex E Table E.2 */
+    sess->session.qos.arp.priority_level = qos_pdec.qos_profile.arp; /* 3GPP TS 23.401 Annex E Table E.2 */
     sess->session.qos.arp.pre_emption_capability = 0; /* ignored as per 3GPP TS 23.401 Annex E */
     sess->session.qos.arp.pre_emption_vulnerability = 0; /* ignored as per 3GPP TS 23.401 Annex E */
-    if (qos_pdec->data_octet6_to_13_present) {
-        sess->session.ambr.downlink = qos_pdec->dec_mbr_kbps_dl * 1000;
-        sess->session.ambr.uplink = qos_pdec->dec_mbr_kbps_ul * 1000;
+    if (qos_pdec.data_octet6_to_13_present) {
+        sess->session.ambr.downlink = qos_pdec.dec_mbr_kbps_dl * 1000;
+        sess->session.ambr.uplink = qos_pdec.dec_mbr_kbps_ul * 1000;
     }
 
     /* APN-AMBR, 7.7.98 */
@@ -585,4 +593,10 @@ void smf_gn_handle_update_pdp_context_request(
        signalling message (e.g. Modify Bearer Response). The P-GW may delete the
        bearer if the Accounting Answer is not received from the Diameter
        server.*/
+    return;
+
+invalid_ie:
+    ogs_gtp1_send_error_message(xact, response_teid,
+            OGS_GTP1_UPDATE_PDP_CONTEXT_RESPONSE_TYPE,
+            OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT);
 }
