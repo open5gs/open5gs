@@ -179,7 +179,7 @@ void sgwc_s11_handle_create_session_request(
     ogs_gtp2_f_teid_t *mme_s11_teid = NULL;
     ogs_gtp2_f_teid_t *pgw_s5c_teid = NULL;
     ogs_gtp2_uli_t uli;
-    ogs_gtp2_bearer_qos_t bearer_qos;
+    ogs_gtp2_bearer_qos_t bearer_qos, default_bearer_qos = {0};
     char apn[OGS_MAX_APN_LEN+1];
 
     ogs_assert(s11_xact);
@@ -216,14 +216,6 @@ void sgwc_s11_handle_create_session_request(
         ogs_error("No Bearer");
         cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
     }
-    if (req->bearer_contexts_to_be_created[0].eps_bearer_id.presence == 0) {
-        ogs_error("No EPS Bearer ID");
-        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
-    }
-    if (req->bearer_contexts_to_be_created[0].bearer_level_qos.presence == 0) {
-        ogs_error("No Bearer QoS");
-        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
-    }
     if (req->access_point_name.presence == 0) {
         ogs_error("No APN");
         cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
@@ -251,6 +243,39 @@ void sgwc_s11_handle_create_session_request(
 
     if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED)
         goto cleanup;
+
+    /*
+     * Validate mandatory bearer IEs before replacing an existing session.
+     * A rejected request must not discard the previous bearers.
+     */
+    for (i = 0; i < OGS_BEARER_PER_UE; i++) {
+        if (req->bearer_contexts_to_be_created[i].presence == 0)
+            break;
+        if (req->bearer_contexts_to_be_created[i].eps_bearer_id.presence == 0) {
+            ogs_error("Missing EPS Bearer ID in Create Session Request "
+                    "[bearer-index:%d]", i);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+            goto cleanup;
+        }
+        if (req->bearer_contexts_to_be_created[i].
+                bearer_level_qos.presence == 0) {
+            ogs_error("Missing Bearer QoS in Create Session Request "
+                    "[bearer-index:%d]", i);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+            goto cleanup;
+        }
+
+        decoded = ogs_gtp2_parse_bearer_qos(
+                i == 0 ? &default_bearer_qos : &bearer_qos,
+                &req->bearer_contexts_to_be_created[i].bearer_level_qos);
+        if (GTP2_BEARER_QOS_LEN != decoded) {
+            ogs_error("Invalid Bearer QoS IE in Create Session Request "
+                    "[bearer-index:%d, decoded:%u, expected:%d]",
+                    i, decoded, GTP2_BEARER_QOS_LEN);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            goto cleanup;
+        }
+    }
 
     /* Add Session */
     sess = sgwc_sess_find_by_ebi(sgwc_ue,
@@ -312,25 +337,6 @@ void sgwc_s11_handle_create_session_request(
     for (i = 0; i < OGS_BEARER_PER_UE; i++) {
         if (req->bearer_contexts_to_be_created[i].presence == 0)
             break;
-        if (req->bearer_contexts_to_be_created[i].eps_bearer_id.presence == 0) {
-            ogs_error("No EPS Bearer ID");
-            break;
-        }
-        if (req->bearer_contexts_to_be_created[i].
-                bearer_level_qos.presence == 0) {
-            ogs_error("No Bearer QoS");
-            break;
-        }
-
-        decoded = ogs_gtp2_parse_bearer_qos(&bearer_qos,
-                &req->bearer_contexts_to_be_created[i].bearer_level_qos);
-        if (GTP2_BEARER_QOS_LEN != decoded) {
-            ogs_error("Invalid Bearer QoS IE in Create Session Request "
-                    "(decoded=%d, expected=%d)", decoded, GTP2_BEARER_QOS_LEN);
-            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
-            goto cleanup;
-        }
-
         bearer = sgwc_bearer_add(sess);
         ogs_assert(bearer);
 
@@ -421,12 +427,12 @@ void sgwc_s11_handle_create_session_request(
 
         /* Set Session QoS from Default Bearer Level QoS */
         if (i == 0) {
-            sess->session.qos.index = bearer_qos.qci;
-            sess->session.qos.arp.priority_level = bearer_qos.priority_level;
+            sess->session.qos.index = default_bearer_qos.qci;
+            sess->session.qos.arp.priority_level = default_bearer_qos.priority_level;
             sess->session.qos.arp.pre_emption_capability =
-                            bearer_qos.pre_emption_capability;
+                            default_bearer_qos.pre_emption_capability;
             sess->session.qos.arp.pre_emption_vulnerability =
-                            bearer_qos.pre_emption_vulnerability;
+                            default_bearer_qos.pre_emption_vulnerability;
         }
     }
 
