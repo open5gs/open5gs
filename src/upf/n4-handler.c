@@ -38,15 +38,26 @@ static void upf_n4_handle_create_urr(upf_sess_t *sess,
 }
 
 /*
+ * Allocate the timers of every URR of the session first: when the timer
+ * pool is exhausted, the request is rejected with No resources available
+ * (TS 29.244 8.2.1) instead of aborting when a timer is started later.
+ *
  * Start new URR timers only after every rejectable step has succeeded.
  * Cleanup can then free new URRs without leaving timer callbacks behind.
  * This does not change timer ownership for previously installed URRs.
  */
-static void upf_n4_setup_urr_timers(upf_sess_t *sess,
+static uint8_t upf_n4_setup_urr_timers(upf_sess_t *sess,
         ogs_pfcp_tlv_create_urr_t *create_urr)
 {
     ogs_pfcp_urr_t *urr = NULL;
     int i;
+
+    ogs_list_for_each(&sess->pfcp.urr_list, urr) {
+        if (upf_sess_urr_acc_timers_alloc(sess, urr) != OGS_OK) {
+            ogs_error("No timer for URR-ID[%u]", urr->id);
+            return OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
+        }
+    }
 
     for (i = 0; i < OGS_MAX_NUM_OF_URR; i++) {
         if (!create_urr[i].presence)
@@ -64,6 +75,28 @@ static void upf_n4_setup_urr_timers(upf_sess_t *sess,
             ogs_debug("Start timers for accepted URR-ID[%u]", urr->id);
             upf_sess_urr_acc_timers_setup(sess, urr);
         }
+    }
+
+    return OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
+}
+
+/*
+ * A rejected modification frees the URRs it created. Release their
+ * accounting slots too, including timers allocated for them, so that a
+ * later URR with the same ID does not inherit a timer bound to the freed one.
+ */
+static void upf_n4_remove_new_urr_acc(
+        upf_sess_t *sess, ogs_pfcp_sess_mark_t *mark)
+{
+    ogs_pfcp_urr_t *urr = NULL;
+    int i;
+
+    ogs_list_for_each(&sess->pfcp.urr_list, urr) {
+        for (i = 0; i < mark->num_of_urr; i++)
+            if (mark->urr_id[i] == urr->id)
+                break;
+        if (i == mark->num_of_urr)
+            upf_sess_urr_acc_remove(sess, urr->id);
     }
 }
 
@@ -251,7 +284,9 @@ void upf_n4_handle_session_establishment_request(
         }
     }
 
-    upf_n4_setup_urr_timers(sess, &req->create_urr[0]);
+    cause_value = upf_n4_setup_urr_timers(sess, &req->create_urr[0]);
+    if (cause_value != OGS_PFCP_CAUSE_REQUEST_ACCEPTED)
+        goto cleanup;
 
     /* Send Buffered Packet to gNB/SGW */
     ogs_list_for_each(&sess->pfcp.pdr_list, pdr) {
@@ -520,7 +555,9 @@ void upf_n4_handle_session_modification_request(
         }
     }
 
-    upf_n4_setup_urr_timers(sess, &req->create_urr[0]);
+    cause_value = upf_n4_setup_urr_timers(sess, &req->create_urr[0]);
+    if (cause_value != OGS_PFCP_CAUSE_REQUEST_ACCEPTED)
+        goto cleanup;
     upf_n4_update_qer_metrics(sess, mark.num_of_qer);
 
     /* Send Buffered Packet to gNB/SGW */
@@ -554,6 +591,7 @@ cleanup:
      * on rejection, so normal requests avoid diagnostic list walks.
      * Offending-IE == 0 means no Offending IE is included in the response.
      */
+    upf_n4_remove_new_urr_acc(sess, &mark);
     ogs_pfcp_sess_clear_since_mark(&sess->pfcp, &mark);
     upf_n4_update_qer_metrics(sess, mark.num_of_qer);
     ogs_info("Rejected modification cleanup complete [xid:%u] "

@@ -92,7 +92,8 @@ test('udm-unit', testunit_udm_exe, is_parallel : false, suite: 'unit')
 
 # UPF tests link libupf, whose metrics symbols clash with libamf.
 testunit_upf_exe = executable('upf-unit',
-    sources : files('upf-abts-main.c', 'upf-context-test.c'),
+    sources : files('upf-abts-main.c', 'upf-context-test.c',
+            'upf-urr-timer-test.c'),
     c_args : testunit_core_cc_flags,
     include_directories : [srcinc, include_directories('../../src/upf')],
     dependencies : [libpfcp_dep, libupf_dep])

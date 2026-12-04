@@ -954,6 +954,10 @@ static void upf_sess_urr_acc_validity_time_setup(upf_sess_t *sess, ogs_pfcp_urr_
     if (!urr_acc->t_validity_time)
         urr_acc->t_validity_time = ogs_timer_add(ogs_app()->timer_mgr,
                                         upf_sess_urr_acc_timers_cb, urr);
+    if (!urr_acc->t_validity_time) {
+        ogs_error("No timer for URR-ID[%u]", urr->id);
+        return;
+    }
     ogs_timer_start(urr_acc->t_validity_time,
             ogs_time_from_sec(urr->quota_validity_time));
 }
@@ -971,6 +975,10 @@ static void upf_sess_urr_acc_time_quota_setup(upf_sess_t *sess, ogs_pfcp_urr_t *
     if (!urr_acc->t_time_quota)
         urr_acc->t_time_quota = ogs_timer_add(ogs_app()->timer_mgr,
                                         upf_sess_urr_acc_timers_cb, urr);
+    if (!urr_acc->t_time_quota) {
+        ogs_error("No timer for URR-ID[%u]", urr->id);
+        return;
+    }
     ogs_timer_start(urr_acc->t_time_quota, ogs_time_from_sec(urr->time_quota));
 }
 
@@ -987,8 +995,50 @@ static void upf_sess_urr_acc_time_threshold_setup(upf_sess_t *sess, ogs_pfcp_urr
     if (!urr_acc->t_time_threshold)
         urr_acc->t_time_threshold = ogs_timer_add(ogs_app()->timer_mgr,
                                         upf_sess_urr_acc_timers_cb, urr);
+    if (!urr_acc->t_time_threshold) {
+        ogs_error("No timer for URR-ID[%u]", urr->id);
+        return;
+    }
     ogs_timer_start(urr_acc->t_time_threshold,
             ogs_time_from_sec(urr->time_threshold));
+}
+
+/*
+ * Allocate the timers that the URR's time-based reporting triggers need,
+ * without starting them. This is done while the PFCP request can still be
+ * rejected, so that starting them later, at the first packet or at a new
+ * reporting period, does not have to allocate.
+ */
+int upf_sess_urr_acc_timers_alloc(upf_sess_t *sess, ogs_pfcp_urr_t *urr)
+{
+    upf_sess_urr_acc_t *urr_acc = NULL;
+
+    ogs_assert(urr->id > 0 && urr->id <= OGS_MAX_NUM_OF_URR);
+    urr_acc = &sess->urr_acc[urr->id-1];
+
+    if (urr->rep_triggers.quota_validity_time && urr->quota_validity_time > 0 &&
+        !urr_acc->t_validity_time) {
+        urr_acc->t_validity_time = ogs_timer_add(ogs_app()->timer_mgr,
+                upf_sess_urr_acc_timers_cb, urr);
+        if (!urr_acc->t_validity_time)
+            return OGS_ERROR;
+    }
+    if (urr->rep_triggers.time_quota && urr->time_quota > 0 &&
+        !urr_acc->t_time_quota) {
+        urr_acc->t_time_quota = ogs_timer_add(ogs_app()->timer_mgr,
+                upf_sess_urr_acc_timers_cb, urr);
+        if (!urr_acc->t_time_quota)
+            return OGS_ERROR;
+    }
+    if (urr->rep_triggers.time_threshold && urr->time_threshold > 0 &&
+        !urr_acc->t_time_threshold) {
+        urr_acc->t_time_threshold = ogs_timer_add(ogs_app()->timer_mgr,
+                upf_sess_urr_acc_timers_cb, urr);
+        if (!urr_acc->t_time_threshold)
+            return OGS_ERROR;
+    }
+
+    return OGS_OK;
 }
 
 void upf_sess_urr_acc_timers_setup(upf_sess_t *sess, ogs_pfcp_urr_t *urr)

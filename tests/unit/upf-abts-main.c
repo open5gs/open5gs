@@ -24,11 +24,13 @@ extern int __ogs_pfcp_domain;
 extern int __upf_log_domain;
 
 abts_suite *test_upf_context(abts_suite *suite);
+abts_suite *test_upf_urr_timer(abts_suite *suite);
 
 const struct testlist {
     abts_suite *(*func)(abts_suite *suite);
 } alltests[] = {
     {test_upf_context},
+    {test_upf_urr_timer},
     {NULL},
 };
 
