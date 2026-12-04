@@ -493,11 +493,17 @@ void smf_qos_flow_binding(smf_sess_t *sess)
 
     uint64_t pfcp_flags, check;
 
+    /*
+     * Collect the QoS flows in a local list first. The session list belongs
+     * to the N4 Session Modification that is still waiting for the UPF:
+     * its response walks that list. A notification that ends up sending
+     * nothing (e.g. a repeated PCC rule removal) must leave it alone.
+     */
+    OGS_LIST(qos_flow_to_modify_list);
+
     ogs_assert(sess);
 
     pfcp_flags = OGS_PFCP_MODIFY_NETWORK_REQUESTED;
-
-    ogs_list_init(&sess->qos_flow_to_modify_list);
 
     for (i = 0; i < sess->policy.num_of_pcc_rule; i++) {
         smf_bearer_t *qos_flow = NULL;
@@ -759,7 +765,7 @@ void smf_qos_flow_binding(smf_sess_t *sess)
 
                 pfcp_flags |= OGS_PFCP_MODIFY_CREATE;
 
-                ogs_list_add(&sess->qos_flow_to_modify_list,
+                ogs_list_add(&qos_flow_to_modify_list,
                                 &qos_flow->to_modify_node);
             } else {
                 pfcp_flags |= OGS_PFCP_MODIFY_NETWORK_REQUESTED;
@@ -773,7 +779,7 @@ void smf_qos_flow_binding(smf_sess_t *sess)
                     smf_bearer_qos_update(qos_flow);
                 }
 
-                ogs_list_add(&sess->qos_flow_to_modify_list,
+                ogs_list_add(&qos_flow_to_modify_list,
                                 &qos_flow->to_modify_node);
             }
         } else if (pcc_rule->type == OGS_PCC_RULE_TYPE_REMOVE) {
@@ -786,9 +792,16 @@ void smf_qos_flow_binding(smf_sess_t *sess)
                 continue;
             }
 
+            if (qos_flow->remove_xact_id != OGS_INVALID_POOL_ID) {
+                ogs_warn("No need to send 'Session Modification Request'");
+                ogs_warn("  - QosFlow[Id:%s] is already being removed.",
+                        pcc_rule->id);
+                continue;
+            }
+
             pfcp_flags |= OGS_PFCP_MODIFY_REMOVE;
 
-            ogs_list_add(&sess->qos_flow_to_modify_list,
+            ogs_list_add(&qos_flow_to_modify_list,
                             &qos_flow->to_modify_node);
 
         } else {
@@ -804,7 +817,9 @@ void smf_qos_flow_binding(smf_sess_t *sess)
         ogs_assert_if_reached();
     }
 
-    if (ogs_list_count(&sess->qos_flow_to_modify_list)) {
+    if (ogs_list_count(&qos_flow_to_modify_list)) {
+        ogs_list_copy(&sess->qos_flow_to_modify_list,
+                &qos_flow_to_modify_list);
         ogs_assert(OGS_OK ==
                 smf_5gc_pfcp_send_qos_flow_list_modification_request(
                     sess, NULL,
