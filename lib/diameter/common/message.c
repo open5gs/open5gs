@@ -205,3 +205,23 @@ int ogs_diam_message_vendor_specific_appid_set(struct msg *msg, uint32_t app_id)
 
     return 0;
 }
+
+/*
+ * An AVP that freeDiameter could not resolve against the dictionary
+ * (for example a known AVP code sent with the V flag set and Vendor-Id 0,
+ * or with a Vendor-Id that does not match the code) has no model, and
+ * its hdr->avp_value is NULL. Code that walks AVPs with fd_msg_browse()
+ * and switches on hdr->avp_code must skip such AVPs before using
+ * hdr->avp_value.
+ */
+bool ogs_diam_avp_is_resolved(struct avp *avp)
+{
+    struct dict_object *model = NULL;
+
+    if (!avp)
+        return false;
+    if (fd_msg_model(avp, &model) != 0)
+        return false;
+
+    return model != NULL;
+}

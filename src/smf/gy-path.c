@@ -1203,6 +1203,11 @@ static void smf_gy_cca_cb(void *data, struct msg **msg)
     while (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
         ogs_assert(ret == 0);
+        if (!ogs_diam_avp_is_resolved(avp)) {
+            fd_msg_browse(avp, MSG_BRW_NEXT, &avp, NULL);
+            continue;
+        }
+
         switch (hdr->avp_code) {
         case AC_SESSION_ID:
         case AC_ORIGIN_HOST:
@@ -1233,6 +1238,11 @@ static void smf_gy_cca_cb(void *data, struct msg **msg)
             while (avpch1) {
                 ret = fd_msg_avp_hdr(avpch1, &hdr);
                 ogs_assert(ret == 0);
+                if (!ogs_diam_avp_is_resolved(avpch1)) {
+                    fd_msg_browse(avpch1, MSG_BRW_NEXT, &avpch1, NULL);
+                    continue;
+                }
+
                 switch (hdr->avp_code) {
                 case AC_RESULT_CODE:
                     gy_message->cca.result_code = hdr->avp_value->u32;
@@ -1595,6 +1605,11 @@ static int decode_granted_service_unit(
     while (avpch2) {
         ret = fd_msg_avp_hdr(avpch2, &hdr);
         ogs_assert(ret == 0);
+        if (!ogs_diam_avp_is_resolved(avpch2)) {
+            fd_msg_browse(avpch2, MSG_BRW_NEXT, &avpch2, NULL);
+            continue;
+        }
+
         switch (hdr->avp_code) {
         case OGS_DIAM_GY_AVP_CODE_CC_TIME:
             su->cc_time_present = true;
@@ -1641,6 +1656,11 @@ static int decode_final_unit_indication(
     while (avpch2) {
         ret = fd_msg_avp_hdr(avpch2, &hdr);
         ogs_assert(ret == 0);
+        if (!ogs_diam_avp_is_resolved(avpch2)) {
+            fd_msg_browse(avpch2, MSG_BRW_NEXT, &avpch2, NULL);
+            continue;
+        }
+
         switch (hdr->avp_code) {
         case OGS_DIAM_GY_AVP_CODE_FINAL_UNIT_ACTION:
             fu->cc_final_action_present = true;
