@@ -777,37 +777,10 @@ cleanup:
     return OGS_OK;
 }
 
-static int update_rat_res_add_one(cJSON *restriction,
-                                  OpenAPI_list_t *restrictions, long index)
-{
-    void *restr;
-
-    if (!cJSON_IsString(restriction)) {
-        ogs_error("Invalid type of ratRestriction element");
-        return OGS_ERROR;
-    }
-
-    restr = (void *) OpenAPI_rat_type_FromString(cJSON_GetStringValue(restriction));
-    if (!restr) {
-        ogs_error("No restr");
-        return OGS_ERROR;
-    }
-
-    if (index == restrictions->count) {
-        OpenAPI_list_add(restrictions, restr);
-    } else if (restrictions->count < index && index <= 0) {
-        OpenAPI_list_insert_prev(
-            restrictions, OpenAPI_list_find(restrictions, index), restr);
-    } else {
-        ogs_error("Can't add RAT restriction to invalid index");
-        return OGS_ERROR;
-    }
-    return OGS_OK;
-}
-
 static int update_rat_res_array(cJSON *json_restrictions,
-                                OpenAPI_list_t *restrictions)
+        OpenAPI_list_t *restrictions)
 {
+    OpenAPI_list_t updated = {0};
     cJSON *restriction;
 
     if (!cJSON_IsArray(json_restrictions)) {
@@ -815,22 +788,56 @@ static int update_rat_res_array(cJSON *json_restrictions,
         return OGS_ERROR;
     }
 
-    OpenAPI_list_clear(restrictions);
-
+    /* Keep the current restrictions if any replacement element is invalid. */
     cJSON_ArrayForEach(restriction, json_restrictions) {
-        if (update_rat_res_add_one(restriction, restrictions,
-                                   restrictions->count) != OGS_OK) {
-            return OGS_ERROR;
+        OpenAPI_rat_type_e rat;
+
+        if (!cJSON_IsString(restriction)) {
+            ogs_error("Invalid type of ratRestrictions element");
+            goto invalid;
         }
+
+        rat = OpenAPI_rat_type_FromString(cJSON_GetStringValue(restriction));
+        if (!rat) {
+            ogs_error("Unsupported RAT in ratRestrictions");
+            goto invalid;
+        }
+
+        OpenAPI_list_add(&updated, (void *)rat);
     }
+
+    OpenAPI_list_clear(restrictions);
+    *restrictions = updated;
     return OGS_OK;
+
+invalid:
+    OpenAPI_list_clear(&updated);
+    return OGS_ERROR;
+}
+
+static bool is_rat_restriction_element(const char *path)
+{
+    return path && !strncmp(path, "/ratRestrictions/",
+            strlen("/ratRestrictions/"));
 }
 
 static int update_rat_res(OpenAPI_change_item_t *item_change,
                           OpenAPI_list_t *restrictions)
 {
-
     if (!item_change->path) {
+        ogs_error("No 'path' field present");
+        return OGS_ERROR;
+    }
+
+    /*
+     * TS 29.503 section 5.2.2.5.2 requires the UDM to send the complete
+     * array. The AMF skips unsupported RATs when reading subscription
+     * data, so a UDM index may refer to a different RAT in our list.
+     */
+    if (is_rat_restriction_element(item_change->path) ||
+            (item_change->op == OpenAPI_change_type_MOVE &&
+             is_rat_restriction_element(item_change->from))) {
+        ogs_error("Unsupported ratRestrictions index, send the complete array");
         return OGS_ERROR;
     }
 
@@ -861,42 +868,19 @@ static int update_rat_res(OpenAPI_change_item_t *item_change,
             }
         } else if (!strcmp(item_change->path, "/ratRestrictions")) {
             return update_rat_res_array(json, restrictions);
-        } else if (strstr(item_change->path, "/ratRestrictions/") ==
-                   item_change->path) {
-            char *index = item_change->path + strlen("/ratRestrictions/");
-            long i = strcmp(index, "-") ? atol(index) : restrictions->count;
-
-            return update_rat_res_add_one(json, restrictions, i);
         }
         return OGS_OK;
     }
 
     case OpenAPI_change_type__REMOVE:
-        if (!strcmp(item_change->path, "")) {
+        if (!strcmp(item_change->path, "") ||
+                !strcmp(item_change->path, "/ratRestrictions"))
             OpenAPI_list_clear(restrictions);
-            return OGS_OK;
-        } else if (!strcmp(item_change->path, "/ratRestrictions")) {
-            OpenAPI_list_clear(restrictions);
-            return OGS_OK;
-        } else if (strstr(item_change->path, "/ratRestrictions/") ==
-                   item_change->path) {
-            char *index = item_change->path + strlen("/ratRestrictions/");
-            long i = atol(index);
-
-            if (restrictions->count < i && i <= 0) {
-            OpenAPI_list_remove(
-                restrictions, OpenAPI_list_find(restrictions, i));
-            } else {
-                ogs_error("Can't add RAT restriction to invalid index");
-                return OGS_ERROR;
-            }
-        }
         return OGS_OK;
 
     default:
         return OGS_OK;
     }
-
 }
 
 static int update_ambr_check_one(cJSON *obj, uint64_t *limit,
