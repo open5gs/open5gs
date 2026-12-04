@@ -109,8 +109,8 @@ bool ausf_nausf_auth_handle_authenticate_confirmation(ausf_ue_t *ausf_ue,
     if (!res_star_string) {
         ausf_ue->auth_result = OpenAPI_auth_result_AUTHENTICATION_FAILURE;
     } else if (memcmp(res_star, ausf_ue->xres_star, sizeof(res_star)) != 0) {
-        ogs_log_hexdump(OGS_LOG_WARN, res_star, OGS_MAX_RES_LEN);
-        ogs_log_hexdump(OGS_LOG_WARN, ausf_ue->xres_star, OGS_MAX_RES_LEN);
+        /* Keep authentication response values out of persistent logs. */
+        ogs_warn("5G-AKA confirmation response mismatch");
 
         ausf_ue->auth_result = OpenAPI_auth_result_AUTHENTICATION_FAILURE;
     } else {
