@@ -111,14 +111,14 @@ void upf_n4_handle_session_establishment_request(
         uint16_t sess_offending_ie_value = 0;
 
         /*
-         * TS 29.244 7.6: a missing or incorrect CP F-SEID carries the
-         * offending IE. Otherwise the CP F-SEID is valid, so answer with
-         * its SEID (TS 29.244 7.2.2.4.2).
+         * TS 29.244 7.6.8: a missing or incorrect CP F-SEID is reported
+         * as the offending IE. TS 29.244 7.2.2.4.2: answer with the
+         * peer's SEID when the CP F-SEID carries one, otherwise with 0.
          */
         if (sess_cause_value == OGS_PFCP_CAUSE_MANDATORY_IE_MISSING ||
-            sess_cause_value == OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT) {
+            sess_cause_value == OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT)
             sess_offending_ie_value = OGS_PFCP_F_SEID_TYPE;
-        } else {
+        if (req->cp_f_seid.presence) {
             ogs_pfcp_f_seid_t cp_f_seid;
             if (ogs_pfcp_parse_f_seid(&cp_f_seid, &req->cp_f_seid))
                 cp_seid = cp_f_seid.seid;
