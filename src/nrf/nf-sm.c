@@ -185,6 +185,21 @@ void nrf_nf_state_will_register(ogs_fsm_t *s, nrf_event_t *e)
     }
 }
 
+static void update_no_heartbeat_timer(ogs_sbi_nf_instance_t *nf_instance)
+{
+    int interval = nf_instance->time.heartbeat_interval;
+
+    /* A replacement profile may disable a previously active timer. */
+    if (!interval) {
+        ogs_timer_stop(nf_instance->t_no_heartbeat);
+        return;
+    }
+
+    ogs_timer_start(nf_instance->t_no_heartbeat,
+            ogs_time_from_sec(interval +
+                ogs_local_conf()->time.nf_instance.no_heartbeat_margin));
+}
+
 void nrf_nf_state_registered(ogs_fsm_t *s, nrf_event_t *e)
 {
     bool handled;
@@ -208,13 +223,7 @@ void nrf_nf_state_registered(ogs_fsm_t *s, nrf_event_t *e)
     case OGS_FSM_ENTRY_SIG:
         ogs_info("[%s] NF registered [Heartbeat:%ds]",
                 nf_instance->id, nf_instance->time.heartbeat_interval);
-        if (nf_instance->time.heartbeat_interval) {
-            ogs_timer_start(nf_instance->t_no_heartbeat,
-                    ogs_time_from_sec(
-                        nf_instance->time.heartbeat_interval +
-                        ogs_local_conf()->time.nf_instance.
-                        no_heartbeat_margin));
-        }
+        update_no_heartbeat_timer(nf_instance);
 
         ogs_expect(true ==
             nrf_nnrf_nfm_send_nf_status_notify_all(
@@ -257,43 +266,28 @@ void nrf_nf_state_registered(ogs_fsm_t *s, nrf_event_t *e)
                 SWITCH(message->h.method)
                 CASE(OGS_SBI_HTTP_METHOD_PUT)
                 CASE(OGS_SBI_HTTP_METHOD_PATCH)
-                    if (nf_instance->time.heartbeat_interval) {
-                        ogs_timer_start(nf_instance->t_no_heartbeat,
-                            ogs_time_from_sec(
-                                nf_instance->time.heartbeat_interval +
-                                ogs_local_conf()->time.nf_instance.
-                                    no_heartbeat_margin));
-                    }
-
                     handled = nrf_nnrf_handle_nf_update(
                             nf_instance, stream, message);
-                    if (handled == false) {
-                        ogs_error("[%s] Invalid NF update [type:%s] - "
-                                "keeping existing registration",
-                                nf_instance->id,
+                    if (!handled) {
+                        /*
+                         * The handler has already sent the HTTP error.
+                         * Entering nrf_nf_state_exception would cause
+                         * nrf_state_operational() to remove this NF.
+                         * That is appropriate for a failed initial
+                         * registration, but a rejected update must
+                         * neither remove the NF nor extend its lifetime.
+                         * Leave the current heartbeat deadline in place.
+                         */
+                        ogs_error("[%s] Rejected NF update [%s] [type:%s] - "
+                                "keeping registration and heartbeat deadline",
+                                nf_instance->id, message->h.method,
                                 OpenAPI_nf_type_ToString(
                                     nf_instance->nf_type));
-                        /*
-                         * ogs_nnrf_nfm_handle_nf_profile() now guarantees
-                         * that the live nf_instance is unchanged on failure
-                         * (shadow-swap rebuild). nrf_nnrf_handle_nf_update()
-                         * has already sent the HTTP error response, so we
-                         * keep the existing registration intact - treating
-                         * a malformed PUT/PATCH update as an implicit
-                         * de-registration would evict an otherwise healthy
-                         * peer because of one bad message.
-                         *
-                         * The previous behaviour was to transition to
-                         * nrf_nf_state_exception, which causes the FSM
-                         * dispatcher in nrf_state_operational() to call
-                         * nrf_nf_fsm_fini() + ogs_sbi_nf_instance_remove().
-                         * That eviction is the correct response for
-                         * nrf_nf_state_will_register (initial registration
-                         * never completed), but is wrong for
-                         * nrf_nf_state_registered (the registration is
-                         * still valid - only this one update was bad).
-                         */
+                        break;
                     }
+
+                    /* A successful PUT may have changed the interval. */
+                    update_no_heartbeat_timer(nf_instance);
                     break;
 
                 CASE(OGS_SBI_HTTP_METHOD_DELETE)

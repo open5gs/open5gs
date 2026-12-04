@@ -25,6 +25,70 @@ static int discover_handler(
 static void handle_nf_discover_search_result(
         OpenAPI_search_result_t *SearchResult);
 
+/*
+ * Release only resources owned by the profile. The temporary instance
+ * borrows the registration ID and has no pool entry or FSM of its own.
+ */
+static void clear_nf_profile(ogs_sbi_nf_instance_t *nf_instance)
+{
+    ogs_sbi_nf_service_remove_all(nf_instance);
+    ogs_sbi_nf_info_remove_all(&nf_instance->nf_info_list);
+    ogs_sbi_nf_instance_clear(nf_instance);
+
+    /* Removing services drops their client references. The instance
+     * holds a separate reference, even when it shares the same client. */
+    if (nf_instance->client) {
+        ogs_sbi_client_remove(nf_instance->client);
+        nf_instance->client = NULL;
+    }
+}
+
+/*
+ * Transfer ownership of the validated profile to the registered instance.
+ * Keep its ID, pool entry, FSM and timers. Do not clear the source afterwards.
+ */
+static void move_nf_profile(ogs_sbi_nf_instance_t *nf_instance,
+        ogs_sbi_nf_instance_t *candidate)
+{
+    ogs_sbi_nf_service_t *service = NULL;
+
+    clear_nf_profile(nf_instance);
+
+    nf_instance->nf_type = candidate->nf_type;
+    nf_instance->nf_status = candidate->nf_status;
+    nf_instance->time.heartbeat_interval = candidate->time.heartbeat_interval;
+    nf_instance->priority = candidate->priority;
+    nf_instance->capacity = candidate->capacity;
+    nf_instance->load = candidate->load;
+    nf_instance->fqdn = candidate->fqdn;
+    nf_instance->client = candidate->client;
+
+    nf_instance->num_of_plmn_id = candidate->num_of_plmn_id;
+    memcpy(nf_instance->plmn_id, candidate->plmn_id,
+            sizeof(nf_instance->plmn_id));
+    nf_instance->num_of_ipv4 = candidate->num_of_ipv4;
+    memcpy(nf_instance->ipv4, candidate->ipv4, sizeof(nf_instance->ipv4));
+    nf_instance->num_of_ipv6 = candidate->num_of_ipv6;
+    memcpy(nf_instance->ipv6, candidate->ipv6, sizeof(nf_instance->ipv6));
+    nf_instance->num_of_allowed_nf_type = candidate->num_of_allowed_nf_type;
+    memcpy(nf_instance->allowed_nf_type, candidate->allowed_nf_type,
+            sizeof(nf_instance->allowed_nf_type));
+    nf_instance->num_of_s_nssai = candidate->num_of_s_nssai;
+    memcpy(nf_instance->s_nssai, candidate->s_nssai,
+            sizeof(nf_instance->s_nssai));
+    nf_instance->num_of_allowed_nssai = candidate->num_of_allowed_nssai;
+    memcpy(nf_instance->allowed_nssai, candidate->allowed_nssai,
+            sizeof(nf_instance->allowed_nssai));
+
+    nf_instance->nf_info_list = candidate->nf_info_list;
+    nf_instance->nf_service_list = candidate->nf_service_list;
+
+    /* Each service must refer to the registered instance before the
+     * temporary instance goes out of scope. */
+    ogs_list_for_each(&nf_instance->nf_service_list, service)
+        service->nf_instance = nf_instance;
+}
+
 /**
  * Handles NF registration in NRF. Validates the PLMN-ID against configured
  * serving PLMN-IDs and registers the NF instance if valid.
@@ -41,6 +105,7 @@ bool nrf_nnrf_handle_nf_register(ogs_sbi_nf_instance_t *nf_instance,
     ogs_sbi_response_t *response = NULL;
 
     OpenAPI_nf_profile_t *NFProfile = NULL;
+    ogs_sbi_nf_instance_t candidate;
 
     OpenAPI_lnode_t *node = NULL;
     bool plmn_valid = false;
@@ -141,42 +206,66 @@ bool nrf_nnrf_handle_nf_register(ogs_sbi_nf_instance_t *nf_instance,
         }
     }
 
-    if (ogs_nnrf_nfm_handle_nf_profile(nf_instance, NFProfile) == false) {
-        ogs_error("[%s] Invalid NFProfile", NFProfile->nf_instance_id);
+    /*
+     * TS 29.510, 5.2.2.3.1: PUT replaces the complete profile.
+     * The profile parser updates its argument as it goes and may fail
+     * after adding services or NF information. Build the new profile
+     * separately so that a rejected PUT leaves the old profile intact.
+     *
+     * On failure, release only the candidate's resources. The caller
+     * still needs nf_instance->sm after this handler returns. For an
+     * initial registration the FSM dispatcher removes the instance
+     * after the transition to nrf_nf_state_exception. For a replacement
+     * the FSM keeps the existing registration.
+     */
+    memset(&candidate, 0, sizeof(candidate));
+    candidate.id = nf_instance->id; /* Borrowed for logging */
+    candidate.priority = OGS_SBI_DEFAULT_PRIORITY;
+    candidate.capacity = OGS_SBI_DEFAULT_CAPACITY;
+    candidate.load = OGS_SBI_DEFAULT_LOAD;
+    /* Use the configured interval unless the profile supplies one. */
+    candidate.time.heartbeat_interval =
+            ogs_local_conf()->time.nf_instance.heartbeat_interval;
 
-        /*
-         * Do not finalize or remove nf_instance here. This handler is called
-         * from the NRF NF state machine. The caller performs OGS_FSM_TRAN()
-         * on &nf_instance->sm immediately after this function returns, so
-         * freeing nf_instance here would cause a use-after-free.
-         *
-         * Return failure and let the FSM dispatcher perform cleanup after the
-         * transition to nrf_nf_state_exception.
-         */
+    if (!ogs_nnrf_nfm_handle_nf_profile(&candidate, NFProfile)) {
+        ogs_error("[%s] Cannot build NFProfile [type:%s]",
+                nf_instance->id, OpenAPI_nf_type_ToString(NFProfile->nf_type));
+        clear_nf_profile(&candidate);
         ogs_assert(true == ogs_sbi_server_send_error(
-            stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
-            recvmsg, "Invalid NFProfile", NFProfile->nf_instance_id, NULL));
-
+                stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST, recvmsg,
+                "Invalid NFProfile", NFProfile->nf_instance_id, NULL));
         return false;
     }
-    ogs_sbi_client_associate(nf_instance);
 
-    /* ---------------------------------------------------------- */
-    /* Validate usable endpoint after association                 */
-    /* ---------------------------------------------------------- */
-    if (!nf_instance_has_usable_client(nf_instance)) {
-
-        ogs_error("NFProfile has no usable endpoint: id=%s type=%s",
-            nf_instance->id,
-            OpenAPI_nf_type_ToString(nf_instance->nf_type));
-
-        ogs_assert(true ==
-            ogs_sbi_server_send_error(
+    /*
+     * Either the instance or one of its services must have a usable
+     * client. Check the candidate after association so that a client
+     * retained by the previous registration cannot satisfy this check.
+     */
+    ogs_sbi_client_associate(&candidate);
+    if (!nf_instance_has_usable_client(&candidate)) {
+        ogs_error("[%s] NFProfile has no usable endpoint [type:%s]",
+                candidate.id, OpenAPI_nf_type_ToString(candidate.nf_type));
+        clear_nf_profile(&candidate);
+        ogs_assert(true == ogs_sbi_server_send_error(
                 stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST, recvmsg,
                 "NFProfile has no usable endpoint", nf_instance->id, NULL));
-
         return false;
     }
+
+    /*
+     * TS 29.510, Table 6.1.6.2.2-1: Definition of type NFProfile
+     * If the NF omits plmnList, assume the PLMNs served by the NRF.
+     */
+    if (ogs_local_conf()->num_of_serving_plmn_id && !NFProfile->plmn_list) {
+        memcpy(candidate.plmn_id, ogs_local_conf()->serving_plmn_id,
+                sizeof(candidate.plmn_id));
+        candidate.num_of_plmn_id = ogs_local_conf()->num_of_serving_plmn_id;
+    }
+
+    /* Validation is complete. The registered instance now takes ownership
+     * of the addresses, clients, services and NF information. */
+    move_nf_profile(nf_instance, &candidate);
 
     switch (nf_instance->nf_type) {
     case OpenAPI_nf_type_SEPP:
@@ -189,20 +278,6 @@ bool nrf_nnrf_handle_nf_register(ogs_sbi_nf_instance_t *nf_instance,
         break;
     }
 
-    /*
-     * TS29.510
-     * Table 6.1.6.2.2-1: Definition of type NFProfile
-     * If not provided, the PLMN of the NRF are assumed for the NF.
-     */
-    if (ogs_local_conf()->num_of_serving_plmn_id &&
-            NFProfile->plmn_list == NULL) {
-        /* NRF has PLMN and NF does NOT have PLMN,
-         * so, copy NRF PLMN to NF PLMN */
-        memcpy(nf_instance->plmn_id, ogs_local_conf()->serving_plmn_id,
-                sizeof(nf_instance->plmn_id));
-        nf_instance->num_of_plmn_id = ogs_local_conf()->num_of_serving_plmn_id;
-    }
-
     if (OGS_FSM_CHECK(&nf_instance->sm, nrf_nf_state_will_register)) {
         recvmsg->http.location = recvmsg->h.uri;
         status = OGS_SBI_HTTP_STATUS_CREATED;
@@ -210,11 +285,6 @@ bool nrf_nnrf_handle_nf_register(ogs_sbi_nf_instance_t *nf_instance,
         status = OGS_SBI_HTTP_STATUS_OK;
     } else
         ogs_assert_if_reached();
-
-    /* NRF uses pre-configured heartbeat if NFs did not send it */
-    if (NFProfile->is_heart_beat_timer == false)
-        nf_instance->time.heartbeat_interval =
-            ogs_local_conf()->time.nf_instance.heartbeat_interval;
 
     /*
      * TS29.510
