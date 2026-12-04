@@ -263,13 +263,14 @@ typedef struct smf_bearer_s {
     bool            ei_deactivation;
 
     /*
-     * Set when a PCC rule removal has queued this QoS flow for an N4
-     * Session Modification with OGS_PFCP_MODIFY_REMOVE. The flow is freed
-     * when the UPF answers, so a second removal of the same PCC rule before
-     * that answer must not queue it again: both responses would walk the
-     * same flow and free it twice.
+     * The PFCP transaction of a pending N4 Session Modification that
+     * removes this QoS flow (OGS_PFCP_MODIFY_REMOVE). The flow is freed
+     * when the UPF accepts it, so a second removal of the same PCC rule
+     * before that answer must not queue it again: both responses would
+     * walk the same flow and free it twice. Cleared again when the
+     * transaction is rejected or times out, so a later removal can retry.
      */
-    bool            remove_pending;
+    ogs_pool_id_t   remove_xact_id;
 
     uint32_t        pgw_s5u_teid;   /* PGW-S5U TEID */
     ogs_sockaddr_t  *pgw_s5u_addr;  /* PGW-S5U IPv4 */
@@ -814,6 +815,8 @@ smf_bearer_t *smf_vcn_tunnel_add(smf_sess_t *sess);
 smf_bearer_t *smf_bearer_add(smf_sess_t *sess);
 int smf_bearer_remove(smf_bearer_t *bearer);
 void smf_bearer_remove_all(smf_sess_t *sess);
+void smf_qos_flow_clear_remove_xact(
+        smf_sess_t *sess, ogs_pool_id_t xact_id);
 smf_bearer_t *smf_bearer_find_by_pgw_s5u_teid(
         smf_sess_t *sess, uint32_t pgw_s5u_teid);
 smf_bearer_t *smf_bearer_find_by_ebi(smf_sess_t *sess, uint8_t ebi);

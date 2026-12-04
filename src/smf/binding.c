@@ -792,13 +792,12 @@ void smf_qos_flow_binding(smf_sess_t *sess)
                 continue;
             }
 
-            if (qos_flow->remove_pending) {
+            if (qos_flow->remove_xact_id != OGS_INVALID_POOL_ID) {
                 ogs_warn("No need to send 'Session Modification Request'");
                 ogs_warn("  - QosFlow[Id:%s] is already being removed.",
                         pcc_rule->id);
                 continue;
             }
-            qos_flow->remove_pending = true;
 
             pfcp_flags |= OGS_PFCP_MODIFY_REMOVE;
 
