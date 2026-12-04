@@ -173,6 +173,8 @@ void testemm_recv(test_ue_t *test_ue, ogs_pkbuf_t *pkbuf)
                 &message.emm.tracking_area_update_accept);
         break;
     case OGS_NAS_EPS_TRACKING_AREA_UPDATE_REJECT:
+        test_ue->tau_reject_cause =
+            message.emm.tracking_area_update_reject.emm_cause;
         break;
     case OGS_NAS_EPS_EMM_INFORMATION:
         break;

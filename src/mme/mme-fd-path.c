@@ -1688,69 +1688,82 @@ static void mme_s6a_ula_cb(void *data, struct msg **msg)
     mme_store_hss_identity(s6a_message,
             ohost, ohost_len, orealm, orealm_len);
 
-    /* AVP: 'ULA-Flags'(1406)
-     * The ULA-Flags AVP contains a bit mask, whose meanings are defined in
-     * table in 29.272 7.3.8/1.
-     * Reference: 3GPP TS 29.272-f70
-     */
-    ret = fd_msg_search_avp(*msg, ogs_diam_s6a_ula_flags, &avp);
-    ogs_assert(ret == 0);
-    if (avp) {
-        ret = fd_msg_avp_hdr(avp, &hdr);
+    if (s6a_message->result_code != ER_DIAMETER_SUCCESS) {
+        /* TS 29.272 Table 5.2.1.1.1/2: ULA-Flags and Subscription-Data
+         * are present only on success. Pass the error on, so that the
+         * Attach or Tracking Area Update is rejected. */
+        if (s6a_message->err)
+            ogs_info("    Result Code: %d", s6a_message->result_code);
+        else if (s6a_message->exp_err)
+            ogs_info("    Experimental Result Code: %d",
+                    s6a_message->result_code);
+        else
+            ogs_error("no Experimental-Result-Code");
+    } else {
+        /* AVP: 'ULA-Flags'(1406)
+         * The ULA-Flags AVP contains a bit mask, whose meanings are defined in
+         * table in 29.272 7.3.8/1.
+         * Reference: 3GPP TS 29.272-f70
+         */
+        ret = fd_msg_search_avp(*msg, ogs_diam_s6a_ula_flags, &avp);
         ogs_assert(ret == 0);
-        ula_message->ula_flags = hdr->avp_value->i32;
-        ogs_debug("    ULA-Flags: %d", ula_message->ula_flags);
-    } else {
-        ogs_error("no_ULA-Flags");
-        error++;
-        goto cleanup;
-    }
-
-    /* AVP: 'Subscription-Data'(1400)
-     * The Subscription-Data AVP contains the information related to the user
-     * profile relevant for EPS and GERAN/UTRAN.
-     * Reference: 3GPP TS 29.272-f70
-     */
-    ret = fd_msg_search_avp(*msg, ogs_diam_s6a_subscription_data, &avp);
-    ogs_assert(ret == 0);
-    if (avp) {
-        ret = mme_s6a_subscription_data_from_avp(avp, subscription_data,
-                                                 mme_ue, &subdatamask);
-        if (ret != 0) {
-            ogs_error("Failed to parse subscription data");
+        if (avp) {
+            ret = fd_msg_avp_hdr(avp, &hdr);
+            ogs_assert(ret == 0);
+            ula_message->ula_flags = hdr->avp_value->i32;
+            ogs_debug("    ULA-Flags: %d", ula_message->ula_flags);
+        } else {
+            ogs_error("no_ULA-Flags");
             error++;
             goto cleanup;
         }
 
-        /* Validate required subscription data fields */
-        if (!(subdatamask & OGS_DIAM_S6A_SUBDATA_NAM)) {
-            mme_ue->network_access_mode = 0;
-            ogs_warn("no subscribed Network-Access-Mode, defaulting to "
-                "PACKET_AND_CIRCUIT (0)");
-        }
-        if (!(subdatamask & OGS_DIAM_S6A_SUBDATA_CC)) {
-            memcpy(mme_ue->charging_characteristics, (uint8_t *)"\x00\x00",
-                OGS_CHRGCHARS_LEN);
-            mme_ue->charging_characteristics_presence = false;
-        }
-        if (!(subdatamask & OGS_DIAM_S6A_SUBDATA_UEAMBR)) {
-            ogs_error("no_AMBR");
+        /* AVP: 'Subscription-Data'(1400)
+         * The Subscription-Data AVP contains the information related to the
+         * user profile relevant for EPS and GERAN/UTRAN.
+         * Reference: 3GPP TS 29.272-f70
+         */
+        ret = fd_msg_search_avp(*msg, ogs_diam_s6a_subscription_data, &avp);
+        ogs_assert(ret == 0);
+        if (avp) {
+            ret = mme_s6a_subscription_data_from_avp(avp, subscription_data,
+                                                     mme_ue, &subdatamask);
+            if (ret != 0) {
+                ogs_error("Failed to parse subscription data");
+                error++;
+                goto cleanup;
+            }
+
+            /* Validate required subscription data fields */
+            if (!(subdatamask & OGS_DIAM_S6A_SUBDATA_NAM)) {
+                mme_ue->network_access_mode = 0;
+                ogs_warn("no subscribed Network-Access-Mode, defaulting to "
+                    "PACKET_AND_CIRCUIT (0)");
+            }
+            if (!(subdatamask & OGS_DIAM_S6A_SUBDATA_CC)) {
+                memcpy(mme_ue->charging_characteristics, (uint8_t *)"\x00\x00",
+                    OGS_CHRGCHARS_LEN);
+                mme_ue->charging_characteristics_presence = false;
+            }
+            if (!(subdatamask & OGS_DIAM_S6A_SUBDATA_UEAMBR)) {
+                ogs_error("no_AMBR");
+                error++;
+                goto cleanup;
+            }
+            if (!(subdatamask & OGS_DIAM_S6A_SUBDATA_RAU_TAU_TIMER)) {
+                subscription_data->subscribed_rau_tau_timer =
+                    OGS_RAU_TAU_DEFAULT_TIME;
+            }
+            if (!(subdatamask & OGS_DIAM_S6A_SUBDATA_APN_CONFIG)) {
+                ogs_error("no_APN-Configuration-Profile");
+                error++;
+                goto cleanup;
+            }
+        } else {
+            ogs_error("no_Subscription-Data");
             error++;
             goto cleanup;
         }
-        if (!(subdatamask & OGS_DIAM_S6A_SUBDATA_RAU_TAU_TIMER)) {
-            subscription_data->subscribed_rau_tau_timer =
-                OGS_RAU_TAU_DEFAULT_TIME;
-        }
-        if (!(subdatamask & OGS_DIAM_S6A_SUBDATA_APN_CONFIG)) {
-            ogs_error("no_APN-Configuration-Profile");
-            error++;
-            goto cleanup;
-        }
-    } else {
-        ogs_error("no_Subscription-Data");
-        error++;
-        goto cleanup;
     }
 
     /* Send event to MME if no errors */

@@ -700,13 +700,21 @@ void mme_state_operational(ogs_fsm_t *s, mme_event_t *e)
                 } else
                     ogs_error("Invalid Type[%d]", mme_ue->nas_eps.type);
 
-                r = s1ap_send_ue_context_release_command(enb_ue,
-                        S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release,
-                        mme_ue_find_by_id(enb_ue->mme_ue_id) ?
-                            S1AP_UE_CTX_REL_UE_CONTEXT_REMOVE :
-                            S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (mme_ue->nas_eps.type == MME_EPS_TYPE_TAU_REQUEST &&
+                    mme_ue_find_by_id(enb_ue->mme_ue_id)) {
+                    /* The UE context is removed: as for the other TAU
+                     * Rejects, delete the sessions first. */
+                    mme_send_delete_session_or_mme_ue_context_release(
+                            enb_ue, mme_ue);
+                } else {
+                    r = s1ap_send_ue_context_release_command(enb_ue,
+                            S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release,
+                            mme_ue_find_by_id(enb_ue->mme_ue_id) ?
+                                S1AP_UE_CTX_REL_UE_CONTEXT_REMOVE :
+                                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
+                    ogs_expect(r == OGS_OK);
+                    ogs_assert(r != OGS_ERROR);
+                }
             }
             break;
         case OGS_DIAM_S6A_CMD_CODE_PURGE_UE:

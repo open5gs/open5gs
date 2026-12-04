@@ -414,6 +414,7 @@ typedef struct test_ue_s {
     S1AP_CauseNas_t s1ap_release_nas_cause; /* -1 for a non-NAS release */
     uint8_t emm_message_type;
     ogs_nas_emm_cause_t attach_reject_cause;
+    ogs_nas_emm_cause_t tau_reject_cause;
     uint8_t esm_message_type;
 
     test_sess_t *sess;
