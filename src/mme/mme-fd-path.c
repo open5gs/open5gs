@@ -349,6 +349,11 @@ static int mme_s6a_subscription_data_from_avp(struct avp *avp,
         while (avpch2) {
             ret = fd_msg_avp_hdr(avpch2, &hdr);
             ogs_assert(ret == 0);
+            if (!ogs_diam_avp_is_resolved(avpch2)) {
+                fd_msg_browse(avpch2, MSG_BRW_NEXT, &avpch2, NULL);
+                continue;
+            }
+
             switch(hdr->avp_code) {
 
             /* AVP: 'Context-Identifier'(1423)
@@ -490,6 +495,11 @@ static int mme_s6a_subscription_data_from_avp(struct avp *avp,
                 while (avpch3) {
                     ret = fd_msg_avp_hdr(avpch3, &hdr);
                     ogs_assert(ret == 0);
+                    if (!ogs_diam_avp_is_resolved(avpch3)) {
+                        fd_msg_browse(avpch3, MSG_BRW_NEXT, &avpch3, NULL);
+                        continue;
+                    }
+
                     switch(hdr->avp_code) {
                     case OGS_DIAM_S6A_AVP_CODE_SERVED_PARTY_IP_ADDRESS:
                         memset(&addr, 0, sizeof(addr));
@@ -685,6 +695,11 @@ static int mme_s6a_subscription_data_from_avp(struct avp *avp,
                         ret = fd_msg_avp_hdr(avpch4, &hdr);
                         /* Clang scan-build SA: Value stored is not used: add ogs_assert(). */
                         ogs_assert(ret == 0);
+                        if (!ogs_diam_avp_is_resolved(avpch4)) {
+                            fd_msg_browse(avpch4, MSG_BRW_NEXT, &avpch4, NULL);
+                            continue;
+                        }
+
                         switch(hdr->avp_code) {
                         case OGS_DIAM_S6A_AVP_CODE_MIP_HOME_AGENT_ADDRESS:
                             memset(&addr, 0, sizeof(addr));

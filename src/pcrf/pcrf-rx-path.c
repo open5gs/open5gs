@@ -293,6 +293,11 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
             continue;
         }
 
+        if (!ogs_diam_avp_is_resolved(avpch1)) {
+            fd_msg_browse(avpch1, MSG_BRW_NEXT, &avpch1, NULL);
+            continue;
+        }
+
         switch(hdr->avp_code) {
         case AC_SESSION_ID:
         case AC_ORIGIN_HOST:
@@ -331,6 +336,11 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
             while (avpch2) {
                 ret = fd_msg_avp_hdr(avpch2, &hdr);
                 if (ret != 0) {
+                    fd_msg_browse(avpch2, MSG_BRW_NEXT, &avpch2, NULL);
+                    continue;
+                }
+
+                if (!ogs_diam_avp_is_resolved(avpch2)) {
                     fd_msg_browse(avpch2, MSG_BRW_NEXT, &avpch2, NULL);
                     continue;
                 }
@@ -390,6 +400,11 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
                     while (avpch3) {
                         ret = fd_msg_avp_hdr(avpch3, &hdr);
                         if (ret != 0) {
+                            fd_msg_browse(avpch3, MSG_BRW_NEXT, &avpch3, NULL);
+                            continue;
+                        }
+
+                        if (!ogs_diam_avp_is_resolved(avpch3)) {
                             fd_msg_browse(avpch3, MSG_BRW_NEXT, &avpch3, NULL);
                             continue;
                         }

@@ -117,6 +117,8 @@ int ogs_diam_message_experimental_rescode_set(
 int ogs_diam_message_result_code_set(struct msg *msg, uint32_t result_code);
 int ogs_diam_message_vendor_specific_appid_set(struct msg *msg, uint32_t app_id);
 
+bool ogs_diam_avp_is_resolved(struct avp *avp);
+
 #ifdef __cplusplus
 }
 #endif
