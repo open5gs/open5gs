@@ -1195,6 +1195,15 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
         if (pcc_rule->qos.gbr.uplink == 0)
             pcc_rule->qos.gbr.uplink = db_pcc_rule->qos.gbr.uplink;
 
+        /*
+         * TS 29.513 Table 7.3.3-1 NOTE 6: no Authorized Guaranteed Data
+         * Rate for a non-GBR 5QI.
+         */
+        if (ogs_qos_index_is_non_gbr(pcc_rule->qos.index)) {
+            pcc_rule->qos.gbr.downlink = 0;
+            pcc_rule->qos.gbr.uplink = 0;
+        }
+
         /* Update ARP */
         if (ogs_pcc_rule_update_arp_from_media(pcc_rule, media_component))
             ogs_info("[%s:%d] PCC Rule[%s] ARP[%d:%d:%d] updated by AF",
@@ -1717,6 +1726,15 @@ bool pcf_npcf_policyauthorization_handle_update(
                 pcc_rule->qos.gbr.downlink = db_pcc_rule->qos.gbr.downlink;
             if (pcc_rule->qos.gbr.uplink == 0)
                 pcc_rule->qos.gbr.uplink = db_pcc_rule->qos.gbr.uplink;
+
+            /*
+             * TS 29.513 Table 7.3.3-1 NOTE 6: no Authorized Guaranteed
+             * Data Rate for a non-GBR 5QI.
+             */
+            if (ogs_qos_index_is_non_gbr(pcc_rule->qos.index)) {
+                pcc_rule->qos.gbr.downlink = 0;
+                pcc_rule->qos.gbr.uplink = 0;
+            }
         }
 
         /* Update ARP */
