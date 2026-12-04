@@ -669,7 +669,7 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
     rv = pcrf_db_qos_data(
             sess_data->imsi_bcd, sess_data->apn, &gx_message.session_data);
     if (rv != OGS_OK) {
-        ogs_error("Cannot get data for IMSI(%s)+APN(%s)",
+        ogs_warn("Cannot get data for IMSI(%s)+APN(%s)",
                 sess_data->imsi_bcd, sess_data->apn);
         result_code = OGS_DIAM_UNKNOWN_SESSION_ID;
         error_occurred = 1;

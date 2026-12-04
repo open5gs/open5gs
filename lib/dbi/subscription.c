@@ -302,7 +302,7 @@ int ogs_dbi_subscription_data(char *supi,
 #endif
 
     if (!mongoc_cursor_next(cursor, &document)) {
-        ogs_error("[%s] Cannot find IMSI in DB", supi);
+        ogs_warn("[%s] Cannot find IMSI in DB", supi);
 
         rv = OGS_ERROR;
         goto out;

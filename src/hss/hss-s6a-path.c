@@ -1048,7 +1048,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
     /* Get subscription data from database */
     rv = hss_db_subscription_data(imsi_bcd, &subscription_data);
     if (rv != OGS_OK) {
-        ogs_error("Cannot get Subscription-Data for IMSI: %s", imsi_bcd);
+        ogs_warn("Cannot get Subscription-Data for IMSI: %s", imsi_bcd);
         experimental_result_code = OGS_DIAM_S6A_ERROR_USER_UNKNOWN;
         error_occurred = 1;
         goto out;
