@@ -518,7 +518,7 @@ int pcrf_db_qos_data(
     } else {
         rv = ogs_dbi_session_data(supi, NULL, apn, session_data);
         if (rv != OGS_OK)
-            ogs_error("ogs_dbi_session_data() failed for IMSI(%s)+APN(%s)",
+            ogs_warn("ogs_dbi_session_data() failed for IMSI(%s)+APN(%s)",
                     imsi_bcd, apn);
     }
 
