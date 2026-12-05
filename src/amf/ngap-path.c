@@ -478,6 +478,8 @@ int ngap_send_ran_ue_context_release_command(
 
     rv = ngap_delayed_send_to_ran_ue(ran_ue, ngapbuf, duration);
     ogs_expect(rv == OGS_OK);
+    if (rv == OGS_OK)
+        ran_ue->ue_ctx_rel_command_sent = true;
 
     ogs_timer_start(ran_ue->t_ng_holding,
             amf_timer_cfg(AMF_TIMER_NG_HOLDING)->duration);

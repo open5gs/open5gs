@@ -670,7 +670,20 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                  */
 
                 if (AMF_SESSION_SYNC_DONE(amf_ue, state)) {
-                    if (ran_ue) {
+                    if (ran_ue && ran_ue->ue_ctx_rel_command_sent) {
+                        /*
+                         * The UE came back on a new NG connection while
+                         * the SMF was deactivating, and the release of
+                         * this NG context is already under way. Sending
+                         * a second UEContextReleaseCommand would also
+                         * replace its release action.
+                         */
+                        ogs_warn("[%s] NG context is already being released "
+                                "[RAN_UE_NGAP_ID:%lld AMF_UE_NGAP_ID:%lld]",
+                                amf_ue->supi,
+                                (long long)ran_ue->ran_ue_ngap_id,
+                                (long long)ran_ue->amf_ue_ngap_id);
+                    } else if (ran_ue) {
                         ogs_assert(ran_ue->deactivation.group);
 
                         r = ngap_send_ran_ue_context_release_command(ran_ue,

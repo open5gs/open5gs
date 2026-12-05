@@ -237,6 +237,8 @@ struct ran_ue_s {
 #define NGAP_UE_CTX_REL_NG_HANDOVER_CANCEL                  5
 #define NGAP_UE_CTX_REL_NG_HANDOVER_FAILURE                 6
     uint8_t         ue_ctx_rel_action;
+    /* A UEContextReleaseCommand has been sent for this NG context. */
+    bool            ue_ctx_rel_command_sent;
 
 /*
  * A RAN-NG context may outlive the procedure that created it. During
@@ -685,7 +687,10 @@ struct amf_ue_s {
         ran_ue_t *ran_ue_holding = NULL; \
         \
         ran_ue_holding = ran_ue_find_by_id((__aMF)->ran_ue_holding_id); \
-        if (ran_ue_holding) { \
+        if (ran_ue_holding && ran_ue_holding->ue_ctx_rel_command_sent) { \
+            ogs_warn("[%s] Held NG Context is already being released", \
+                    (__aMF)->suci); \
+        } else if (ran_ue_holding) { \
             int r; \
             ogs_warn("[%s] Clear NG Context", (__aMF)->suci); \
             ogs_warn("[%s]    RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]", \
