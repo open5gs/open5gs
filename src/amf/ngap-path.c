@@ -529,8 +529,15 @@ int ngap_send_paging(amf_ue_t *amf_ue)
 
                     rv = ngap_send_to_gnb(gnb, ngapbuf, NGAP_NON_UE_SIGNALLING);
                     if (rv != OGS_OK) {
-                        ogs_error("ngap_send_to_gnb() failed");
-                        return rv;
+                        /*
+                         * The Paging cannot reach this gNB, e.g. its NG
+                         * association is going away.  Keep paging the UE
+                         * through the other gNBs of the tracking area;
+                         * T3513 still supervises the paging.
+                         */
+                        ogs_error("ngap_send_to_gnb() failed [GNB_ID:%d]",
+                                gnb->gnb_id);
+                        break;
                     }
                 }
             }
