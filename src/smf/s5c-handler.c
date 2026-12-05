@@ -24,6 +24,7 @@
 #include "s5c-build.h"
 #include "s5c-handler.h"
 #include "pfcp-path.h"
+#include "binding.h"
 
 #include "ipfw/ipfw2.h"
 
@@ -1003,6 +1004,16 @@ void smf_s5c_handle_create_bearer_response(
             OGS_PFCP_MODIFY_DL_ONLY|OGS_PFCP_MODIFY_ACTIVATE,
             OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED,
             OGS_GTP2_CAUSE_UNDEFINED_VALUE));
+
+    if (bearer->update_when_created) {
+        /*
+         * A PCC rule update reached the UPF while the Create Bearer
+         * Request was waiting for this response: send the Update Bearer
+         * Request now that the EPS Bearer ID is known.
+         */
+        bearer->update_when_created = false;
+        ogs_assert(OGS_OK == smf_gtp2_send_update_bearer_request(bearer));
+    }
     return;
 
 remove_bearer:

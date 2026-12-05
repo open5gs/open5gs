@@ -272,6 +272,17 @@ typedef struct smf_bearer_s {
      */
     bool            delete_when_created;
 
+    /*
+     * A PCC rule update before the Create Bearer Response cannot be sent
+     * in an Update Bearer Request, which needs the EPS Bearer ID.  If the
+     * Create Bearer Request is not sent yet (create_request_sent), it
+     * carries the update.  Otherwise, once the UPF has the update, the
+     * Update Bearer Request waits for the Create Bearer Response
+     * (update_when_created).
+     */
+    bool            create_request_sent;
+    bool            update_when_created;
+
     uint32_t        pgw_s5u_teid;   /* PGW-S5U TEID */
     ogs_sockaddr_t  *pgw_s5u_addr;  /* PGW-S5U IPv4 */
     ogs_sockaddr_t  *pgw_s5u_addr6; /* PGW-S5U IPv6 */

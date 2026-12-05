@@ -486,6 +486,13 @@ typedef struct test_bearer_s {
 
     ogs_qos_t       qos;            /* NGAP QoS flow or S1AP E-RAB parameters */
 
+    /* EPC: TFT of the last Activate dedicated EPS bearer context request
+     * or Modify EPS bearer context request, zero without a TFT */
+    struct {
+        uint8_t     code;           /* TFT operation code */
+        uint8_t     num_of_packet_filter;
+    } tft;
+
     uint32_t        sgw_s1u_teid;   /* SGW-S1U TEID */
     ogs_ip_t        sgw_s1u_ip;     /* SGW-S1U IPv4/IPv6 */
     struct {

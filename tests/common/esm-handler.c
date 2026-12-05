@@ -107,6 +107,17 @@ void testesm_handle_activate_default_eps_bearer_context_request(
     }
 }
 
+/* Record the TFT operation code and the number of packet filters. */
+static void record_tft(
+        test_bearer_t *bearer, ogs_nas_traffic_flow_template_t *tft)
+{
+    memset(&bearer->tft, 0, sizeof(bearer->tft));
+    if (tft && tft->length) {
+        bearer->tft.code = tft->buffer[0] >> 5;
+        bearer->tft.num_of_packet_filter = tft->buffer[0] & 0x0f;
+    }
+}
+
 void testesm_handle_activate_dedicated_eps_bearer_context_request(
         test_ue_t *test_ue, ogs_nas_eps_message_t *message)
 {
@@ -138,6 +149,8 @@ void testesm_handle_activate_dedicated_eps_bearer_context_request(
     if (!bearer)
         bearer = test_bearer_add(sess, message->esm.h.eps_bearer_identity);
     ogs_assert(bearer);
+
+    record_tft(bearer, &activate_dedicated_eps_bearer_context_request->tft);
 }
 
 void testesm_handle_modify_eps_bearer_context_request(
@@ -147,7 +160,13 @@ void testesm_handle_modify_eps_bearer_context_request(
     test_bearer_t *bearer = NULL;
     uint8_t ebi;
 
+    ogs_nas_eps_modify_eps_bearer_context_request_t
+        *modify_eps_bearer_context_request = NULL;
+
     ogs_assert(message);
+
+    modify_eps_bearer_context_request =
+            &message->esm.modify_eps_bearer_context_request;
 
     ebi = message->esm.h.eps_bearer_identity;
     ogs_assert(ebi);
@@ -158,6 +177,11 @@ void testesm_handle_modify_eps_bearer_context_request(
     ogs_assert(sess);
 
     ogs_assert(sess->pti == message->esm.h.procedure_transaction_identity);
+
+    record_tft(bearer,
+        (modify_eps_bearer_context_request->presencemask &
+         OGS_NAS_EPS_MODIFY_EPS_BEARER_CONTEXT_REQUEST_TFT_PRESENT) ?
+            &modify_eps_bearer_context_request->tft : NULL);
 }
 
 void testesm_handle_deactivate_eps_bearer_context_request(

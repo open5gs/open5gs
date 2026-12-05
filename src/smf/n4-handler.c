@@ -1477,7 +1477,16 @@ void smf_epc_n4_handle_session_modification_response(
     
     } else if (flags & OGS_PFCP_MODIFY_NETWORK_REQUESTED) {
         ogs_assert(bearer);
-        ogs_assert(OGS_OK == smf_gtp2_send_update_bearer_request(bearer));
+        if (bearer->ebi == 0) {
+            /*
+             * The Create Bearer Request has not been answered yet.
+             * Send the Update Bearer Request when the Create Bearer
+             * Response gives the EPS Bearer ID.
+             */
+            bearer->update_when_created = true;
+        } else {
+            ogs_assert(OGS_OK == smf_gtp2_send_update_bearer_request(bearer));
+        }
 
     } else if (flags & OGS_PFCP_MODIFY_DEACTIVATE) {
         /*

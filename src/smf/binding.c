@@ -247,7 +247,14 @@ void smf_bearer_binding(smf_sess_t *sess)
          * EPC: OGS_GTP2_TFT_CODE_ADD_PACKET_FILTERS_TO_EXISTING_TFT
          * 5GC: OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_ADD_PACKET_FILTERS
          */
-            ogs_list_init(&bearer->pf_to_add_list);
+            /*
+             * Without an EPS Bearer ID, the packet filters in the list
+             * have not been sent yet: they are kept for the Create Bearer
+             * Request, or for the Update Bearer Request that follows the
+             * Create Bearer Response.
+             */
+            if (bearer->ebi)
+                ogs_list_init(&bearer->pf_to_add_list);
 
             for (j = 0; j < pcc_rule->num_of_flow; j++) {
                 smf_pf_t *pf = NULL;
@@ -342,7 +349,14 @@ void smf_bearer_binding(smf_sess_t *sess)
                         OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED,
                         OGS_GTP2_CAUSE_UNDEFINED_VALUE));
             } else {
-                uint64_t pfcp_flags = OGS_PFCP_MODIFY_NETWORK_REQUESTED;
+                uint64_t pfcp_flags = 0;
+
+                /*
+                 * If the Create Bearer Request is not sent yet, it carries
+                 * the update, so only the UPF is updated here.
+                 */
+                if (bearer->ebi || bearer->create_request_sent)
+                    pfcp_flags |= OGS_PFCP_MODIFY_NETWORK_REQUESTED;
 
                 if (ogs_list_count(&bearer->pf_to_add_list) > 0) {
                     pfcp_flags |= OGS_PFCP_MODIFY_EPC_TFT_UPDATE;
@@ -428,6 +442,10 @@ int smf_gtp2_send_create_bearer_request(smf_bearer_t *bearer)
         ogs_error("smf_s5c_build_create_bearer_request() failed");
         return OGS_ERROR;
     }
+
+    /* The request carries the current QoS and these packet filters. */
+    ogs_list_init(&bearer->pf_to_add_list);
+    bearer->create_request_sent = true;
 
     xact = ogs_gtp_xact_local_create(
             sess->gnode, &h, pkbuf, gtp_bearer_timeout,
