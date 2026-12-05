@@ -33,6 +33,11 @@ typedef enum {
     OGS_EIR_ACTION_REJECT,
 } ogs_eir_action_e;
 
+typedef enum {
+    OGS_SANDBOX_NONE = 0,
+    OGS_SANDBOX_LANDLOCK,
+} ogs_sandbox_e;
+
 typedef struct ogs_global_conf_s {
     struct {
         /* Element */
@@ -99,6 +104,8 @@ typedef struct ogs_global_conf_s {
     } sockopt;
 
     ogs_pkbuf_config_t pkbuf_config;
+
+    ogs_sandbox_e sandbox;
 
 } ogs_app_global_conf_t;
 
