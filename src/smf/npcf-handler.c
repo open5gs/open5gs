@@ -400,7 +400,20 @@ static void update_authorized_pcc_rule_and_qos(
                 pcc_rule->qos.gbr.downlink =
                     ogs_sbi_bitrate_from_string(QosData->gbr_dl);
 
-            if (pcc_rule->qos.mbr.downlink || pcc_rule->qos.mbr.uplink ||
+            if (ogs_qos_index_is_non_gbr(pcc_rule->qos.index)) {
+                /*
+                 * TS 23.501 5.7.2.5: GFBR and MFBR exist for GBR QoS
+                 * Flows only. Do not make up a GBR; keep the MBR of the
+                 * PCC rule.
+                 */
+                pcc_rule->qos.gbr.downlink = 0;
+                pcc_rule->qos.gbr.uplink = 0;
+                if (pcc_rule->qos.mbr.downlink > OGS_MAX_BITRATE_NGAP)
+                    pcc_rule->qos.mbr.downlink = OGS_MAX_BITRATE_NGAP;
+                if (pcc_rule->qos.mbr.uplink > OGS_MAX_BITRATE_NGAP)
+                    pcc_rule->qos.mbr.uplink = OGS_MAX_BITRATE_NGAP;
+            } else if (pcc_rule->qos.mbr.downlink ||
+                pcc_rule->qos.mbr.uplink ||
                 pcc_rule->qos.gbr.downlink || pcc_rule->qos.gbr.uplink) {
                 if (pcc_rule->qos.mbr.downlink == 0 ||
                     pcc_rule->qos.mbr.downlink > OGS_MAX_BITRATE_NGAP)

@@ -1256,6 +1256,13 @@ int ogs_pcc_rule_num_of_flow_equal_to_media(
         ogs_pcc_rule_t *pcc_rule, ogs_media_component_t *media_component);
 int ogs_pcc_rule_install_flow_from_media(
         ogs_pcc_rule_t *pcc_rule, ogs_media_component_t *media_component);
+/*
+ * Standardized non-GBR QCI/5QI values (TS 23.203 Table 6.1.7-A,
+ * TS 23.501 Table 5.7.4-1). Operator specific values have no
+ * standardized resource type and are not included.
+ */
+bool ogs_qos_index_is_non_gbr(uint8_t index);
+
 int ogs_pcc_rule_update_qos_from_media(
         ogs_pcc_rule_t *pcc_rule, ogs_media_component_t *media_component);
 bool ogs_pcc_rule_update_arp_from_media(
