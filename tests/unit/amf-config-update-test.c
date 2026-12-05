@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 by Sukchan Lee <acetcom@gmail.com>
+ * Copyright (C) 2026 by Yifeng He <pilafbigking@gmail.com>
  *
  * This file is part of Open5GS.
  *
