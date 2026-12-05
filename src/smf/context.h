@@ -262,6 +262,16 @@ typedef struct smf_bearer_s {
      */
     bool            ei_deactivation;
 
+    /*
+     * Set when the PCC rule of a dedicated bearer is removed while its
+     * Create Bearer Request is still waiting for the response.  The EPS
+     * Bearer ID is not known until then, so the Delete Bearer Request is
+     * sent when the Create Bearer Response is handled.  The bearer no
+     * longer belongs to the rule: if the rule is installed again, it gets
+     * a new bearer.
+     */
+    bool            delete_when_created;
+
     uint32_t        pgw_s5u_teid;   /* PGW-S5U TEID */
     ogs_sockaddr_t  *pgw_s5u_addr;  /* PGW-S5U IPv4 */
     ogs_sockaddr_t  *pgw_s5u_addr6; /* PGW-S5U IPv6 */
