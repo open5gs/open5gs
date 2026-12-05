@@ -22,21 +22,28 @@ libapp_sources = files('''
     ogs-context.h
     ogs-config.h
     ogs-init.h
+    ogs-sandbox.h
 
     ogs-yaml.c
     ogs-context.c
     ogs-config.c
     ogs-init.c
+    ogs-sandbox.c
 '''.split())
 
 yaml_dep = dependency('yaml-0.1')
+
+libapp_cc_args = ['-DOGS_APP_COMPILATION']
+if cc.has_header('linux/landlock.h')
+    libapp_cc_args += '-DHAVE_LINUX_LANDLOCK_H=1'
+endif
 
 libapp_inc = include_directories('.')
 
 libapp = library('ogsapp',
     sources : libapp_sources,
     version : libogslib_version,
-    c_args : '-DOGS_APP_COMPILATION',
+    c_args : libapp_cc_args,
     include_directories : [libapp_inc, libinc],
     dependencies : [libproto_dep, yaml_dep],
     install : true)

@@ -83,6 +83,23 @@ static int check_signal(int signum)
     return 0;
 }
 
+/* The NF's configuration section is named after its default
+ * configuration file, e.g. .../amf.yaml -> amf */
+static const char *config_section(void)
+{
+    static char section[32];
+    const char *base = strrchr(DEFAULT_CONFIG_FILENAME, '/');
+    char *dot;
+
+    ogs_cpystrn(section, base ? base + 1 : DEFAULT_CONFIG_FILENAME,
+            sizeof(section));
+    dot = strrchr(section, '.');
+    if (dot)
+        *dot = '\0';
+
+    return section;
+}
+
 static void terminate(void)
 {
     app_terminate();
@@ -212,6 +229,13 @@ int main(int argc, const char *const argv[])
         if (rv == OGS_RETRY)
             return EXIT_SUCCESS;
 
+        ogs_fatal("Open5GS initialization failed. Aborted");
+        return OGS_ERROR;
+    }
+
+    /* Before app_initialize(), which starts the NF threads */
+    rv = ogs_app_sandbox_apply(config_section());
+    if (rv != OGS_OK) {
         ogs_fatal("Open5GS initialization failed. Aborted");
         return OGS_ERROR;
     }

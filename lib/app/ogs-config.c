@@ -301,6 +301,17 @@ int ogs_app_parse_global_conf(ogs_yaml_iter_t *parent)
                 } else
                     ogs_warn("unknown key `%s`", sockopt_key);
             }
+        } else if (!strcmp(global_key, "sandbox")) {
+            const char *v = ogs_yaml_iter_value(&global_iter);
+            if (!v || !strcmp(v, "none")) {
+                global_conf.sandbox = OGS_SANDBOX_NONE;
+            } else if (!strcmp(v, "landlock")) {
+                global_conf.sandbox = OGS_SANDBOX_LANDLOCK;
+            } else {
+                ogs_error("Unknown global.sandbox `%s` "
+                        "(expected `none` or `landlock`)", v);
+                return OGS_ERROR;
+            }
         } else if (!strcmp(global_key, "max")) {
             ogs_yaml_iter_t max_iter;
             ogs_yaml_iter_recurse(&global_iter, &max_iter);
