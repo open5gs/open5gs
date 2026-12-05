@@ -369,6 +369,17 @@ void smf_bearer_binding(smf_sess_t *sess)
                 continue;
             }
 
+            if (bearer->ebi == 0) {
+                /*
+                 * The Create Bearer Request for this bearer has not been
+                 * answered yet, so there is no EPS Bearer ID to put in
+                 * a Delete Bearer Request.  Delete the bearer when
+                 * the Create Bearer Response arrives.
+                 */
+                bearer->delete_when_created = true;
+                continue;
+            }
+
             /*
              * TS23.214
              * 6.3.1.7 Procedures with modification of bearer

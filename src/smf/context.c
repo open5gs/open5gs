@@ -3302,6 +3302,9 @@ smf_bearer_t *smf_bearer_find_by_pcc_rule_name(
     ogs_assert(pcc_rule_name);
 
     ogs_list_for_each(&sess->bearer_list, bearer) {
+        if (bearer->delete_when_created)
+            continue;
+
         if (bearer->pcc_rule.name &&
             strcmp(bearer->pcc_rule.name, pcc_rule_name) == 0)
             return bearer;
