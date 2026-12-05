@@ -258,8 +258,26 @@ void tests1ap_handle_e_rab_setup_request(
         bearer = test_bearer_find_by_ue_ebi(test_ue, e_rab->e_RAB_ID);
         ogs_assert(bearer);
 
-        if (e_rab->e_RABlevelQoSParameters)
+        if (e_rab->e_RABlevelQoSParameters) {
+            S1AP_GBR_QosInformation_t *gbr =
+                e_rab->e_RABlevelQoSParameters->gbrQosInformation;
+
             bearer->qos.index = e_rab->e_RABlevelQoSParameters->qCI;
+
+            /* Record the GBR QoS Information, zero when it is absent. */
+            memset(&bearer->qos.mbr, 0, sizeof(bearer->qos.mbr));
+            memset(&bearer->qos.gbr, 0, sizeof(bearer->qos.gbr));
+            if (gbr) {
+                asn_INTEGER2uint64(&gbr->e_RAB_MaximumBitrateDL,
+                        &bearer->qos.mbr.downlink);
+                asn_INTEGER2uint64(&gbr->e_RAB_MaximumBitrateUL,
+                        &bearer->qos.mbr.uplink);
+                asn_INTEGER2uint64(&gbr->e_RAB_GuaranteedBitrateDL,
+                        &bearer->qos.gbr.downlink);
+                asn_INTEGER2uint64(&gbr->e_RAB_GuaranteedBitrateUL,
+                        &bearer->qos.gbr.uplink);
+            }
+        }
 
         memcpy(&bearer->sgw_s1u_teid, e_rab->gTP_TEID.buf,
                 sizeof(bearer->sgw_s1u_teid));
