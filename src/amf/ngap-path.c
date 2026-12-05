@@ -353,6 +353,16 @@ int ngap_send_amf_configuration_update(amf_gnb_t *gnb)
 
     ogs_assert(gnb);
 
+    /* TS 38.413 8.7.3.3: honour the Time To Wait received in an
+     * AMF CONFIGURATION UPDATE FAILURE from this gNB before
+     * reinitiating the procedure towards it. */
+    if (gnb->amf_config_update_wait_until &&
+            ogs_get_monotonic_time() < gnb->amf_config_update_wait_until) {
+        ogs_warn("AMFConfigurationUpdate deferred : "
+                "Time To Wait has not expired [GNB_ID:0x%x]", gnb->gnb_id);
+        return OGS_ERROR;
+    }
+
     ogs_debug("AMF-Configuration update");
 
     ngap_buffer = ngap_build_amf_configuration_update();

@@ -78,6 +78,10 @@ void ngap_handle_handover_notification(
 
 void ngap_handle_ran_configuration_update(
         amf_gnb_t *gnb, ogs_ngap_message_t *message);
+void ngap_handle_amf_configuration_update_ack(
+        amf_gnb_t *gnb, ogs_ngap_message_t *message);
+void ngap_handle_amf_configuration_update_failure(
+        amf_gnb_t *gnb, ogs_ngap_message_t *message);
 
 void ngap_handle_ng_reset(
         amf_gnb_t *gnb, ogs_ngap_message_t *message);
