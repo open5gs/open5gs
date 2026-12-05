@@ -401,6 +401,31 @@ static void ngap_message_test5_issues2934(abts_case *tc, void *data)
     ogs_pkbuf_free(ngapbuf);
 }
 
+/*
+ * 5G-TMSI and GTP-U TEID values with the top bit set, as a gNB or the AMF
+ * may assign them, decode to the same 32-bit value they were encoded from.
+ */
+static void ngap_message_test6_octet_string_uint32(abts_case *tc, void *data)
+{
+    uint32_t values[] = { 0x00000001, 0x7fffffff, 0x80000000, 0xc0ffee01,
+                          0xffffffff };
+    uint32_t decoded;
+    OCTET_STRING_t octet_string;
+    int i;
+
+    for (i = 0; i < OGS_ARRAY_SIZE(values); i++) {
+        memset(&octet_string, 0, sizeof(octet_string));
+        ogs_asn_uint32_to_OCTET_STRING(values[i], &octet_string);
+        ABTS_INT_EQUAL(tc, 4, octet_string.size);
+
+        decoded = 0;
+        ogs_asn_OCTET_STRING_to_uint32(&octet_string, &decoded);
+        ABTS_TRUE(tc, decoded == values[i]);
+
+        ogs_free(octet_string.buf);
+    }
+}
+
 abts_suite *test_ngap_message(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
@@ -410,6 +435,7 @@ abts_suite *test_ngap_message(abts_suite *suite)
     abts_run_test(suite, ngap_message_test3, NULL);
     abts_run_test(suite, ngap_message_test4, NULL);
     abts_run_test(suite, ngap_message_test5_issues2934, NULL);
+    abts_run_test(suite, ngap_message_test6_octet_string_uint32, NULL);
 
     return suite;
 }
