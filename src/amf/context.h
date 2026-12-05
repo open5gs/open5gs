@@ -182,6 +182,12 @@ typedef struct amf_gnb_s {
 
     ogs_pkbuf_t     *ng_reset_ack; /* Reset message */
 
+    /* Earliest monotonic time at which the AMF Configuration Update
+     * procedure may be re-initiated towards this gNB. Set from the
+     * Time To Wait IE of an AMF CONFIGURATION UPDATE FAILURE
+     * (TS 38.413 8.7.3.3). Zero when no back-off is in effect. */
+    ogs_time_t      amf_config_update_wait_until;
+
     ogs_list_t      ran_ue_list;
 
 } amf_gnb_t;

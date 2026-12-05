@@ -156,6 +156,9 @@ void ngap_state_operational(ogs_fsm_t *s, amf_event_t *e)
             case NGAP_ProcedureCode_id_HandoverResourceAllocation:
                 ngap_handle_handover_request_ack(gnb, pdu);
                 break;
+            case NGAP_ProcedureCode_id_AMFConfigurationUpdate:
+                ngap_handle_amf_configuration_update_ack(gnb, pdu);
+                break;
             default:
                 ogs_error("Not implemented(choice:%d, proc:%d)",
                         pdu->present, (int)successfulOutcome->procedureCode);
@@ -175,6 +178,9 @@ void ngap_state_operational(ogs_fsm_t *s, amf_event_t *e)
                 break;
             case NGAP_ProcedureCode_id_HandoverResourceAllocation :
                 ngap_handle_handover_failure(gnb, pdu);
+                break;
+            case NGAP_ProcedureCode_id_AMFConfigurationUpdate:
+                ngap_handle_amf_configuration_update_failure(gnb, pdu);
                 break;
             default:
                 ogs_error("Not implemented(choice:%d, proc:%d)",
