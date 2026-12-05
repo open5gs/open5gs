@@ -842,13 +842,13 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
     ogs_debug("    Retrieve its data: [%s]", sess_data->gx_sid);
 
     /* Value of CC-Request-Number */
-    ret = fd_msg_search_avp(*msg, ogs_diam_gx_cc_request_number, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_gx_cc_request_number, &avp);
     ogs_assert(ret == 0);
     if (!avp && req) {
         /* Attempt searching for CC-Request-* in original request. Error
          * messages (like DIAMETER_UNABLE_TO_DELIVER) crafted internally may
          * not have them. */
-        ret = fd_msg_search_avp(req, ogs_diam_gx_cc_request_number, &avp);
+        ret = ogs_diam_msg_search_avp(req, ogs_diam_gx_cc_request_number, &avp);
         ogs_assert(ret == 0);
     }
     if (!avp) {
@@ -889,7 +889,7 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
     gx_message->cmd_code = OGS_DIAM_GX_CMD_CODE_CREDIT_CONTROL;
 
     /* Value of Result Code */
-    ret = fd_msg_search_avp(*msg, ogs_diam_result_code, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_result_code, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -898,7 +898,7 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
         gx_message->err = &gx_message->result_code;
         ogs_debug("    Result Code: %d", hdr->avp_value->i32);
     } else {
-        ret = fd_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
+        ret = ogs_diam_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
         ogs_assert(ret == 0);
         if (avp) {
             ret = fd_avp_search_avp(
@@ -920,7 +920,7 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
     }
 
     /* Value of Origin-Host */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -946,7 +946,7 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
     }
 
     /* Value of Origin-Realm */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -960,13 +960,13 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
     }
 
     /* Value of CC-Request-Type */
-    ret = fd_msg_search_avp(*msg, ogs_diam_gx_cc_request_type, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_gx_cc_request_type, &avp);
     ogs_assert(ret == 0);
     if (!avp && req) {
         /* Attempt searching for CC-Request-* in original request. Error
          * messages (like DIAMETER_UNABLE_TO_DELIVER) crafted internally may
          * not have them. */
-        ret = fd_msg_search_avp(req, ogs_diam_gx_cc_request_type, &avp);
+        ret = ogs_diam_msg_search_avp(req, ogs_diam_gx_cc_request_type, &avp);
         ogs_assert(ret == 0);
     }
     if (!avp) {
@@ -984,7 +984,7 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
     }
 
     /* Process QoS Information */
-    ret = fd_msg_search_avp(*msg, ogs_diam_gx_qos_information, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_gx_qos_information, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_avp_search_avp(
@@ -1007,7 +1007,8 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
     }
 
     /* Process Default EPS Bearer QoS */
-    ret = fd_msg_search_avp(*msg, ogs_diam_gx_default_eps_bearer_qos, &avp);
+    ret = ogs_diam_msg_search_avp(*msg,
+            ogs_diam_gx_default_eps_bearer_qos, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_avp_search_avp(avp, ogs_diam_gx_qos_class_identifier, &avpch1);
@@ -1085,6 +1086,11 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
     while (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
         ogs_assert(ret == 0);
+        if (!ogs_diam_avp_is_resolved(avp)) {
+            fd_msg_browse(avp, MSG_BRW_NEXT, &avp, NULL);
+            continue;
+        }
+
         switch (hdr->avp_code) {
         case AC_SESSION_ID:
         case AC_ORIGIN_HOST:
@@ -1168,6 +1174,11 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
             while (avpch1) {
                 ret = fd_msg_avp_hdr(avpch1, &hdr);
                 ogs_assert(ret == 0);
+                if (!ogs_diam_avp_is_resolved(avpch1)) {
+                    fd_msg_browse(avpch1, MSG_BRW_NEXT, &avpch1, NULL);
+                    continue;
+                }
+
                 switch (hdr->avp_code) {
                 case OGS_DIAM_GX_AVP_CODE_CHARGING_RULE_DEFINITION:
                     if (gx_message->session_data.num_of_pcc_rule <
@@ -1404,6 +1415,11 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
     while (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
         ogs_assert(ret == 0);
+        if (!ogs_diam_avp_is_resolved(avp)) {
+            fd_msg_browse(avp, MSG_BRW_NEXT, &avp, NULL);
+            continue;
+        }
+
         switch(hdr->avp_code) {
         case AC_SESSION_ID:
         case AC_ORIGIN_HOST:
@@ -1422,6 +1438,11 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
             while(avpch1) {
                 ret = fd_msg_avp_hdr(avpch1, &hdr);
                 ogs_assert(ret == 0);
+                if (!ogs_diam_avp_is_resolved(avpch1)) {
+                    fd_msg_browse(avpch1, MSG_BRW_NEXT, &avpch1, NULL);
+                    continue;
+                }
+
                 switch(hdr->avp_code) {
                 case OGS_DIAM_GX_AVP_CODE_CHARGING_RULE_DEFINITION:
                     if (gx_message->session_data.num_of_pcc_rule <
@@ -1483,6 +1504,11 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
             while (avpch1) {
                 ret = fd_msg_avp_hdr(avpch1, &hdr);
                 ogs_assert(ret == 0);
+                if (!ogs_diam_avp_is_resolved(avpch1)) {
+                    fd_msg_browse(avpch1, MSG_BRW_NEXT, &avpch1, NULL);
+                    continue;
+                }
+
                 switch (hdr->avp_code) {
                 case OGS_DIAM_GX_AVP_CODE_CHARGING_RULE_NAME:
                     if (gx_message->session_data.num_of_pcc_rule <
@@ -1676,6 +1702,11 @@ static int decode_pcc_rule_definition(
 
         ret = fd_msg_avp_hdr(avpch2, &hdr);
         ogs_assert(ret == 0);
+        if (!ogs_diam_avp_is_resolved(avpch2)) {
+            fd_msg_browse(avpch2, MSG_BRW_NEXT, &avpch2, NULL);
+            continue;
+        }
+
         switch (hdr->avp_code) {
         case OGS_DIAM_GX_AVP_CODE_CHARGING_RULE_NAME:
             if (pcc_rule->name) {

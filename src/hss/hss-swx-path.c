@@ -123,7 +123,7 @@ static int hss_ogs_diam_swx_mar_cb(struct msg **msg, struct avp *avp,
     ans = *msg;
 
     /* Get User-Name AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &avp);
     if (ret != 0) {
         ogs_error("Failed to search User-Name AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -164,7 +164,7 @@ static int hss_ogs_diam_swx_mar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get the SIP-Auth-Data-Item AVP (Mandatory) */
-    ret = fd_msg_search_avp(
+    ret = ogs_diam_msg_search_avp(
             qry, ogs_diam_cx_sip_auth_data_item, &sip_auth_data_item_avp);
     if (ret != 0) {
         ogs_error("Failed to search SIP-Auth-Data-Item AVP");
@@ -189,7 +189,7 @@ static int hss_ogs_diam_swx_mar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get the Authentication-Scheme AVP */
-    ret = fd_msg_search_avp(sip_auth_data_item_avp,
+    ret = ogs_diam_msg_search_avp(sip_auth_data_item_avp,
             ogs_diam_cx_sip_authentication_scheme, &authentication_scheme_avp);
     if (ret == 0 && authentication_scheme_avp) {
         ret = fd_msg_avp_hdr(authentication_scheme_avp, &hdr);
@@ -236,7 +236,7 @@ static int hss_ogs_diam_swx_mar_cb(struct msg **msg, struct avp *avp,
         milenage_opc(auth_info.k, auth_info.op, opc);
 
     /* Get the SIP-Authorization AVP */
-    ret = fd_msg_search_avp(sip_auth_data_item_avp,
+    ret = ogs_diam_msg_search_avp(sip_auth_data_item_avp,
             ogs_diam_cx_sip_authorization, &sip_authorization_avp);
     if (ret == 0 && sip_authorization_avp) {
         ret = fd_msg_avp_hdr(sip_authorization_avp, &hdr);
@@ -677,7 +677,7 @@ static int hss_ogs_diam_swx_sar_cb(struct msg **msg, struct avp *avp,
     ans = *msg;
 
     /* Get User-Name AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &avp);
     if (ret != 0) {
         ogs_error("Failed to search User-Name AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -727,7 +727,7 @@ static int hss_ogs_diam_swx_sar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Server-Assignment-Type AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry,
+    ret = ogs_diam_msg_search_avp(qry,
             ogs_diam_cx_server_assignment_type, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Server-Assignment-Type AVP");

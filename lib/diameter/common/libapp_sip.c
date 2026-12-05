@@ -42,41 +42,35 @@ int fd_avp_search_avp ( struct avp * groupedavp, struct dict_object * what, stru
 	struct avp * nextavp;
 	struct avp_hdr * nextavphdr;
 	struct dict_avp_data 	dictdata;
+	struct dictionary * dict;
 	
 	
 	TRACE_ENTRY("%p %p %p", groupedavp, what, avp);
 	
 	CHECK_FCT(  fd_dict_getval(what, &dictdata)  );
+	CHECK_FCT(  fd_dict_getdict( what, &dict)  );
 	
 	// Loop only in the group AVP 
 	CHECK_FCT(  fd_msg_browse(groupedavp, MSG_BRW_FIRST_CHILD, (void *)&nextavp, NULL)  );
-	CHECK_FCT( fd_msg_avp_hdr( nextavp, &nextavphdr )  );
 	
-	while (nextavphdr) {
+	while (nextavp) {
+		CHECK_FCT( fd_msg_avp_hdr( nextavp, &nextavphdr )  );
 		
 		if ( (nextavphdr->avp_code   == dictdata.avp_code) && (nextavphdr->avp_vendor == dictdata.avp_vendor) ) // always 0 if no Vendor flag
 		{
-			break;
+			// Resolve it. An AVP that does not resolve against the dictionary
+			// (e.g. V flag set with Vendor-Id 0) has avp_value == NULL and must
+			// not be returned as a match.
+			CHECK_FCT_DO( fd_msg_parse_dict( nextavp, dict, NULL ),  );
+			if (ogs_diam_avp_is_resolved(nextavp))
+				break;
 		}
 		
 		// Otherwise move to next AVP in the grouped AVP 
 		CHECK_FCT( fd_msg_browse(nextavp, MSG_BRW_NEXT, (void *)&nextavp, NULL) );
-		
-		if(nextavp!=NULL)
-		{
-			CHECK_FCT( fd_msg_avp_hdr( nextavp, &nextavphdr )  );
-		}
-		else
-			nextavphdr=NULL;
 	}
 	if (avp)
 		*avp = nextavp;
-	
-	if (avp && nextavp) {
-		struct dictionary * dict;
-		CHECK_FCT( fd_dict_getdict( what, &dict) );
-		CHECK_FCT_DO( fd_msg_parse_dict( nextavp, dict, NULL ),  );
-	}
 	
 	if (avp || nextavp)
 		return 0;

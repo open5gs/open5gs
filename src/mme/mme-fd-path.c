@@ -349,6 +349,11 @@ static int mme_s6a_subscription_data_from_avp(struct avp *avp,
         while (avpch2) {
             ret = fd_msg_avp_hdr(avpch2, &hdr);
             ogs_assert(ret == 0);
+            if (!ogs_diam_avp_is_resolved(avpch2)) {
+                fd_msg_browse(avpch2, MSG_BRW_NEXT, &avpch2, NULL);
+                continue;
+            }
+
             switch(hdr->avp_code) {
 
             /* AVP: 'Context-Identifier'(1423)
@@ -490,6 +495,11 @@ static int mme_s6a_subscription_data_from_avp(struct avp *avp,
                 while (avpch3) {
                     ret = fd_msg_avp_hdr(avpch3, &hdr);
                     ogs_assert(ret == 0);
+                    if (!ogs_diam_avp_is_resolved(avpch3)) {
+                        fd_msg_browse(avpch3, MSG_BRW_NEXT, &avpch3, NULL);
+                        continue;
+                    }
+
                     switch(hdr->avp_code) {
                     case OGS_DIAM_S6A_AVP_CODE_SERVED_PARTY_IP_ADDRESS:
                         memset(&addr, 0, sizeof(addr));
@@ -685,6 +695,11 @@ static int mme_s6a_subscription_data_from_avp(struct avp *avp,
                         ret = fd_msg_avp_hdr(avpch4, &hdr);
                         /* Clang scan-build SA: Value stored is not used: add ogs_assert(). */
                         ogs_assert(ret == 0);
+                        if (!ogs_diam_avp_is_resolved(avpch4)) {
+                            fd_msg_browse(avpch4, MSG_BRW_NEXT, &avpch4, NULL);
+                            continue;
+                        }
+
                         switch(hdr->avp_code) {
                         case OGS_DIAM_S6A_AVP_CODE_MIP_HOME_AGENT_ADDRESS:
                             memset(&addr, 0, sizeof(addr));
@@ -1053,7 +1068,7 @@ static void mme_s6a_aia_cb(void *data, struct msg **msg)
      * contains an IANA-managed 32-bit address space representing errors.
      * Reference: RFC 6733
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_result_code, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_result_code, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1062,7 +1077,7 @@ static void mme_s6a_aia_cb(void *data, struct msg **msg)
         s6a_message->err = &s6a_message->result_code;
         ogs_debug("    Result Code: %d", hdr->avp_value->i32);
     } else {
-        ret = fd_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
+        ret = ogs_diam_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
         ogs_assert(ret == 0);
         if (avp) {
             ret = fd_avp_search_avp(
@@ -1089,7 +1104,7 @@ static void mme_s6a_aia_cb(void *data, struct msg **msg)
      * Origin-Host AVP is guaranteed to be unique within a single host.
      * Reference: RFC 6733
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1110,7 +1125,7 @@ static void mme_s6a_aia_cb(void *data, struct msg **msg)
      * to the Diameter header as possible.
      * Reference: RFC 6733
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1149,7 +1164,8 @@ static void mme_s6a_aia_cb(void *data, struct msg **msg)
          * E-UTRAN vectors used for EPS authentication and key agreement.
          * Reference: 3GPP TS 29.272 7.3.17
          */
-        ret = fd_msg_search_avp(*msg, ogs_diam_s6a_authentication_info, &avp);
+        ret = ogs_diam_msg_search_avp(*msg,
+                ogs_diam_s6a_authentication_info, &avp);
         ogs_assert(ret == 0);
         if (avp) {
             ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1613,7 +1629,7 @@ static void mme_s6a_ula_cb(void *data, struct msg **msg)
      * contains an IANA-managed 32-bit address space representing errors.
      * Reference: RFC 6733
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_result_code, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_result_code, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1622,7 +1638,7 @@ static void mme_s6a_ula_cb(void *data, struct msg **msg)
         s6a_message->err = &s6a_message->result_code;
         ogs_debug("    Result Code: %d", hdr->avp_value->i32);
     } else {
-        ret = fd_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
+        ret = ogs_diam_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
         ogs_assert(ret == 0);
         if (avp) {
             ret = fd_avp_search_avp(avp,
@@ -1649,7 +1665,7 @@ static void mme_s6a_ula_cb(void *data, struct msg **msg)
      * Origin-Host AVP is guaranteed to be unique within a single host.
      * Reference: RFC 6733
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1670,7 +1686,7 @@ static void mme_s6a_ula_cb(void *data, struct msg **msg)
      * to the Diameter header as possible.
      * Reference: RFC 6733
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1705,7 +1721,7 @@ static void mme_s6a_ula_cb(void *data, struct msg **msg)
          * table in 29.272 7.3.8/1.
          * Reference: 3GPP TS 29.272-f70
          */
-        ret = fd_msg_search_avp(*msg, ogs_diam_s6a_ula_flags, &avp);
+        ret = ogs_diam_msg_search_avp(*msg, ogs_diam_s6a_ula_flags, &avp);
         ogs_assert(ret == 0);
         if (avp) {
             ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1723,7 +1739,8 @@ static void mme_s6a_ula_cb(void *data, struct msg **msg)
          * user profile relevant for EPS and GERAN/UTRAN.
          * Reference: 3GPP TS 29.272-f70
          */
-        ret = fd_msg_search_avp(*msg, ogs_diam_s6a_subscription_data, &avp);
+        ret = ogs_diam_msg_search_avp(*msg,
+                ogs_diam_s6a_subscription_data, &avp);
         ogs_assert(ret == 0);
         if (avp) {
             ret = mme_s6a_subscription_data_from_avp(avp, subscription_data,
@@ -2034,7 +2051,7 @@ static void mme_s6a_pua_cb(void *data, struct msg **msg)
      * contains an IANA-managed 32-bit address space representing errors.
      * Reference: RFC 6733
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_result_code, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_result_code, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -2043,7 +2060,7 @@ static void mme_s6a_pua_cb(void *data, struct msg **msg)
         s6a_message->err = &s6a_message->result_code;
         ogs_debug("    Result Code: %d", hdr->avp_value->i32);
     } else {
-        ret = fd_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
+        ret = ogs_diam_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
         ogs_assert(ret == 0);
         if (avp) {
             ret = fd_avp_search_avp(avp,
@@ -2070,7 +2087,7 @@ static void mme_s6a_pua_cb(void *data, struct msg **msg)
      * Origin-Host AVP is guaranteed to be unique within a single host.
      * Reference: RFC 6733
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -2089,7 +2106,7 @@ static void mme_s6a_pua_cb(void *data, struct msg **msg)
      * to the Diameter header as possible.
      * Reference: RFC 6733
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -2108,7 +2125,7 @@ static void mme_s6a_pua_cb(void *data, struct msg **msg)
      * Reference: 3GPP TS 29.272-f70
      * Note: This AVP is optional, so no error if not present
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_s6a_pua_flags, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_s6a_pua_flags, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -2246,7 +2263,7 @@ static int mme_s6a_clr_cb(struct msg **msg, struct avp *avp,
     clr_message = &s6a_message->clr_message;
 
     /* Get User-Name AVP */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &avp);
     ogs_assert(ret == 0);
     if (!avp) {
         ogs_error("User-Name AVP not found");
@@ -2273,7 +2290,7 @@ static int mme_s6a_clr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Cancellation-Type AVP */
-    ret = fd_msg_search_avp(qry, ogs_diam_s6a_cancellation_type, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_s6a_cancellation_type, &avp);
     ogs_assert(ret == 0);
     if (!avp) {
         ogs_error("Cancellation-Type AVP not found");
@@ -2286,7 +2303,7 @@ static int mme_s6a_clr_cb(struct msg **msg, struct avp *avp,
     clr_message->cancellation_type = hdr->avp_value->i32;
 
     /* Get CLR-Flags AVP (optional) */
-    ret = fd_msg_search_avp(qry, ogs_diam_s6a_clr_flags, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_s6a_clr_flags, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -2436,7 +2453,7 @@ static int mme_s6a_idr_cb(struct msg **msg, struct avp *avp,
     subscription_data = &idr_message->subscription_data;
 
     /* Get User-Name AVP */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &avp);
     ogs_assert(ret == 0);
     if (!avp) {
         ogs_error("User-Name AVP not found");
@@ -2463,7 +2480,7 @@ static int mme_s6a_idr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* AVP: 'Subscription-Data'(1400) - Optional */
-    ret = fd_msg_search_avp(qry, ogs_diam_s6a_subscription_data, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_s6a_subscription_data, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -2486,7 +2503,7 @@ static int mme_s6a_idr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* AVP: 'IDR-Flags'(1490) - Optional */
-    ret = fd_msg_search_avp(qry, ogs_diam_s6a_idr_flags, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_s6a_idr_flags, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -3001,7 +3018,7 @@ static void mme_s13_eca_cb(void *data, struct msg **msg)
      * successfully or whether an error occurred.
      * Reference: RFC 6733
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_result_code, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_result_code, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -3010,7 +3027,7 @@ static void mme_s13_eca_cb(void *data, struct msg **msg)
         s13_message->err = &s13_message->result_code;
         ogs_debug("    Result Code: %d", hdr->avp_value->i32);
     } else {
-        ret = fd_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
+        ret = ogs_diam_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
         ogs_assert(ret == 0);
         if (avp) {
             ret = fd_avp_search_avp(avp,
@@ -3039,7 +3056,7 @@ static void mme_s13_eca_cb(void *data, struct msg **msg)
      * The AVP is only present on a successful answer; its absence
      * alongside an error Result-Code is expected and not an error here.
      */
-    ret = fd_msg_search_avp(*msg, ogs_diam_s13_equipment_status, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_s13_equipment_status, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);

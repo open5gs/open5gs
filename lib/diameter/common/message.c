@@ -205,3 +205,67 @@ int ogs_diam_message_vendor_specific_appid_set(struct msg *msg, uint32_t app_id)
 
     return 0;
 }
+
+/*
+ * An AVP that freeDiameter could not resolve against the dictionary
+ * (for example a known AVP code sent with the V flag set and Vendor-Id 0,
+ * or with a Vendor-Id that does not match the code) has no model, and
+ * its hdr->avp_value is NULL. Code that walks AVPs with fd_msg_browse()
+ * and switches on hdr->avp_code must skip such AVPs before using
+ * hdr->avp_value.
+ */
+bool ogs_diam_avp_is_resolved(struct avp *avp)
+{
+    struct dict_object *model = NULL;
+
+    if (!avp)
+        return false;
+    if (fd_msg_model(avp, &model) != 0)
+        return false;
+
+    return model != NULL;
+}
+
+/*
+ * Same as fd_msg_search_avp(), but never returns an AVP that does not
+ * resolve against the dictionary.
+ *
+ * fd_msg_search_avp() matches on AVP code and Vendor-Id only. An AVP with
+ * a matching code and vendor that freeDiameter cannot resolve (for example
+ * the V flag set with Vendor-Id 0 and the M bit clear) is accepted as an
+ * unknown optional AVP and returned with hdr->avp_value == NULL. This
+ * function skips such AVPs and returns the next resolvable match, if any.
+ */
+int ogs_diam_msg_search_avp(msg_or_avp *reference,
+        struct dict_object *what, struct avp **avp)
+{
+    struct avp *nextavp = NULL;
+    struct avp_hdr *hdr = NULL;
+    struct dict_avp_data dictdata;
+    struct dictionary *dict = NULL;
+
+    CHECK_PARAMS(reference && what);
+    CHECK_FCT(fd_dict_getval(what, &dictdata));
+    CHECK_FCT(fd_dict_getdict(what, &dict));
+
+    CHECK_FCT(fd_msg_browse(reference, MSG_BRW_FIRST_CHILD, &nextavp, NULL));
+    while (nextavp) {
+        CHECK_FCT(fd_msg_avp_hdr(nextavp, &hdr));
+        if (hdr->avp_code == dictdata.avp_code &&
+            hdr->avp_vendor == dictdata.avp_vendor) {
+            /* Resolve it; keep it only if it has a dictionary model */
+            CHECK_FCT_DO(fd_msg_parse_dict(nextavp, dict, NULL), /* nothing */);
+            if (ogs_diam_avp_is_resolved(nextavp))
+                break;
+        }
+        CHECK_FCT(fd_msg_browse(nextavp, MSG_BRW_NEXT, &nextavp, NULL));
+    }
+
+    if (avp)
+        *avp = nextavp;
+
+    if (avp || nextavp)
+        return 0;
+
+    return ENOENT;
+}

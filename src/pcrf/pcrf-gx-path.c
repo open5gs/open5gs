@@ -314,7 +314,7 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get CC-Request-Type */
-    ret = fd_msg_search_avp(qry, ogs_diam_gx_cc_request_type, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_gx_cc_request_type, &avp);
     if (ret != 0) {
         ogs_error("Failed to search CC-Request-Type AVP");
         error_occurred = 1;
@@ -337,7 +337,7 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get CC-Request-Number */
-    ret = fd_msg_search_avp(qry, ogs_diam_gx_cc_request_number, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_gx_cc_request_number, &avp);
     if (ret != 0) {
         ogs_error("Failed to search CC-Request-Number AVP");
         error_occurred = 1;
@@ -442,7 +442,7 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Origin-Host */
-    ret = fd_msg_search_avp(qry, ogs_diam_origin_host, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_origin_host, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Origin-Host AVP");
         error_occurred = 1;
@@ -476,7 +476,7 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Framed-IP-Address */
-    ret = fd_msg_search_avp(qry, ogs_diam_gx_framed_ip_address, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_gx_framed_ip_address, &avp);
     if (ret == 0 && avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
         if (ret == 0 && hdr &&
@@ -500,7 +500,7 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Framed-IPv6-Prefix */
-    ret = fd_msg_search_avp(qry, ogs_diam_gx_framed_ipv6_prefix, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_gx_framed_ipv6_prefix, &avp);
     if (ret == 0 && avp) {
         ogs_paa_t *paa = NULL;
 
@@ -532,7 +532,7 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get IMSI + APN */
-    ret = fd_msg_search_avp(qry, ogs_diam_subscription_id, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_subscription_id, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Subscription-Id AVP");
         error_occurred = 1;
@@ -615,7 +615,7 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
         goto out;
     }
 
-    ret = fd_msg_search_avp(qry, ogs_diam_rat_type, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_rat_type, &avp);
     if (ret != 0) {
         ogs_error("Failed to search RAT-Type AVP");
         error_occurred = 1;
@@ -632,7 +632,7 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
         sess_data->rat_type = hdr->avp_value->i32;
     }
 
-    ret = fd_msg_search_avp(qry, ogs_diam_gx_called_station_id, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_gx_called_station_id, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Called-Station-Id AVP");
         error_occurred = 1;
@@ -1600,7 +1600,7 @@ static void pcrf_gx_raa_cb(void *data, struct msg **msg)
     }
 
     /* Value of Result Code */
-    ret = fd_msg_search_avp(*msg, ogs_diam_result_code, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_result_code, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Result-Code AVP");
         error++;
@@ -1619,7 +1619,7 @@ static void pcrf_gx_raa_cb(void *data, struct msg **msg)
     } else {
 parse_experimental_result:
         /* Try experimental result code */
-        ret = fd_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
+        ret = ogs_diam_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
         if (ret != 0) {
             ogs_error("Failed to search Experimental-Result AVP");
             error++;
@@ -1653,7 +1653,7 @@ parse_experimental_result:
 
 parse_origin_host:
     /* Value of Origin-Host */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
     if (ret == 0 && avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
         if (ret == 0 && hdr) {
@@ -1667,7 +1667,7 @@ parse_origin_host:
     }
 
     /* Value of Origin-Realm */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
     if (ret == 0 && avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
         if (ret == 0 && hdr) {
