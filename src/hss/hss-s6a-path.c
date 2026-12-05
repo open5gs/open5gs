@@ -145,7 +145,7 @@ static int hss_ogs_diam_s6a_air_cb(struct msg **msg, struct avp *avp,
     ans = *msg;
 
     /* Get User-Name AVP */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &avp);
     if (ret != 0) {
         ogs_error("Failed to search User-Name AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -198,7 +198,7 @@ static int hss_ogs_diam_s6a_air_cb(struct msg **msg, struct avp *avp,
         milenage_opc(auth_info.k, auth_info.op, opc);
 
     /* Check for re-synchronization */
-    ret = fd_msg_search_avp(qry, ogs_diam_s6a_req_eutran_auth_info, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_s6a_req_eutran_auth_info, &avp);
     if (ret == 0 && avp) {
         ret = fd_avp_search_avp(avp, ogs_diam_s6a_re_synchronization_info,
                                 &avpch);
@@ -264,7 +264,7 @@ static int hss_ogs_diam_s6a_air_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Visited-PLMN-Id */
-    ret = fd_msg_search_avp(qry, ogs_diam_visited_plmn_id, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_visited_plmn_id, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Visited-PLMN-Id AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -1014,7 +1014,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
     ans = *msg;
 
     /* Get User-Name AVP */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &avp);
     if (ret != 0) {
         ogs_error("Failed to search User-Name AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -1055,7 +1055,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Origin-Host */
-    ret = fd_msg_search_avp(qry, ogs_diam_origin_host, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_origin_host, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Origin-Host AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -1089,7 +1089,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Origin-Realm */
-    ret = fd_msg_search_avp(qry, ogs_diam_origin_realm, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_origin_realm, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Origin-Realm AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -1147,7 +1147,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Process Terminal-Information if present */
-    ret = fd_msg_search_avp(qry, ogs_diam_s6a_terminal_information, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_s6a_terminal_information, &avp);
     if (ret == 0 && avp) {
         char *p, *last;
 
@@ -1195,7 +1195,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Visited-PLMN-Id */
-    ret = fd_msg_search_avp(qry, ogs_diam_visited_plmn_id, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_visited_plmn_id, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Visited-PLMN-Id AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -1216,7 +1216,7 @@ static int hss_ogs_diam_s6a_ulr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Check ULR-Flags */
-    ret = fd_msg_search_avp(qry, ogs_diam_s6a_ulr_flags, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_s6a_ulr_flags, &avp);
     if (ret != 0) {
         ogs_error("Failed to search ULR-Flags AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -1579,7 +1579,7 @@ static int hss_ogs_diam_s6a_pur_cb(struct msg **msg, struct avp *avp,
     ans = *msg;
 
     /* Get User-Name AVP */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &avp);
     if (ret != 0) {
         ogs_error("Failed to search User-Name AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -1620,7 +1620,7 @@ static int hss_ogs_diam_s6a_pur_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Origin-Host */
-    ret = fd_msg_search_avp(qry, ogs_diam_origin_host, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_origin_host, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Origin-Host AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -1647,7 +1647,7 @@ static int hss_ogs_diam_s6a_pur_cb(struct msg **msg, struct avp *avp,
         ogs_min(hdr->avp_value->os.len, OGS_MAX_FQDN_LEN)+1);
 
     /* Get Origin-Realm */
-    ret = fd_msg_search_avp(qry, ogs_diam_origin_realm, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_origin_realm, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Origin-Realm AVP");
         result_code = OGS_DIAM_MISSING_AVP;

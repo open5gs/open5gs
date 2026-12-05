@@ -112,7 +112,7 @@ static int hss_ogs_diam_cx_uar_cb(struct msg **msg, struct avp *avp,
     ans = *msg;
 
     /* Get User-Name AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &avp);
     if (ret != 0) {
         ogs_error("Failed to search User-Name AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -160,7 +160,7 @@ static int hss_ogs_diam_cx_uar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Public-Identity AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_cx_public_identity, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_cx_public_identity, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Public-Identity AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -200,7 +200,8 @@ static int hss_ogs_diam_cx_uar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Visited-Network-Identifier AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_visited_network_identifier, &avp);
+    ret = ogs_diam_msg_search_avp(qry,
+            ogs_diam_visited_network_identifier, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Visited-Network-Identifier AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -446,7 +447,7 @@ static int hss_ogs_diam_cx_mar_cb(struct msg **msg, struct avp *avp,
     ans = *msg;
 
     /* Get User-Name AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &avp);
     if (ret != 0) {
         ogs_error("Failed to search User-Name AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -486,7 +487,7 @@ static int hss_ogs_diam_cx_mar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Public-Identity AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_cx_public_identity, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_cx_public_identity, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Public-Identity AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -526,7 +527,7 @@ static int hss_ogs_diam_cx_mar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Server-Name AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_cx_server_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_cx_server_name, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Server-Name AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -586,7 +587,7 @@ static int hss_ogs_diam_cx_mar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get the SIP-Auth-Data-Item AVP (Mandatory) */
-    ret = fd_msg_search_avp(
+    ret = ogs_diam_msg_search_avp(
             qry, ogs_diam_cx_sip_auth_data_item, &sip_auth_data_item_avp);
     if (ret != 0) {
         ogs_error("Failed to search SIP-Auth-Data-Item AVP");
@@ -611,7 +612,7 @@ static int hss_ogs_diam_cx_mar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get the Authentication-Scheme AVP */
-    ret = fd_msg_search_avp(sip_auth_data_item_avp,
+    ret = ogs_diam_msg_search_avp(sip_auth_data_item_avp,
             ogs_diam_cx_sip_authentication_scheme, &authentication_scheme_avp);
     if (ret == 0 && authentication_scheme_avp) {
         ret = fd_msg_avp_hdr(authentication_scheme_avp, &hdr);
@@ -663,7 +664,7 @@ static int hss_ogs_diam_cx_mar_cb(struct msg **msg, struct avp *avp,
         milenage_opc(auth_info.k, auth_info.op, opc);
 
     /* Get the SIP-Authorization AVP */
-    ret = fd_msg_search_avp(sip_auth_data_item_avp,
+    ret = ogs_diam_msg_search_avp(sip_auth_data_item_avp,
             ogs_diam_cx_sip_authorization, &sip_authorization_avp);
     if (ret == 0 && sip_authorization_avp) {
         ret = fd_msg_avp_hdr(sip_authorization_avp, &hdr);
@@ -1116,7 +1117,7 @@ static int hss_ogs_diam_cx_sar_cb(struct msg **msg, struct avp *avp,
     ans = *msg;
 
     /* Get Public-Identity AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_cx_public_identity, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_cx_public_identity, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Public-Identity AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -1156,7 +1157,7 @@ static int hss_ogs_diam_cx_sar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Server-Name AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_cx_server_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_cx_server_name, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Server-Name AVP");
         result_code = OGS_DIAM_MISSING_AVP;
@@ -1189,7 +1190,7 @@ static int hss_ogs_diam_cx_sar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get User-Name AVP (Optional) */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &user_name_avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &user_name_avp);
     if (ret == 0 && user_name_avp) {
         ret = fd_msg_avp_hdr(user_name_avp, &hdr);
         if (ret != 0 || !hdr) {
@@ -1348,7 +1349,7 @@ static int hss_ogs_diam_cx_sar_cb(struct msg **msg, struct avp *avp,
         }
 
         /* Get Server-Assignment-Type AVP (Mandatory) */
-        ret = fd_msg_search_avp(qry,
+        ret = ogs_diam_msg_search_avp(qry,
                 ogs_diam_cx_server_assignment_type, &avp);
         if (ret != 0) {
             ogs_error("Failed to search Server-Assignment-Type AVP");
@@ -1377,7 +1378,7 @@ static int hss_ogs_diam_cx_sar_cb(struct msg **msg, struct avp *avp,
                 OGS_DIAM_CX_SERVER_ASSIGNMENT_RE_REGISTRATION) {
 
             /* Get User-Data-Already-Available AVP (Mandatory) */
-            ret = fd_msg_search_avp(
+            ret = ogs_diam_msg_search_avp(
                     qry, ogs_diam_cx_user_data_already_available, &avp);
             if (ret != 0) {
                 ogs_error("Failed to search User-Data-Already-Available AVP");
@@ -1586,7 +1587,7 @@ static int hss_ogs_diam_cx_lir_cb(struct msg **msg, struct avp *avp,
     ans = *msg;
 
     /* Get Public-Identity AVP (Mandatory) */
-    ret = fd_msg_search_avp(qry, ogs_diam_cx_public_identity, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_cx_public_identity, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Public-Identity AVP");
         result_code = OGS_DIAM_MISSING_AVP;

@@ -1083,11 +1083,11 @@ static void smf_gy_cca_cb(void *data, struct msg **msg)
     gy_message->cca.result_code = ER_DIAMETER_SUCCESS;
 
     /* Value of CC-Request-Number */
-    ret = fd_msg_search_avp(*msg, ogs_diam_gy_cc_request_number, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_gy_cc_request_number, &avp);
     ogs_assert(ret == 0);
     if (!avp && req) {
         /* Attempt searching for CC-Request-* in original request */
-        ret = fd_msg_search_avp(req, ogs_diam_gy_cc_request_number, &avp);
+        ret = ogs_diam_msg_search_avp(req, ogs_diam_gy_cc_request_number, &avp);
         ogs_assert(ret == 0);
     }
     if (!avp) {
@@ -1117,7 +1117,7 @@ static void smf_gy_cca_cb(void *data, struct msg **msg)
     }
 
     /* Value of Result Code */
-    ret = fd_msg_search_avp(*msg, ogs_diam_result_code, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_result_code, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1126,7 +1126,7 @@ static void smf_gy_cca_cb(void *data, struct msg **msg)
         gy_message->err = &gy_message->result_code;
         ogs_debug("    Result Code: %d", hdr->avp_value->i32);
     } else {
-        ret = fd_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
+        ret = ogs_diam_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
         ogs_assert(ret == 0);
         if (avp) {
             ret = fd_avp_search_avp(
@@ -1148,7 +1148,7 @@ static void smf_gy_cca_cb(void *data, struct msg **msg)
     }
 
     /* Value of Origin-Host */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1162,7 +1162,7 @@ static void smf_gy_cca_cb(void *data, struct msg **msg)
     }
 
     /* Value of Origin-Realm */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -1176,11 +1176,11 @@ static void smf_gy_cca_cb(void *data, struct msg **msg)
     }
 
     /* Value of CC-Request-Type */
-    ret = fd_msg_search_avp(*msg, ogs_diam_gy_cc_request_type, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_gy_cc_request_type, &avp);
     ogs_assert(ret == 0);
     if (!avp && req) {
         /* Attempt searching for CC-Request-* in original request */
-        ret = fd_msg_search_avp(req, ogs_diam_gy_cc_request_type, &avp);
+        ret = ogs_diam_msg_search_avp(req, ogs_diam_gy_cc_request_type, &avp);
         ogs_assert(ret == 0);
     }
     if (!avp) {

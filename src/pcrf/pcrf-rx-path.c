@@ -215,7 +215,7 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Framed-IP-Address */
-    ret = fd_msg_search_avp(qry, ogs_diam_rx_framed_ip_address, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_rx_framed_ip_address, &avp);
     if (ret == 0 && avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
         if (ret == 0 && hdr && hdr->avp_value) {
@@ -238,7 +238,7 @@ static int pcrf_rx_aar_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Framed-IPv6-Prefix */
-    ret = fd_msg_search_avp(qry, ogs_diam_rx_framed_ipv6_prefix, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_rx_framed_ipv6_prefix, &avp);
     if (ret == 0 && avp) {
         ogs_paa_t *paa = NULL;
 
@@ -767,7 +767,7 @@ static void pcrf_rx_asa_cb(void *data, struct msg **msg)
     }
 
     /* Value of Result Code */
-    ret = fd_msg_search_avp(*msg, ogs_diam_result_code, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_result_code, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Result-Code AVP");
         goto cleanup;
@@ -783,7 +783,7 @@ static void pcrf_rx_asa_cb(void *data, struct msg **msg)
         ogs_debug("    Result Code: %d", result_code);
     } else {
         /* Try experimental result code */
-        ret = fd_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
+        ret = ogs_diam_msg_search_avp(*msg, ogs_diam_experimental_result, &avp);
         if (ret != 0) {
             ogs_error("Failed to search Experimental-Result AVP");
             goto cleanup;
@@ -813,7 +813,7 @@ static void pcrf_rx_asa_cb(void *data, struct msg **msg)
     }
 
     /* Value of Origin-Host */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_host, &avp);
     if (ret == 0 && avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
         if (ret == 0 && hdr) {
@@ -825,7 +825,7 @@ static void pcrf_rx_asa_cb(void *data, struct msg **msg)
     }
 
     /* Value of Origin-Realm */
-    ret = fd_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
+    ret = ogs_diam_msg_search_avp(*msg, ogs_diam_origin_realm, &avp);
     if (ret == 0 && avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
         if (ret == 0 && hdr) {
@@ -962,7 +962,7 @@ static int pcrf_rx_str_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get Termination-Cause */
-    ret = fd_msg_search_avp(qry, ogs_diam_termination_cause, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_termination_cause, &avp);
     if (ret == 0 && avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
         if (ret == 0 && hdr) {
