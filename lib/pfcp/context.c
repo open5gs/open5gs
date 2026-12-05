@@ -1283,6 +1283,52 @@ static void gtpu_peer_release(ogs_gtp_node_t *gnode)
         ogs_gtp_node_remove(&ogs_gtp_self()->gtpu_peer_list, gnode);
 }
 
+/*
+ * Select the local GTP-U socket used to send packets for this FAR.
+ *
+ * If several GTP-U servers are configured with `source_interface`
+ * (e.g. SGW-U with S1-U and S5-U addresses, or UPF with N3 and N9),
+ * pick the socket bound to the resource whose Source Interface matches
+ * the FAR's Destination Interface, so that traffic toward the Access
+ * side is sourced from the Access address and traffic toward the Core
+ * side from the Core address.
+ *
+ * Without a matching resource, keep the previous behaviour and use
+ * the default GTP-U socket.
+ */
+static ogs_sock_t *far_gtpu_sock(ogs_pfcp_far_t *far, int family)
+{
+    ogs_gtpu_resource_t *resource = NULL;
+    ogs_socknode_t *snode = NULL;
+
+    ogs_assert(far);
+
+    ogs_list_for_each(&ogs_gtp_self()->gtpu_resource_list, resource) {
+        if (!resource->info.assosi ||
+            resource->info.source_interface != far->dst_if)
+            continue;
+
+        ogs_list_for_each(&ogs_gtp_self()->gtpu_list, snode) {
+            ogs_sock_t *sock = snode->sock;
+
+            if (!sock || sock->family != family)
+                continue;
+
+            if (family == AF_INET && resource->info.v4 &&
+                sock->local_addr.sin.sin_addr.s_addr == resource->info.addr)
+                return sock;
+
+            if (family == AF_INET6 && resource->info.v6 &&
+                memcmp(sock->local_addr.sin6.sin6_addr.s6_addr,
+                    resource->info.addr6, OGS_IPV6_LEN) == 0)
+                return sock;
+        }
+    }
+
+    return family == AF_INET ?
+        ogs_gtp_self()->gtpu_sock : ogs_gtp_self()->gtpu_sock6;
+}
+
 int ogs_pfcp_setup_far_gtpu_node(ogs_pfcp_far_t *far)
 {
     int rv;
@@ -1308,7 +1354,8 @@ int ogs_pfcp_setup_far_gtpu_node(ogs_pfcp_far_t *far)
         }
 
         rv = ogs_gtp_connect(
-                ogs_gtp_self()->gtpu_sock, ogs_gtp_self()->gtpu_sock6, gnode);
+                far_gtpu_sock(far, AF_INET), far_gtpu_sock(far, AF_INET6),
+                gnode);
         if (rv != OGS_OK) {
             ogs_error("Cannot connect GTP-U peer "
                     "[FAR-ID:%u TEID:0x%x rv:%d]",
