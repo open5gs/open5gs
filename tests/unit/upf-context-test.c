@@ -93,12 +93,98 @@ static void test_ue_ip_takeover(abts_case *tc, void *data)
     ogs_free(b);
 }
 
+static void set_cp_f_seid(ogs_pfcp_session_establishment_request_t *req,
+        uint8_t *buf, uint8_t flags, uint64_t seid, int len)
+{
+    uint64_t be = htobe64(seid);
+    uint32_t addr = htobe32(0x7f000005); /* 127.0.0.5 */
+
+    buf[0] = flags;
+    memcpy(buf + 1, &be, sizeof(be));
+    memcpy(buf + 1 + sizeof(be), &addr, sizeof(addr));
+    req->cp_f_seid.presence = 1;
+    req->cp_f_seid.data = buf;
+    req->cp_f_seid.len = len;
+}
+
+/*
+ * TS 29.244 8.2.1, 7.6: when no session can be used, the cause tells why.
+ * A missing CP F-SEID is "Mandatory IE missing", a malformed one is
+ * "Mandatory IE incorrect", and a full session pool is "No resources
+ * available".
+ */
+static void test_sess_add_cause(abts_case *tc, void *data)
+{
+    ogs_pfcp_message_t message;
+    ogs_pfcp_session_establishment_request_t *req =
+        &message.pfcp_session_establishment_request;
+    uint8_t buf[1 + 8 + OGS_IPV4_LEN];
+    upf_sess_t *sess[9];
+    bool created = true;
+    uint8_t cause = 0;
+    int i, n;
+    ogs_log_level_e pfcp_level = ogs_log_get_domain_level(__ogs_pfcp_domain);
+    ogs_log_level_e upf_level = ogs_log_get_domain_level(__upf_log_domain);
+
+    /* Every rejection below deliberately logs an error. */
+    ogs_log_set_domain_level(__ogs_pfcp_domain, OGS_LOG_FATAL);
+    ogs_log_set_domain_level(__upf_log_domain, OGS_LOG_FATAL);
+
+    memset(&message, 0, sizeof(message));
+
+    /* No CP F-SEID */
+    ABTS_PTR_EQUAL(tc, NULL,
+            upf_sess_add_by_message(&message, &created, &cause));
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_MANDATORY_IE_MISSING, cause);
+    ABTS_INT_EQUAL(tc, false, created);
+
+    /* Neither V4 nor V6 */
+    set_cp_f_seid(req, buf, 0x00, 1, 9);
+    ABTS_PTR_EQUAL(tc, NULL,
+            upf_sess_add_by_message(&message, &created, &cause));
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT, cause);
+
+    /* V4 without the address */
+    set_cp_f_seid(req, buf, 0x02, 1, 9);
+    ABTS_PTR_EQUAL(tc, NULL,
+            upf_sess_add_by_message(&message, &created, &cause));
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT, cause);
+
+    /* Fill the pool (ogs_app()->pool.sess = 8) */
+    for (n = 0; n < (int)OGS_ARRAY_SIZE(sess); n++) {
+        set_cp_f_seid(req, buf, 0x02, n + 1, sizeof(buf));
+        sess[n] = upf_sess_add_by_message(&message, &created, &cause);
+        if (!sess[n])
+            break;
+        ABTS_INT_EQUAL(tc, true, created);
+        ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_REQUEST_ACCEPTED, cause);
+    }
+    ABTS_INT_EQUAL(tc, 8, n);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE, cause);
+    ABTS_INT_EQUAL(tc, false, created);
+
+    /* A known CP F-SEID still finds its session while the pool is full */
+    set_cp_f_seid(req, buf, 0x02, 1, sizeof(buf));
+    ABTS_PTR_EQUAL(tc, sess[0],
+            upf_sess_add_by_message(&message, &created, &cause));
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_REQUEST_ACCEPTED, cause);
+    ABTS_INT_EQUAL(tc, false, created);
+
+    for (i = 0; i < n; i++)
+        upf_sess_remove(sess[i]);
+
+    ogs_log_set_domain_level(__upf_log_domain, upf_level);
+    ogs_log_set_domain_level(__ogs_pfcp_domain, pfcp_level);
+}
+
 abts_suite *test_upf_context(abts_suite *suite)
 {
     ogs_log_level_e pfcp_level = ogs_log_get_domain_level(__ogs_pfcp_domain);
     ogs_log_level_e upf_level = ogs_log_get_domain_level(__upf_log_domain);
 
     ogs_app_context_init();
+    ogs_app()->metrics.max_specs = 512;
+    upf_metrics_init();
     ogs_app()->pool.nf = 8;
     ogs_app()->pool.sess = 8;
     ogs_app()->timer_mgr = ogs_timer_mgr_create(16);
@@ -113,11 +199,13 @@ abts_suite *test_upf_context(abts_suite *suite)
     suite = ADD_SUITE(suite)
 
     abts_run_test(suite, test_ue_ip_takeover, NULL);
+    abts_run_test(suite, test_sess_add_cause, NULL);
 
     upf_context_final();
     ogs_pfcp_context_final();
     ogs_timer_mgr_destroy(ogs_app()->timer_mgr);
     ogs_app()->timer_mgr = NULL;
+    upf_metrics_final();
     ogs_app_context_final();
 
     return suite;

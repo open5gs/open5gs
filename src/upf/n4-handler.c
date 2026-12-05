@@ -82,7 +82,8 @@ static void upf_n4_update_qer_metrics(upf_sess_t *sess, int old_count)
 }
 
 void upf_n4_handle_session_establishment_request(
-        upf_sess_t *sess, bool created, ogs_pfcp_xact_t *xact,
+        upf_sess_t *sess, bool created, uint8_t sess_cause_value,
+        ogs_pfcp_xact_t *xact,
         ogs_pfcp_session_establishment_request_t *req)
 {
     ogs_pfcp_pdr_t *pdr = NULL;
@@ -106,11 +107,28 @@ void upf_n4_handle_session_establishment_request(
     cause_value = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
 
     if (!sess) {
-        ogs_error("No Context");
-        ogs_pfcp_send_error_message(xact, 0,
+        uint64_t cp_seid = 0;
+        uint16_t sess_offending_ie_value = 0;
+
+        /*
+         * TS 29.244 7.6.8: a missing or incorrect CP F-SEID is reported
+         * as the offending IE. TS 29.244 7.2.2.4.2: answer with the
+         * peer's SEID when the CP F-SEID carries one, otherwise with 0.
+         */
+        if (sess_cause_value == OGS_PFCP_CAUSE_MANDATORY_IE_MISSING ||
+            sess_cause_value == OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT)
+            sess_offending_ie_value = OGS_PFCP_F_SEID_TYPE;
+        if (req->cp_f_seid.presence) {
+            ogs_pfcp_f_seid_t cp_f_seid;
+            if (ogs_pfcp_parse_f_seid(&cp_f_seid, &req->cp_f_seid))
+                cp_seid = cp_f_seid.seid;
+        }
+
+        ogs_error("No Context [Cause:%d]", sess_cause_value);
+        ogs_pfcp_send_error_message(xact, cp_seid,
                 OGS_PFCP_SESSION_ESTABLISHMENT_RESPONSE_TYPE,
-                OGS_PFCP_CAUSE_MANDATORY_IE_MISSING, 0);
-        upf_metrics_inst_by_cause_add(OGS_PFCP_CAUSE_MANDATORY_IE_MISSING,
+                sess_cause_value, sess_offending_ie_value);
+        upf_metrics_inst_by_cause_add(sess_cause_value,
                 UPF_METR_CTR_SM_N4SESSIONESTABFAIL, 1);
         return;
     }

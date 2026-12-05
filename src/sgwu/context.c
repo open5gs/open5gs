@@ -241,7 +241,7 @@ sgwu_sess_t *sgwu_sess_find_by_id(ogs_pool_id_t id)
 }
 
 sgwu_sess_t *sgwu_sess_add_by_message(
-        ogs_pfcp_message_t *message, bool *created)
+        ogs_pfcp_message_t *message, bool *created, uint8_t *cause_value)
 {
     sgwu_sess_t *sess = NULL;
 
@@ -252,13 +252,17 @@ sgwu_sess_t *sgwu_sess_add_by_message(
 
     ogs_assert(created);
     *created = false;
+    ogs_assert(cause_value);
+    *cause_value = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
 
     if (req->cp_f_seid.presence == 0) {
         ogs_error("No CP F-SEID");
+        *cause_value = OGS_PFCP_CAUSE_MANDATORY_IE_MISSING;
         return NULL;
     }
     if (ogs_pfcp_parse_f_seid(&f_seid, &req->cp_f_seid) == 0) {
         ogs_error("Invalid CP F-SEID");
+        *cause_value = OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT;
         return NULL;
     }
 
@@ -267,6 +271,7 @@ sgwu_sess_t *sgwu_sess_add_by_message(
         sess = sgwu_sess_add(&f_seid);
         if (!sess) {
             ogs_error("No Session Context");
+            *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
             return NULL;
         }
         *created = true;

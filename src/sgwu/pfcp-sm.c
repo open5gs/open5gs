@@ -150,6 +150,7 @@ void sgwu_pfcp_state_associated(ogs_fsm_t *s, sgwu_event_t *e)
 
     sgwu_sess_t *sess = NULL;
     bool created;
+    uint8_t sess_cause_value;
 
     ogs_assert(s);
     ogs_assert(e);
@@ -274,11 +275,32 @@ void sgwu_pfcp_state_associated(ogs_fsm_t *s, sgwu_event_t *e)
                     &message->pfcp_association_setup_response);
             break;
         case OGS_PFCP_SESSION_ESTABLISHMENT_REQUEST_TYPE:
-            sess = sgwu_sess_add_by_message(message, &created);
-            if (sess)
-                OGS_SETUP_PFCP_NODE(sess, node);
-            sgwu_sxa_handle_session_establishment_request(sess, created,
-                    xact, &message->pfcp_session_establishment_request);
+            sess = sgwu_sess_add_by_message(
+                    message, &created, &sess_cause_value);
+            if (sess) {
+                /*
+                 * A peer can choose the CP F-SEID in an Establishment
+                 * Request.  Do not let another PFCP node reuse an existing
+                 * CP F-SEID and take ownership of its session context.
+                 */
+                if (sess->pfcp_node && sess->pfcp_node != node) {
+                    ogs_error("PFCP-Node mismatch: CP-SEID[0x%lx] "
+                            "type [%d] from %s",
+                            (long)sess->sgwc_sxa_f_seid.seid,
+                            message->h.type,
+                            ogs_sockaddr_to_string_static(node->addr_list));
+                    ogs_error("    owner %s",
+                            ogs_sockaddr_to_string_static(
+                                sess->pfcp_node->addr_list));
+                    sess = NULL;
+                    sess_cause_value = OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT;
+                } else {
+                    OGS_SETUP_PFCP_NODE(sess, node);
+                }
+            }
+            sgwu_sxa_handle_session_establishment_request(
+                    sess, created, sess_cause_value, xact,
+                    &message->pfcp_session_establishment_request);
             break;
         case OGS_PFCP_SESSION_MODIFICATION_REQUEST_TYPE:
             sgwu_sxa_handle_session_modification_request(
