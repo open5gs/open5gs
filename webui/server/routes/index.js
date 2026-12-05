@@ -20,18 +20,19 @@ passport.use(
     },
     async (token, done) => {
       try {
-        // The token only names the account; take the roles from the
-        // database so that a deleted or demoted account loses access.
-        const account = token.user && token.user._id &&
-          await Account.findById(token.user._id).lean();
+        if (!token.user || !token.user._id) {
+          return done(null, false);
+        }
+
+        // A token can outlive an account or a role change. Look up the
+        // current account by ID because another account may reuse the name.
+        const account = await Account.findById(
+          token.user._id, 'username roles').lean();
         if (!account) {
           return done(null, false);
         }
-        return done(null, {
-          '_id': account._id,
-          'username': account.username,
-          'roles': account.roles
-        });
+
+        return done(null, account);
       } catch (error) {
         done(error);
       }
