@@ -484,7 +484,7 @@ typedef struct test_bearer_s {
     uint8_t         qfi;            /* 5GC */
     uint8_t         ebi;            /* EPC */
 
-    ogs_qos_t       qos;            /* 5GC : from NGAP QoS flow parameters */
+    ogs_qos_t       qos;            /* NGAP QoS flow or S1AP E-RAB parameters */
 
     uint32_t        sgw_s1u_teid;   /* SGW-S1U TEID */
     ogs_ip_t        sgw_s1u_ip;     /* SGW-S1U IPv4/IPv6 */
@@ -546,6 +546,7 @@ int test_db_cleanup_eir(void);
 
 bson_t *test_db_new_simple(test_ue_t *test_ue);
 bson_t *test_db_new_qos_flow(test_ue_t *test_ue);
+bson_t *test_db_new_qos_flow_non_gbr(test_ue_t *test_ue);
 bson_t *test_db_new_qos_flow_bi_directional(test_ue_t *test_ue);
 bson_t *test_db_new_session(test_ue_t *test_ue);
 bson_t *test_db_new_ims(test_ue_t *test_ue);

@@ -1194,7 +1194,15 @@ void mme_s11_handle_create_bearer_request(
     bearer->qos.gbr.downlink = bearer_qos.dl_gbr;
     bearer->qos.gbr.uplink = bearer_qos.ul_gbr;
 
-    if (bearer->qos.mbr.downlink || bearer->qos.mbr.uplink ||
+    if (ogs_qos_index_is_non_gbr(bearer->qos.index)) {
+        /*
+         * TS 29.274 8.15: MBR and GBR are zero for a non-GBR bearer, and
+         * TS 36.413 9.2.1.15: GBR QoS Information applies to GBR bearers
+         * only. Do not make up a GBR from an MBR.
+         */
+        memset(&bearer->qos.mbr, 0, sizeof(bearer->qos.mbr));
+        memset(&bearer->qos.gbr, 0, sizeof(bearer->qos.gbr));
+    } else if (bearer->qos.mbr.downlink || bearer->qos.mbr.uplink ||
         bearer->qos.gbr.downlink || bearer->qos.gbr.uplink) {
         if (bearer->qos.mbr.downlink == 0 ||
             bearer->qos.mbr.downlink > OGS_MAX_BITRATE_S1AP)
@@ -1384,8 +1392,12 @@ void mme_s11_handle_update_bearer_request(
          * Normalize a partially populated MBR/GBR set as in
          * mme_s11_handle_create_bearer_request(), so that it cannot reach
          * the asserts in s1ap_build_e_rab_modify_request().
+         * A non-GBR bearer has none (TS 29.274 8.15, TS 36.413 9.2.1.15).
          */
-        if (bearer->qos.mbr.downlink || bearer->qos.mbr.uplink ||
+        if (ogs_qos_index_is_non_gbr(bearer->qos.index)) {
+            memset(&bearer->qos.mbr, 0, sizeof(bearer->qos.mbr));
+            memset(&bearer->qos.gbr, 0, sizeof(bearer->qos.gbr));
+        } else if (bearer->qos.mbr.downlink || bearer->qos.mbr.uplink ||
             bearer->qos.gbr.downlink || bearer->qos.gbr.uplink) {
             if (bearer->qos.mbr.downlink == 0 ||
                 bearer->qos.mbr.downlink > OGS_MAX_BITRATE_S1AP)

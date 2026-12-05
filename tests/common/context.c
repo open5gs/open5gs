@@ -2022,6 +2022,110 @@ bson_t *test_db_new_qos_flow(test_ue_t *test_ue)
     return doc;
 }
 
+/*
+ * The subscriber of test_db_new_qos_flow() with its PCC rule on QCI 8
+ * (non-GBR) instead of QCI 1: the rule has flows and an MBR, and no GBR.
+ */
+bson_t *test_db_new_qos_flow_non_gbr(test_ue_t *test_ue)
+{
+    bson_t *doc = NULL;
+
+    ogs_assert(test_ue);
+
+    doc = BCON_NEW(
+            "imsi", BCON_UTF8(test_ue->imsi),
+            "msisdn", "[",
+                BCON_UTF8(TEST_MSISDN),
+                BCON_UTF8(TEST_ADDITIONAL_MSISDN),
+            "]",
+            "ambr", "{",
+                "downlink", "{",
+                    "value", BCON_INT32(1),
+                    "unit", BCON_INT32(3),
+                "}",
+                "uplink", "{",
+                    "value", BCON_INT32(1),
+                    "unit", BCON_INT32(3),
+                "}",
+            "}",
+            "slice", "[", "{",
+                "sst", BCON_INT32(1),
+                "default_indicator", BCON_BOOL(true),
+                "session", "[", "{",
+                    "name", BCON_UTF8("internet"),
+                    "type", BCON_INT32(3),
+                    "ambr", "{",
+                        "downlink", "{",
+                            "value", BCON_INT32(1),
+                            "unit", BCON_INT32(3),
+                        "}",
+                        "uplink", "{",
+                            "value", BCON_INT32(1),
+                            "unit", BCON_INT32(3),
+                        "}",
+                    "}",
+                    "qos", "{",
+                        "index", BCON_INT32(9),
+                        "arp", "{",
+                            "priority_level", BCON_INT32(8),
+                            "pre_emption_vulnerability", BCON_INT32(1),
+                            "pre_emption_capability", BCON_INT32(1),
+                        "}",
+                    "}",
+                    "pcc_rule", "[", "{",
+                        "qos", "{",
+                            "index", BCON_INT32(8),
+                            "arp", "{",
+                                "priority_level", BCON_INT32(2),
+                                "pre_emption_vulnerability", BCON_INT32(2),
+                                "pre_emption_capability", BCON_INT32(2),
+                            "}",
+                            "mbr", "{",
+                                "downlink", "{",
+                                    "value", BCON_INT32(64),
+                                    "unit", BCON_INT32(1),
+                                "}",
+                                "uplink", "{",
+                                    "value", BCON_INT32(44),
+                                    "unit", BCON_INT32(1),
+                                "}",
+                            "}",
+                        "}",
+                        "flow", "[",
+                            "{", "direction", BCON_INT32(2),
+                                 "description", BCON_UTF8("permit out icmp from any to assigned"), "}",
+                            "{", "direction", BCON_INT32(1),
+                                 "description", BCON_UTF8("permit out icmp from any to assigned"), "}",
+                            "{", "direction", BCON_INT32(2),
+                                 "description", BCON_UTF8("permit out udp from 10.200.136.98/32 23455 to assigned 1-65535"), "}",
+                            "{", "direction", BCON_INT32(1),
+                                 "description", BCON_UTF8("permit out udp from 10.200.136.98/32 1-65535 to assigned 50021"), "}",
+                        "]",
+                    "}", "]",
+#if 0
+                    "lbo_roaming_allowed", BCON_BOOL(true),
+#else
+                    "lbo_roaming_allowed", BCON_BOOL(false),
+#endif
+                "}", "]",
+            "}", "]",
+            "security", "{",
+                "k", BCON_UTF8(test_ue->k_string),
+                "opc", BCON_UTF8(test_ue->opc_string),
+                "amf", BCON_UTF8("8000"),
+                "sqn", BCON_INT64(64),
+            "}",
+            "subscribed_rau_tau_timer", BCON_INT32(12),
+            "network_access_mode", BCON_INT32(0),
+            "subscriber_status", BCON_INT32(0),
+            "operator_determined_barring", BCON_INT32(0),
+            "access_restriction_data", BCON_INT32(32)
+          );
+    ogs_assert(doc);
+
+    return doc;
+}
+
 bson_t *test_db_new_qos_flow_bi_directional(test_ue_t *test_ue)
 {
     bson_t *doc = NULL;
