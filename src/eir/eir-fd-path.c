@@ -96,7 +96,7 @@ static int eir_ogs_diam_s13_ecr_cb(struct msg **msg, struct avp *avp,
 
     /* [User-Name]: the IMSI. Optional: without it only the equipment
      * records that apply to any subscriber are considered. */
-    ret = fd_msg_search_avp(qry, ogs_diam_user_name, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_user_name, &avp);
     ogs_assert(ret == 0);
     if (avp) {
         ret = fd_msg_avp_hdr(avp, &hdr);
@@ -116,7 +116,7 @@ static int eir_ogs_diam_s13_ecr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Terminal-Information { IMEI, [Software-Version] } */
-    ret = fd_msg_search_avp(qry, ogs_diam_s13_terminal_information, &avp);
+    ret = ogs_diam_msg_search_avp(qry, ogs_diam_s13_terminal_information, &avp);
     ogs_assert(ret == 0);
     if (!avp) {
         ogs_error("No Terminal-Information AVP");

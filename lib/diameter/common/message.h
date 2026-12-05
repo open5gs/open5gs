@@ -118,6 +118,8 @@ int ogs_diam_message_result_code_set(struct msg *msg, uint32_t result_code);
 int ogs_diam_message_vendor_specific_appid_set(struct msg *msg, uint32_t app_id);
 
 bool ogs_diam_avp_is_resolved(struct avp *avp);
+int ogs_diam_msg_search_avp(msg_or_avp *reference,
+        struct dict_object *what, struct avp **avp);
 
 #ifdef __cplusplus
 }
