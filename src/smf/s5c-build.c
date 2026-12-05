@@ -490,10 +490,13 @@ ogs_pkbuf_t *smf_s5c_build_create_bearer_request(
         bearer->qos.arp.pre_emption_capability;
     bearer_qos.pre_emption_vulnerability =
         bearer->qos.arp.pre_emption_vulnerability;
-    bearer_qos.dl_mbr = bearer->qos.mbr.downlink;
-    bearer_qos.ul_mbr = bearer->qos.mbr.uplink;
-    bearer_qos.dl_gbr = bearer->qos.gbr.downlink;
-    bearer_qos.ul_gbr = bearer->qos.gbr.uplink;
+    /* TS 29.274 8.15: MBR and GBR are zero for a non-GBR bearer. */
+    if (!ogs_qos_index_is_non_gbr(bearer->qos.index)) {
+        bearer_qos.dl_mbr = bearer->qos.mbr.downlink;
+        bearer_qos.ul_mbr = bearer->qos.mbr.uplink;
+        bearer_qos.dl_gbr = bearer->qos.gbr.downlink;
+        bearer_qos.ul_gbr = bearer->qos.gbr.uplink;
+    }
 
     req->bearer_contexts.bearer_level_qos.presence = 1;
     ogs_gtp2_build_bearer_qos(&req->bearer_contexts.bearer_level_qos,
@@ -570,10 +573,13 @@ ogs_pkbuf_t *smf_s5c_build_update_bearer_request(
             bearer->qos.arp.pre_emption_capability;
         bearer_qos.pre_emption_vulnerability =
             bearer->qos.arp.pre_emption_vulnerability;
-        bearer_qos.dl_mbr = bearer->qos.mbr.downlink;
-        bearer_qos.ul_mbr = bearer->qos.mbr.uplink;
-        bearer_qos.dl_gbr = bearer->qos.gbr.downlink;
-        bearer_qos.ul_gbr = bearer->qos.gbr.uplink;
+        /* TS 29.274 8.15: MBR and GBR are zero for a non-GBR bearer. */
+        if (!ogs_qos_index_is_non_gbr(bearer->qos.index)) {
+            bearer_qos.dl_mbr = bearer->qos.mbr.downlink;
+            bearer_qos.ul_mbr = bearer->qos.mbr.uplink;
+            bearer_qos.dl_gbr = bearer->qos.gbr.downlink;
+            bearer_qos.ul_gbr = bearer->qos.gbr.uplink;
+        }
 
         req->bearer_contexts.bearer_level_qos.presence = 1;
         ogs_gtp2_build_bearer_qos(&req->bearer_contexts.bearer_level_qos,
