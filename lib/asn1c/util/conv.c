@@ -100,8 +100,14 @@ void ogs_asn_OCTET_STRING_to_uint32(
     ogs_assert(octet_string);
     ogs_assert(uint32);
 
-    *uint32 = (octet_string->buf[0] << 24) + (octet_string->buf[1] << 16) +
-                (octet_string->buf[2] << 8) + octet_string->buf[3];
+    /*
+     * Widen each octet before shifting: buf[0] << 24 is done in int,
+     * which cannot hold it when buf[0] is 0x80 or more.
+     */
+    *uint32 = ((uint32_t)octet_string->buf[0] << 24) |
+                ((uint32_t)octet_string->buf[1] << 16) |
+                ((uint32_t)octet_string->buf[2] << 8) |
+                (uint32_t)octet_string->buf[3];
 }
 
 void ogs_asn_buffer_to_OCTET_STRING(
