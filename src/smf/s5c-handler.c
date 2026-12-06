@@ -977,6 +977,23 @@ void smf_s5c_handle_create_bearer_response(
     bearer->ebi = rsp->bearer_contexts.eps_bearer_id.u8;
     bearer->sgw_s5u_ip = remote_ip;
     bearer->sgw_s5u_teid = be32toh(sgw_s5u_teid->teid);
+
+    if (bearer->delete_when_created) {
+        /*
+         * The PCC rule was removed while the Create Bearer Request was
+         * waiting for this response.  The EPS Bearer ID is known now:
+         * deactivate the bearer instead of activating it, and the Delete
+         * Bearer Request follows as for any removed PCC rule.
+         */
+        ogs_assert(OGS_OK ==
+            smf_epc_pfcp_send_one_bearer_modification_request(
+                bearer, OGS_INVALID_POOL_ID,
+                OGS_PFCP_MODIFY_DL_ONLY|OGS_PFCP_MODIFY_DEACTIVATE,
+                OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED,
+                OGS_GTP2_CAUSE_UNDEFINED_VALUE));
+        return;
+    }
+
     dl_far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
     dl_far->outer_header_creation.teid = bearer->sgw_s5u_teid;
 
