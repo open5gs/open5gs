@@ -470,7 +470,7 @@ void sgwc_s11_handle_modify_bearer_request(
         sgwc_ue_t *sgwc_ue, ogs_gtp_xact_t *s11_xact,
         ogs_pkbuf_t *gtpbuf, ogs_gtp2_message_t *message)
 {
-    int rv, i = 0;
+    int rv, i, num_bearers;
     uint16_t decoded;
     uint8_t cause_value = 0;
 
@@ -479,6 +479,7 @@ void sgwc_s11_handle_modify_bearer_request(
 
     sgwc_sess_t *sess = NULL;
     sgwc_bearer_t *bearer = NULL;
+    sgwc_bearer_t *bearers[OGS_BEARER_PER_UE];
     sgwc_tunnel_t *dl_tunnel = NULL;
     ogs_pfcp_pdr_t *pdr = NULL;
     ogs_pfcp_far_t *far = NULL;
@@ -515,38 +516,50 @@ void sgwc_s11_handle_modify_bearer_request(
      *****************************************/
     ogs_assert(cause_value == OGS_GTP2_CAUSE_REQUEST_ACCEPTED);
 
-    for (i = 0; i < OGS_BEARER_PER_UE; i++) {
-        ogs_pfcp_xact_t *current_xact = NULL;
+    if (req->bearer_contexts_to_be_modified[0].presence == 0) {
+        ogs_error("No Bearer Context to be modified");
+        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+        goto cleanup;
+    }
 
-        if (req->bearer_contexts_to_be_modified[i].presence == 0) {
-            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+    /* Validate the entire list before changing any bearer or PFCP state. */
+    for (i = 0; i < OGS_BEARER_PER_UE; i++) {
+        if (req->bearer_contexts_to_be_modified[i].presence == 0)
             break;
-        }
+
         if (req->bearer_contexts_to_be_modified[i].eps_bearer_id.
             presence == 0) {
+            ogs_error("No EPS Bearer ID in Bearer Context[%d]", i);
             cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
-            break;
+            goto cleanup;
         }
         if (req->bearer_contexts_to_be_modified[i].s1_u_enodeb_f_teid.
             presence == 0) {
+            ogs_error("No S1-U eNodeB F-TEID in Bearer Context[%d]", i);
             cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
-            break;
+            goto cleanup;
         }
         if (ogs_gtp2_f_teid_check(&req->bearer_contexts_to_be_modified[i].
                     s1_u_enodeb_f_teid) != OGS_OK) {
             cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
-            break;
+            goto cleanup;
         }
 
-        bearer = sgwc_bearer_find_by_ue_ebi(sgwc_ue,
+        bearers[i] = sgwc_bearer_find_by_ue_ebi(sgwc_ue,
                     req->bearer_contexts_to_be_modified[i].eps_bearer_id.u8);
-        if (!bearer) {
+        if (!bearers[i]) {
             ogs_error("Unknown EPS Bearer ID[%d]",
                     req->bearer_contexts_to_be_modified[i].eps_bearer_id.u8);
             cause_value = OGS_GTP2_CAUSE_CONTEXT_NOT_FOUND;
-            break;
+            goto cleanup;
         }
+    }
+    num_bearers = i;
 
+    for (i = 0; i < num_bearers; i++) {
+        ogs_pfcp_xact_t *current_xact = NULL;
+
+        bearer = bearers[i];
         sess = sgwc_sess_find_by_id(bearer->sess_id);
         ogs_assert(sess);
 
@@ -640,11 +653,6 @@ void sgwc_s11_handle_modify_bearer_request(
 
         ogs_list_add(&current_xact->bearer_to_modify_list,
                         &bearer->to_modify_node);
-    }
-
-    if (i == 0) {
-        ogs_error("No Bearer");
-        goto cleanup;
     }
 
     if (req->user_location_information.presence == 1) {
