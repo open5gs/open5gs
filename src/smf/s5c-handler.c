@@ -27,6 +27,21 @@
 
 #include "ipfw/ipfw2.h"
 
+/* TS 29.274 8.14: the PAA length is fixed by the PDN type it announces */
+static uint16_t paa_len_by_session_type(uint8_t session_type)
+{
+    switch (session_type) {
+    case OGS_PDU_SESSION_TYPE_IPV4:
+        return OGS_PAA_IPV4_LEN;
+    case OGS_PDU_SESSION_TYPE_IPV6:
+        return OGS_PAA_IPV6_LEN;
+    case OGS_PDU_SESSION_TYPE_IPV4V6:
+        return OGS_PAA_IPV4V6_LEN;
+    default:
+        return 0;
+    }
+}
+
 static void pfcp_sess_timeout(ogs_pfcp_xact_t *xact, void *data)
 {
     smf_sess_t *sess = NULL;
@@ -105,7 +120,9 @@ uint8_t smf_s5c_handle_create_session_request(
     smf_ue_t *smf_ue = NULL;
 
     ogs_gtp2_f_teid_t *sgw_s5c_teid, *sgw_s5u_teid;
-    ogs_paa_t *paa = NULL;
+    ogs_paa_t paa;
+    uint8_t paa_session_type = 0;
+    uint16_t paa_len = 0;
     smf_bearer_t *bearer = NULL;
     ogs_gtp2_bearer_qos_t bearer_qos;
     ogs_gtp2_ambr_t *ambr = NULL;
@@ -145,6 +162,29 @@ uint8_t smf_s5c_handle_create_session_request(
     if (req->pdn_address_allocation.presence == 0) {
         ogs_error("No PAA");
         cause_value = OGS_GTP2_CAUSE_CONDITIONAL_IE_MISSING;
+    } else if (req->pdn_address_allocation.data == NULL ||
+            req->pdn_address_allocation.len < 1) {
+        ogs_error("No PDN type in PAA IE [Length:%d]",
+                req->pdn_address_allocation.len);
+        cause_value = OGS_GTP2_CAUSE_INVALID_LENGTH;
+    } else {
+        paa_session_type = ((ogs_paa_t *)
+                req->pdn_address_allocation.data)->session_type;
+        paa_len = paa_len_by_session_type(paa_session_type);
+        if (paa_len == 0) {
+            ogs_error("Unknown PDN type [%d] in PAA IE", paa_session_type);
+            cause_value = OGS_GTP2_CAUSE_PREFERRED_PDN_TYPE_NOT_SUPPORTED;
+        } else if (req->pdn_address_allocation.len != paa_len) {
+            ogs_error("Invalid PAA IE [PDN type:%d Length:%d]",
+                    paa_session_type, req->pdn_address_allocation.len);
+            cause_value = OGS_GTP2_CAUSE_INVALID_LENGTH;
+        }
+    }
+    if (req->aggregate_maximum_bit_rate.presence &&
+        req->aggregate_maximum_bit_rate.len != sizeof(ogs_gtp2_ambr_t)) {
+        ogs_error("Invalid AMBR IE [Length:%d]",
+                req->aggregate_maximum_bit_rate.len);
+        cause_value = OGS_GTP2_CAUSE_INVALID_LENGTH;
     }
     if (req->serving_network.presence == 0) {
         ogs_error("No Serving Network");
@@ -284,15 +324,16 @@ uint8_t smf_s5c_handle_create_session_request(
     }
 
     /* UE IP Address */
-    paa = req->pdn_address_allocation.data;
-    ogs_assert(paa);
+    memset(&paa, 0, sizeof(paa));
+    memcpy(&paa, req->pdn_address_allocation.data,
+            req->pdn_address_allocation.len);
 
     /* Store UE Session Type (IPv4, IPv6, IPv4v6) */
-    sess->ue_session_type = paa->session_type;
+    sess->ue_session_type = paa.session_type;
 
     /* Initially Set Session Type from UE */
     sess->session.session_type = sess->ue_session_type;
-    rv = ogs_paa_to_ip(paa, &sess->session.ue_ip);
+    rv = ogs_paa_to_ip(&paa, &sess->session.ue_ip);
     ogs_assert(rv == OGS_OK);
 
     /* Set UE IP Address */
