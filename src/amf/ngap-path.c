@@ -377,22 +377,22 @@ int ngap_send_amf_configuration_update(amf_gnb_t *gnb)
 void ngap_send_amf_configuration_update_all(void)
 {
     amf_gnb_t *gnb = NULL;
-    int count = 0, deferred = 0;
+    int count = 0, not_sent = 0;
 
     ogs_list_for_each(&amf_self()->gnb_list, gnb) {
         if (gnb->setup_complete) {
             if (ngap_send_amf_configuration_update(gnb) == OGS_OK)
                 count++;
             else
-                deferred++;
+                not_sent++;
         }
     }
 
     ogs_info("AMFConfigurationUpdate sent to %d connected gNB(s)", count);
-    if (deferred)
-        ogs_info("AMFConfigurationUpdate deferred for %d gNB(s) "
-                "(Time To Wait in effect; skipped sends are not "
-                "retried automatically)", deferred);
+    if (not_sent)
+        ogs_info("AMFConfigurationUpdate not sent to %d gNB(s) "
+                "(skipped sends are not retried automatically)",
+                not_sent);
 }
 
 int ngap_send_ng_setup_failure(
