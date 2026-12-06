@@ -415,6 +415,15 @@ void mme_s11_handle_create_session_response(
         goto fail;
     }
 
+    if (rsp->aggregate_maximum_bit_rate.presence &&
+        rsp->aggregate_maximum_bit_rate.len != sizeof(ogs_gtp2_ambr_t)) {
+        ogs_error("Invalid AMBR IE [Length:%d]",
+                rsp->aggregate_maximum_bit_rate.len);
+        fail_cause = OGS_GTP2_CAUSE_INVALID_LENGTH;
+        fail_reason = "Invalid Length";
+        goto fail;
+    }
+
     /********************
      * Check ALL Context
      ********************/
