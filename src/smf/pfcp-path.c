@@ -322,6 +322,9 @@ static void sess_5gc_timeout(ogs_pfcp_xact_t *xact, void *data)
         }
         break;
     case OGS_PFCP_SESSION_MODIFICATION_REQUEST_TYPE:
+        if (xact->modify_flags & OGS_PFCP_MODIFY_REMOVE)
+            smf_qos_flow_clear_remove_xact(sess, xact->id);
+
         strerror = ogs_msprintf("[%s:%d] No PFCP session modification response",
                 smf_ue->supi, sess->psi);
         ogs_assert(strerror);
@@ -715,6 +718,7 @@ int smf_5gc_pfcp_send_qos_flow_list_modification_request(
 {
     int rv;
     ogs_pfcp_xact_t *xact = NULL;
+    ogs_pool_id_t xact_id = OGS_INVALID_POOL_ID;
 
     ogs_assert(sess);
 
@@ -733,10 +737,20 @@ int smf_5gc_pfcp_send_qos_flow_list_modification_request(
 
     xact->local_seid = sess->smf_n4_seid;
     xact->modify_flags = flags | OGS_PFCP_MODIFY_SESSION;
+    xact_id = xact->id;
+
+    if (flags & OGS_PFCP_MODIFY_REMOVE) {
+        smf_bearer_t *qos_flow = NULL;
+        ogs_list_for_each_entry(&sess->qos_flow_to_modify_list,
+                qos_flow, to_modify_node)
+            qos_flow->remove_xact_id = xact_id;
+    }
 
     rv = smf_pfcp_send_modify_list(
             sess, smf_n4_build_qos_flow_to_modify_list, xact, duration);
     ogs_expect(rv == OGS_OK);
+    if (rv != OGS_OK && (flags & OGS_PFCP_MODIFY_REMOVE))
+        smf_qos_flow_clear_remove_xact(sess, xact_id);
 
     return rv;
 }

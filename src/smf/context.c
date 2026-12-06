@@ -3264,6 +3264,26 @@ void smf_bearer_remove_all(smf_sess_t *sess)
         smf_bearer_remove(bearer);
 }
 
+/*
+ * The N4 Session Modification 'xact_id' that was to remove QoS flows did not
+ * go through (rejected or timed out): the flows stay, and a later PCC rule
+ * removal may try again.
+ */
+void smf_qos_flow_clear_remove_xact(smf_sess_t *sess, ogs_pool_id_t xact_id)
+{
+    smf_bearer_t *qos_flow = NULL;
+
+    ogs_assert(sess);
+
+    if (xact_id == OGS_INVALID_POOL_ID)
+        return;
+
+    ogs_list_for_each(&sess->bearer_list, qos_flow) {
+        if (qos_flow->remove_xact_id == xact_id)
+            qos_flow->remove_xact_id = OGS_INVALID_POOL_ID;
+    }
+}
+
 smf_bearer_t *smf_bearer_find_by_pgw_s5u_teid(
         smf_sess_t *sess, uint32_t pgw_s5u_teid)
 {

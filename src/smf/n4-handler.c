@@ -267,6 +267,7 @@ void smf_5gc_n4_handle_session_modification_response(
     int trigger = 0;
     ogs_sbi_stream_t *stream = NULL;
     smf_bearer_t *qos_flow = NULL;
+    ogs_pool_id_t xact_id = OGS_INVALID_POOL_ID;
 
     OGS_LIST(pdr_to_create_list);
 
@@ -277,6 +278,7 @@ void smf_5gc_n4_handle_session_modification_response(
 
     flags = xact->modify_flags;
     ogs_assert(flags);
+    xact_id = xact->id;
     trigger = xact->delete_trigger;
 
     /* The delayed indirect tunnel REMOVE, if this is it, is done */
@@ -333,6 +335,10 @@ void smf_5gc_n4_handle_session_modification_response(
                     stream, status, strerror, NULL);
         ogs_error("%s", strerror);
         ogs_free(strerror);
+
+        /* The QoS flows to remove stay, a later removal may retry */
+        if (sess && (flags & OGS_PFCP_MODIFY_REMOVE))
+            smf_qos_flow_clear_remove_xact(sess, xact_id);
         return;
     }
 
