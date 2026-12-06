@@ -584,8 +584,15 @@ int s1ap_send_paging(mme_ue_t *mme_ue, S1AP_CNDomain_t cn_domain)
 
                 rv = s1ap_send_to_enb(enb, s1apbuf, S1AP_NON_UE_SIGNALLING);
                 if (rv != OGS_OK) {
-                    ogs_error("s1ap_send_to_enb() failed");
-                    return rv;
+                    /*
+                     * The Paging cannot reach this eNB, e.g. its S1
+                     * association is going away.  Keep paging the UE
+                     * through the other eNBs of the tracking area;
+                     * T3413 still supervises the paging.
+                     */
+                    ogs_error("s1ap_send_to_enb() failed [ENB_ID:%d]",
+                            enb->enb_id);
+                    break;
                 }
             }
         }
