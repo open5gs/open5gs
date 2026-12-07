@@ -1018,10 +1018,11 @@ int ogs_gtp1_build_pdp_context(ogs_tlv_octet_t *octet,
     CHECK_SPACE_ERR(1);
     *ptr++ = (decoded->sapi & 0x0f);
 
+    /* Reserve the length octet before encoding each QoS profile. */
     /* Quality of Service Subscribed */
     CHECK_SPACE_ERR(1 + OGS_GTP1_QOS_PROFILE_MAX_LEN);
     rv = ogs_gtp1_build_qos_profile(&qos_sub_tlv_unused, &decoded->qos_sub,
-            ptr, (data + data_len) - (ptr + 1));
+            ptr + 1, (data + data_len) - (ptr + 1));
     if (rv < 0)
         return rv;
     *ptr = rv;
@@ -1030,7 +1031,7 @@ int ogs_gtp1_build_pdp_context(ogs_tlv_octet_t *octet,
     /* Quality of Service Requested */
     CHECK_SPACE_ERR(1 + OGS_GTP1_QOS_PROFILE_MAX_LEN);
     rv = ogs_gtp1_build_qos_profile(&qos_sub_tlv_unused, &decoded->qos_req,
-            ptr, (data + data_len) - (ptr + 1));
+            ptr + 1, (data + data_len) - (ptr + 1));
     if (rv < 0)
         return rv;
     *ptr = rv;
@@ -1039,7 +1040,7 @@ int ogs_gtp1_build_pdp_context(ogs_tlv_octet_t *octet,
     /* Quality of Service Negotiated */
     CHECK_SPACE_ERR(1 + OGS_GTP1_QOS_PROFILE_MAX_LEN);
     rv = ogs_gtp1_build_qos_profile(&qos_sub_tlv_unused, &decoded->qos_neg,
-            ptr, (data + data_len) - (ptr + 1));
+            ptr + 1, (data + data_len) - (ptr + 1));
     if (rv < 0)
         return rv;
     *ptr = rv;

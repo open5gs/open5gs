@@ -21,6 +21,36 @@
 #include "ogs-nas-eps.h"
 #include "core/abts.h"
 
+static void gtp1_pdp_context_qos_test(abts_case *tc, void *data)
+{
+    ogs_gtp1_pdp_context_decoded_t dec;
+    ogs_gtp1_tlv_pdp_context_t octet;
+    uint8_t buf[1024];
+    int rv, i, pos;
+
+    memset(&dec, 0, sizeof(dec));
+    memset(&octet, 0, sizeof(octet));
+    dec.pdp_type_num[0] = OGS_PDU_SESSION_TYPE_IPV4;
+    dec.pdp_address[0].ipv4 = 1;
+    ogs_cpystrn(dec.apn, "internet", sizeof(dec.apn));
+    dec.qos_sub.qos_profile.arp = 1;
+    dec.qos_req.qos_profile.arp = 2;
+    dec.qos_neg.qos_profile.arp = 3;
+
+    rv = ogs_gtp1_build_pdp_context(&octet, &dec, buf, sizeof(buf));
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+    if (rv != OGS_OK)
+        return;
+
+    /* NSAPI and SAPI precede the three length-prefixed QoS profiles.
+     * Each profile starts with its own Allocation/Retention Priority. */
+    pos = 2;
+    for (i = 1; i <= 3; i++) {
+        ABTS_INT_EQUAL(tc, i, buf[pos + 1]);
+        pos += 1 + buf[pos];
+    }
+}
+
 static void gtp_message_test1(abts_case *tc, void *data)
 {
     int rv;
@@ -515,6 +545,7 @@ abts_suite *test_gtp_message(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
 
+    abts_run_test(suite, gtp1_pdp_context_qos_test, NULL);
     abts_run_test(suite, gtp_message_test1, NULL);
     abts_run_test(suite, gtp1_mm_context_test, NULL);
     abts_run_test(suite, gtp2_tft_ipv6_prefix_length_test, NULL);
