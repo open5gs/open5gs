@@ -210,20 +210,31 @@ int ogs_diam_message_vendor_specific_appid_set(struct msg *msg, uint32_t app_id)
  * An AVP that freeDiameter could not resolve against the dictionary
  * (for example a known AVP code sent with the V flag set and Vendor-Id 0,
  * or with a Vendor-Id that does not match the code) has no model, and
- * its hdr->avp_value is NULL. Code that walks AVPs with fd_msg_browse()
- * and switches on hdr->avp_code must skip such AVPs before using
- * hdr->avp_value.
+ * its hdr->avp_value is NULL. An AVP that resolved but whose value could
+ * not be interpreted (wrong length for its type, or a failed type check)
+ * has a model but still no value. Code that walks AVPs with
+ * fd_msg_browse() and switches on hdr->avp_code must skip both before
+ * using hdr->avp_value. A grouped AVP has no value by design, so only
+ * its model is checked.
  */
 bool ogs_diam_avp_is_resolved(struct avp *avp)
 {
     struct dict_object *model = NULL;
+    struct dict_avp_data dictdata;
+    struct avp_hdr *hdr = NULL;
 
     if (!avp)
         return false;
-    if (fd_msg_model(avp, &model) != 0)
+    if (fd_msg_model(avp, &model) != 0 || !model)
+        return false;
+    if (fd_dict_getval(model, &dictdata) != 0)
+        return false;
+    if (dictdata.avp_basetype == AVP_TYPE_GROUPED)
+        return true;
+    if (fd_msg_avp_hdr(avp, &hdr) != 0 || !hdr)
         return false;
 
-    return model != NULL;
+    return hdr->avp_value != NULL;
 }
 
 /*
@@ -234,7 +245,10 @@ bool ogs_diam_avp_is_resolved(struct avp *avp)
  * a matching code and vendor that freeDiameter cannot resolve (for example
  * the V flag set with Vendor-Id 0 and the M bit clear) is accepted as an
  * unknown optional AVP and returned with hdr->avp_value == NULL. This
- * function skips such AVPs and returns the next resolvable match, if any.
+ * function parses each candidate against the dictionary and returns the
+ * first one that parses without error and resolves (see
+ * ogs_diam_avp_is_resolved()), as freeDiameter's fd_msg_search_avp() does
+ * from freeDiameter/freeDiameter@12b832a. Other candidates are skipped.
  */
 int ogs_diam_msg_search_avp(msg_or_avp *reference,
         struct dict_object *what, struct avp **avp)
@@ -253,9 +267,9 @@ int ogs_diam_msg_search_avp(msg_or_avp *reference,
         CHECK_FCT(fd_msg_avp_hdr(nextavp, &hdr));
         if (hdr->avp_code == dictdata.avp_code &&
             hdr->avp_vendor == dictdata.avp_vendor) {
-            /* Resolve it; keep it only if it has a dictionary model */
-            CHECK_FCT_DO(fd_msg_parse_dict(nextavp, dict, NULL), /* nothing */);
-            if (ogs_diam_avp_is_resolved(nextavp))
+            /* Keep it only if it parses and resolves */
+            if (fd_msg_parse_dict(nextavp, dict, NULL) == 0 &&
+                ogs_diam_avp_is_resolved(nextavp))
                 break;
         }
         CHECK_FCT(fd_msg_browse(nextavp, MSG_BRW_NEXT, &nextavp, NULL));
