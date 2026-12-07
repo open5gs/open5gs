@@ -58,11 +58,12 @@ int fd_avp_search_avp ( struct avp * groupedavp, struct dict_object * what, stru
 		
 		if ( (nextavphdr->avp_code   == dictdata.avp_code) && (nextavphdr->avp_vendor == dictdata.avp_vendor) ) // always 0 if no Vendor flag
 		{
-			// Resolve it. An AVP that does not resolve against the dictionary
-			// (e.g. V flag set with Vendor-Id 0) has avp_value == NULL and must
+			// Keep it only if it parses and resolves. An AVP that does not
+			// resolve against the dictionary (e.g. V flag set with Vendor-Id 0)
+			// or whose value fails to parse has avp_value == NULL and must
 			// not be returned as a match.
-			CHECK_FCT_DO( fd_msg_parse_dict( nextavp, dict, NULL ),  );
-			if (ogs_diam_avp_is_resolved(nextavp))
+			if ( (fd_msg_parse_dict( nextavp, dict, NULL ) == 0)
+			  && ogs_diam_avp_is_resolved(nextavp) )
 				break;
 		}
 		
