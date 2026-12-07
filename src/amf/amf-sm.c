@@ -1149,6 +1149,7 @@ typedef enum {
     REUSE_UE_CONTEXT,
     VERIFY_BEFORE_REUSE,
     REJECT_DURING_SESSION_RELEASE,
+    REJECT_UNVERIFIABLE_DEREGISTRATION,
 } ng_binding_action_e;
 
 static bool can_verify_registration(const amf_ue_t *amf_ue,
@@ -1180,6 +1181,25 @@ static ng_binding_action_e select_ng_binding_action(const amf_ue_t *amf_ue,
 
     if (match == AMF_UE_MATCH_PENDING_GUTI)
         return VERIFY_BEFORE_REUSE;
+
+    /*
+     * The 5G-GUTI identifies the UE but does not authenticate the sender.
+     * Even for an idle UE, binding before verification would leave the UE
+     * connected if GMM discarded the request.
+     */
+    if (message->gmm.h.message_type ==
+            OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE) {
+        const ogs_nas_de_registration_type_t *type =
+            &message->gmm.deregistration_request_from_ue.de_registration_type;
+
+        /* NAS decode can succeed without checking a MAC. */
+        if (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(amf_ue) ||
+            amf_ue->selected_int_algorithm == OGS_NAS_SECURITY_ALGORITHMS_NIA0 ||
+            !gmm_check_ngksi(amf_ue, type->tsc, type->ksi))
+            return REJECT_UNVERIFIABLE_DEREGISTRATION;
+
+        return VERIFY_BEFORE_REUSE;
+    }
 
     /* A SUCI alone cannot authorize moving a serving UE to this connection. */
     if (match == AMF_UE_MATCH_SUCI && AMF_UE_HAVE_SUPI(amf_ue) &&
@@ -1237,6 +1257,22 @@ static amf_ue_t *bind_ue_to_new_ng_connection(ran_ue_t *ran_ue,
                 NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
+        return NULL;
+
+    case REJECT_UNVERIFIABLE_DEREGISTRATION:
+        ogs_error("[%s] Cannot verify Deregistration Request on new NG context "
+                "[AMF_UE_NGAP_ID:%lld]",
+                amf_ue->suci ? amf_ue->suci : "Unknown",
+                (long long)ran_ue->amf_ue_ngap_id);
+        r = ngap_send_ran_ue_context_release_command(ran_ue,
+                NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
+                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
+        if (r != OGS_OK) {
+            ogs_error("Cannot send UE Context Release Command "
+                    "[AMF_UE_NGAP_ID:%lld, rv:%d]",
+                    (long long)ran_ue->amf_ue_ngap_id, r);
+            ran_ue_remove(ran_ue);
+        }
         return NULL;
 
     case VERIFY_BEFORE_REUSE:

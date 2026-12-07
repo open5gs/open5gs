@@ -1147,6 +1147,7 @@ typedef enum {
     REUSE_UE_CONTEXT,
     VERIFY_BEFORE_REUSE,
     REJECT_DURING_SESSION_RELEASE,
+    REJECT_UNVERIFIABLE_DETACH,
 } s1_binding_action_e;
 
 static bool can_verify_attach(const mme_ue_t *mme_ue,
@@ -1197,6 +1198,24 @@ static s1_binding_action_e select_s1_binding_action(const mme_ue_t *mme_ue,
     /* The UE was found by the unprotected S1AP S-TMSI. */
     if (h.service_request)
         return VERIFY_BEFORE_REUSE;
+
+    /*
+     * The GUTI identifies the UE but does not authenticate the sender.
+     * Even for an idle UE, binding before verification would leave the UE
+     * connected if EMM discarded the request.
+     */
+    if (message->emm.h.message_type == OGS_NAS_EPS_DETACH_REQUEST) {
+        const ogs_nas_detach_type_t *type =
+            &message->emm.detach_request_from_ue.detach_type;
+
+        /* NAS decode can succeed without checking a MAC. */
+        if (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(mme_ue) ||
+            mme_ue->selected_int_algorithm == OGS_NAS_SECURITY_ALGORITHMS_EIA0 ||
+            !emm_check_ksi(mme_ue, type->tsc, type->nas_key_set_identifier))
+            return REJECT_UNVERIFIABLE_DETACH;
+
+        return VERIFY_BEFORE_REUSE;
+    }
 
     if (match == MME_UE_MATCH_IMSI && has_serving_s1_context(mme_ue)) {
         if (can_verify_attach(mme_ue, h, message))
@@ -1257,6 +1276,18 @@ static mme_ue_t *bind_ue_to_new_s1_connection(enb_ue_t *enb_ue,
                 S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
+        return NULL;
+
+    case REJECT_UNVERIFIABLE_DETACH:
+        ogs_error("[%s] Cannot verify Detach Request on new S1 context "
+                "[MME_UE_S1AP_ID:%d]",
+                mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id);
+        r = s1ap_send_ue_context_release_command(enb_ue,
+                S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release,
+                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
+        if (r != OGS_OK)
+            ogs_error("Cannot send UE Context Release Command "
+                    "[MME_UE_S1AP_ID:%d, rv:%d]", enb_ue->mme_ue_s1ap_id, r);
         return NULL;
 
     case VERIFY_BEFORE_REUSE: {
