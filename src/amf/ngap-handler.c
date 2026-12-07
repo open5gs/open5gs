@@ -4981,6 +4981,120 @@ reject:
     ogs_assert(r != OGS_ERROR);
 }
 
+void ngap_handle_amf_configuration_update_ack(
+        amf_gnb_t *gnb, ogs_ngap_message_t *message)
+{
+    char buf[OGS_ADDRSTRLEN];
+
+    NGAP_SuccessfulOutcome_t *SuccessfulOutcome = NULL;
+    NGAP_AMFConfigurationUpdateAcknowledge_t
+        *AMFConfigurationUpdateAcknowledge = NULL;
+
+    ogs_assert(gnb);
+    ogs_assert(gnb->sctp.sock);
+
+    ogs_assert(message);
+    SuccessfulOutcome = message->choice.successfulOutcome;
+    ogs_assert(SuccessfulOutcome);
+    AMFConfigurationUpdateAcknowledge =
+        SuccessfulOutcome->value.choice.AMFConfigurationUpdateAcknowledge;
+    ogs_assert(AMFConfigurationUpdateAcknowledge);
+
+    ogs_info("AMFConfigurationUpdateAcknowledge : IP[%s] GNB_ID[0x%x]",
+            OGS_ADDR(gnb->sctp.addr, buf), gnb->gnb_id);
+}
+
+void ngap_handle_amf_configuration_update_failure(
+        amf_gnb_t *gnb, ogs_ngap_message_t *message)
+{
+    char buf[OGS_ADDRSTRLEN];
+    int i;
+    long wait_sec = 0;
+
+    NGAP_UnsuccessfulOutcome_t *UnsuccessfulOutcome = NULL;
+    NGAP_AMFConfigurationUpdateFailure_t *AMFConfigurationUpdateFailure = NULL;
+
+    NGAP_AMFConfigurationUpdateFailureIEs_t *ie = NULL;
+    NGAP_Cause_t *Cause = NULL;
+    NGAP_TimeToWait_t *TimeToWait = NULL;
+
+    ogs_assert(gnb);
+    ogs_assert(gnb->sctp.sock);
+
+    ogs_assert(message);
+    UnsuccessfulOutcome = message->choice.unsuccessfulOutcome;
+    ogs_assert(UnsuccessfulOutcome);
+    AMFConfigurationUpdateFailure =
+        UnsuccessfulOutcome->value.choice.AMFConfigurationUpdateFailure;
+    ogs_assert(AMFConfigurationUpdateFailure);
+
+    ogs_warn("AMFConfigurationUpdateFailure");
+
+    for (i = 0; i < OGS_ASN_LIST_COUNT(
+                AMFConfigurationUpdateFailure->protocolIEs); i++) {
+        ie = OGS_ASN_LIST_GET(AMFConfigurationUpdateFailure->protocolIEs, i);
+        switch (ie->id) {
+        case NGAP_ProtocolIE_ID_id_Cause:
+            Cause = ie->value.choice.Cause;
+            break;
+        case NGAP_ProtocolIE_ID_id_TimeToWait:
+            TimeToWait = ie->value.choice.TimeToWait;
+            break;
+        default:
+            break;
+        }
+    }
+
+    ogs_warn("    IP[%s] GNB_ID[0x%x]",
+            OGS_ADDR(gnb->sctp.addr, buf), gnb->gnb_id);
+
+    if (!Cause) {
+        ogs_error("No Cause");
+        return;
+    }
+
+    ogs_warn("    Cause[Group:%d Cause:%d]",
+            Cause->present, (int)Cause->choice.radioNetwork);
+
+    if (TimeToWait) {
+        switch (*TimeToWait) {
+        case NGAP_TimeToWait_v1s:
+            wait_sec = 1;
+            break;
+        case NGAP_TimeToWait_v2s:
+            wait_sec = 2;
+            break;
+        case NGAP_TimeToWait_v5s:
+            wait_sec = 5;
+            break;
+        case NGAP_TimeToWait_v10s:
+            wait_sec = 10;
+            break;
+        case NGAP_TimeToWait_v20s:
+            wait_sec = 20;
+            break;
+        case NGAP_TimeToWait_v60s:
+            wait_sec = 60;
+            break;
+        default:
+            ogs_error("Invalid TimeToWait[%ld]", (long)*TimeToWait);
+            break;
+        }
+
+        if (wait_sec > 0) {
+            /* TS 38.413 8.7.3.3: if the Time to Wait IE is included,
+             * the AMF shall wait at least for the indicated time before
+             * reinitiating the AMF Configuration Update procedure
+             * towards the same NG-RAN node. ngap_send_amf_configuration_
+             * update() defers re-initiation until this deadline. */
+            gnb->amf_config_update_wait_until =
+                ogs_get_monotonic_time() + ogs_time_from_sec(wait_sec);
+            ogs_warn("    TimeToWait[%ld] : re-initiation deferred "
+                    "for %ld seconds", (long)*TimeToWait, wait_sec);
+        }
+    }
+}
+
 void ngap_handle_ng_reset(
         amf_gnb_t *gnb, ogs_ngap_message_t *message)
 {
