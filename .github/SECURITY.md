@@ -2,19 +2,13 @@
 
 ## Reporting a Vulnerability
 
-The Open5GS project takes security vulnerabilities seriously.
+If you suspect a security issue in Open5GS, please open an issue in
+[GitHub Issues](https://github.com/open5gs/open5gs/issues). Issues and comments
+are public as soon as they are posted.
 
-If you believe you have discovered a security issue in Open5GS, please report it privately and avoid public disclosure until the issue has been reviewed and addressed.
-
-Please report vulnerabilities privately using GitHub's "Report a vulnerability" button under the Security tab (Security → Advisories → Report a vulnerability). This opens a private advisory visible only to the maintainers.
-
-When reporting a vulnerability, please include:
-
-* Description of the issue
-* Affected version(s)
-* Steps to reproduce
-* Proof of concept, if available
-* Potential impact
+Include the affected Open5GS versions and components, the observed behavior,
+and the potential impact. You may also include steps to reproduce, a proof
+of concept (PoC), relevant logs, and other information that helps assess the issue.
 
 ## Scope
 
@@ -34,9 +28,3 @@ The following are generally considered out of scope:
 Users are encouraged to use the latest stable release of Open5GS.
 
 Security fixes are generally applied to actively maintained versions.
-
-## Responsible Disclosure
-
-Please allow maintainers reasonable time to investigate and address reported vulnerabilities before public disclosure.
-
-The Open5GS project appreciates responsible and coordinated vulnerability disclosure.
