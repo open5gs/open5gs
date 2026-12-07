@@ -151,12 +151,16 @@ static void failure_no_cause_func(abts_case *tc, void *data)
 {
     amf_gnb_t *gnb = test_gnb_new();
     ogs_ngap_message_t message;
+    ogs_log_level_e level = ogs_log_get_domain_level(__amf_log_domain);
 
     /* Cause is mandatory: without it no back-off may be recorded,
      * even when Time To Wait is present. */
     build_failure(&message, false, true);
 
+    /* A missing Cause is intentional here and logs an expected error. */
+    ogs_log_set_domain_level(__amf_log_domain, OGS_LOG_FATAL);
     ngap_handle_amf_configuration_update_failure(gnb, &message);
+    ogs_log_set_domain_level(__amf_log_domain, level);
 
     ABTS_TRUE(tc, gnb->amf_config_update_wait_until == 0);
 
