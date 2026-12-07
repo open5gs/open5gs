@@ -31,6 +31,10 @@ extern "C" {
 int ogs_dbi_session_data(
         const char *supi, const ogs_s_nssai_t *s_nssai, const char *dnn,
         ogs_session_data_t *session_data);
+int ogs_dbi_session_data_from(
+        mongoc_collection_t *collection, bson_t *query,
+        const char *supi, const ogs_s_nssai_t *s_nssai, const char *dnn,
+        ogs_session_data_t *session_data);
 
 #ifdef __cplusplus
 }

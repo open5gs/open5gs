@@ -23,9 +23,31 @@ int ogs_dbi_session_data(
         const char *supi, const ogs_s_nssai_t *s_nssai, const char *dnn,
         ogs_session_data_t *session_data)
 {
+    bson_t *query = NULL;
+
+    ogs_assert(supi);
+
+    query = ogs_dbi_subscriber_query(supi);
+    if (!query)
+        return OGS_ERROR;
+
+    return ogs_dbi_session_data_from(ogs_mongoc()->collection.subscriber,
+            query, supi, s_nssai, dnn, session_data);
+}
+
+/*
+ * Same as ogs_dbi_session_data(), but reads the document selected by
+ * `query` from `collection`, so that session data can be kept in another
+ * collection or under another key. `query` is consumed. `supi` is only
+ * used in log messages.
+ */
+int ogs_dbi_session_data_from(
+        mongoc_collection_t *collection, bson_t *query,
+        const char *supi, const ogs_s_nssai_t *s_nssai, const char *dnn,
+        ogs_session_data_t *session_data)
+{
     int rv = OGS_OK;
     mongoc_cursor_t *cursor = NULL;
-    bson_t *query = NULL;
     bson_t *opts = NULL;
     bson_error_t error;
     const bson_t *document;
@@ -38,19 +60,17 @@ int ogs_dbi_session_data(
 
     ogs_session_t *session = NULL;
 
+    ogs_assert(collection);
+    ogs_assert(query);
     ogs_assert(supi);
     ogs_assert(dnn);
     ogs_assert(session_data);
 
-    query = ogs_dbi_subscriber_query(supi);
-    if (!query)
-        return OGS_ERROR;
-
 #if MONGOC_CHECK_VERSION(1, 5, 0)
     cursor = mongoc_collection_find_with_opts(
-            ogs_mongoc()->collection.subscriber, query, NULL, NULL);
+            collection, query, NULL, NULL);
 #else
-    cursor = mongoc_collection_find(ogs_mongoc()->collection.subscriber,
+    cursor = mongoc_collection_find(collection,
             MONGOC_QUERY_NONE, 0, 0, 0, query, NULL, NULL);
 #endif
 

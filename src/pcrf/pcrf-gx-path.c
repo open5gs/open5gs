@@ -19,6 +19,7 @@
 
 #include "pcrf-context.h"
 #include "pcrf-fd-path.h"
+#include "pcrf-policy.h"
 
 struct rx_sess_state {
     ogs_lnode_t         node;
@@ -38,6 +39,9 @@ struct sess_state {
 
     char        *imsi_bcd;
     char        *apn;
+
+    char        *msisdn_bcd;            /* policy_engine */
+    pcrf_policy_req_t policy_req;       /* policy_engine */
 
 ED3(uint8_t     ipv4:1;,
     uint8_t     ipv6:1;,
@@ -223,6 +227,8 @@ static void state_cleanup(struct sess_state *sess_data, os0_t sid, void *opaque)
 
     if (sess_data->imsi_bcd)
         ogs_free(sess_data->imsi_bcd);
+    if (sess_data->msisdn_bcd)
+        ogs_free(sess_data->msisdn_bcd);
     if (sess_data->apn)
         ogs_free(sess_data->apn);
 
@@ -532,7 +538,19 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Get IMSI + APN */
-    ret = fd_msg_search_avp(qry, ogs_diam_subscription_id, &avp);
+    if (pcrf_policy_conf()->enabled) {
+        /* every Subscription-Id, serving PLMN and requested QoS */
+        rv = pcrf_policy_parse_ccr(qry, &sess_data->imsi_bcd,
+                &sess_data->msisdn_bcd, &sess_data->policy_req);
+        if (rv != OGS_OK) {
+            ogs_error("policy_engine: cannot parse CCR");
+            error_occurred = 1;
+            goto out;
+        }
+        ret = 0;
+        avp = NULL;     /* skip the single Subscription-Id parser below */
+    } else
+        ret = fd_msg_search_avp(qry, ogs_diam_subscription_id, &avp);
     if (ret != 0) {
         ogs_error("Failed to search Subscription-Id AVP");
         error_occurred = 1;
@@ -666,7 +684,12 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
     }
 
     /* Retrieve QoS Data from Database */
-    rv = pcrf_db_qos_data(
+    if (pcrf_policy_conf()->enabled)
+        rv = pcrf_policy_session_data(sess_data->imsi_bcd,
+                sess_data->msisdn_bcd, sess_data->apn, &sess_data->policy_req,
+                &gx_message.session_data);
+    else
+        rv = pcrf_db_qos_data(
             sess_data->imsi_bcd, sess_data->apn, &gx_message.session_data);
     if (rv != OGS_OK) {
         ogs_warn("Cannot get data for IMSI(%s)+APN(%s)",

@@ -18,6 +18,7 @@
  */
 
 #include "pcrf-context.h"
+#include "pcrf-policy.h"
 #include "pcrf-fd-path.h"
 #include "pcrf-sm.h"
 #include "metrics.h"
@@ -79,6 +80,7 @@ void pcrf_terminate(void)
     pcrf_fd_final();
 
     if (ogs_app()->db_uri) {
+        pcrf_policy_final();
         ogs_dbi_final();
     }
 
