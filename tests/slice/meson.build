@@ -29,7 +29,7 @@ test5gc_slice_exe = executable('slice',
     c_args : testunit_core_cc_flags,
     dependencies : libtest5gc_dep)
 
-test('slice',
-    test5gc_slice_exe,
-    is_parallel : false,
-    suite: ['slice', '5gc'])
+integration_tests += [
+    ['slice', test5gc_slice_exe, [],
+        ['slice', '5gc'], test_5gc_runtime],
+]

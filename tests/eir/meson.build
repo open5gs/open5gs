@@ -14,22 +14,13 @@ testapp_eir_exe = executable('eir',
     c_args : testunit_core_cc_flags,
     dependencies : [libtestapp_dep, libcurl_dep])
 
-test('eir-4g', testapp_eir_exe,
-    args : ['attach-test'],
-    is_parallel : false,
-    suite : ['eir', 'epc'])
-
-test('eir-5g', testapp_eir_exe,
-    args : ['dbi-test', 'service-test', 'registration-test'],
-    is_parallel : false,
-    suite : ['eir', '5gc'])
-
-test('eir-s13', testapp_eir_exe,
-    args : ['epc-guti-test'],
-    is_parallel : false,
-    suite : ['eir', 'epc'])
-
-test('eir-n5g', testapp_eir_exe,
-    args : ['amf-guti-test'],
-    is_parallel : false,
-    suite : ['eir', '5gc'])
+integration_tests += [
+    ['eir-4g', testapp_eir_exe, ['attach-test'],
+        ['eir', 'epc'], test_app_runtime],
+    ['eir-5g', testapp_eir_exe, ['dbi-test', 'service-test', 'registration-test'],
+        ['eir', '5gc'], test_app_runtime],
+    ['eir-s13', testapp_eir_exe, ['epc-guti-test'],
+        ['eir', 'epc'], test_app_runtime],
+    ['eir-n5g', testapp_eir_exe, ['amf-guti-test'],
+        ['eir', '5gc'], test_app_runtime],
+]

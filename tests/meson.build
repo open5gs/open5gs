@@ -16,6 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 testinc = include_directories('.')
+integration_tests = []
 
 subdir('core')
 subdir('crypt')
@@ -36,3 +37,18 @@ subdir('310014')
 subdir('handover')
 subdir('non3gpp')
 subdir('transfer')
+
+foreach integration_test : integration_tests
+    if meson.version().version_compare('>=0.46.0')
+        test(integration_test[0], integration_test[1],
+            args : integration_test[2],
+            suite : integration_test[3],
+            depends : integration_test[4],
+            is_parallel : false)
+    else
+        test(integration_test[0], integration_test[1],
+            args : integration_test[2],
+            suite : integration_test[3],
+            is_parallel : false)
+    endif
+endforeach

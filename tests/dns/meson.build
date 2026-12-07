@@ -29,6 +29,9 @@ testapp_dns_exe = executable('dns',
     c_args : testunit_core_cc_flags,
     dependencies : libtestepc_dep)
 
-test('dns', testapp_dns_exe, is_parallel : false, suite: ['dns', 'epc'])
+integration_tests += [
+    ['dns', testapp_dns_exe, [],
+        ['dns', 'epc'], test_epc_runtime],
+]
 
 endif

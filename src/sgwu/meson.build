@@ -51,7 +51,7 @@ sgwu_sources = files('''
     ../main.c
 '''.split())
 
-executable('open5gs-sgwud',
+sgwu_exe = executable('open5gs-sgwud',
     sources : sgwu_sources,
     c_args : '-DDEFAULT_CONFIG_FILENAME="@0@/sgwu.yaml"'.format(open5gs_sysconfdir),
     include_directories : srcinc,

@@ -101,3 +101,22 @@ executable('app',
     c_args : libtestapp_cc_args,
     include_directories : srcinc,
     dependencies : libtestapp_dep)
+
+# These daemons and modules are opened at runtime, outside the link graph.
+test_diameter_extensions = freeDiameter_proj.get_variable(
+    'fd_dictionary_extension_targets', []) + freeDiameter_proj.get_variable(
+    'fd_dcca_3gpp_extension_targets', [])
+test_epc_daemons = [
+    hss_exe, eir_exe, pcrf_exe, upf_exe,
+    sgwu_exe, smf_exe, sgwc_exe, mme_exe,
+]
+test_5gc_daemons = [
+    nrf_exe, scp_exe, sepp_exe, upf_exe, smf_exe, amf_exe, ausf_exe,
+    udm_exe, pcf_exe, nssf_exe, bsf_exe, udr_exe, eir_exe,
+]
+test_epc_runtime = test_epc_daemons + test_diameter_extensions
+test_5gc_runtime = test_5gc_daemons + test_diameter_extensions
+test_app_runtime = test_epc_runtime + [
+    nrf_exe, scp_exe, sepp_exe, amf_exe, ausf_exe,
+    udm_exe, pcf_exe, nssf_exe, bsf_exe, udr_exe,
+]

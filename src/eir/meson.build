@@ -46,7 +46,7 @@ eir_sources = files('''
     ../main.c
 '''.split())
 
-executable('open5gs-eird',
+eir_exe = executable('open5gs-eird',
     sources : eir_sources,
     c_args : '-DDEFAULT_CONFIG_FILENAME="@0@/eir.yaml"'.format(open5gs_sysconfdir),
     include_directories : srcinc,

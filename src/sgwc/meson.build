@@ -57,7 +57,7 @@ sgwc_sources = files('''
     ../main.c
 '''.split())
 
-executable('open5gs-sgwcd',
+sgwc_exe = executable('open5gs-sgwcd',
     sources : sgwc_sources,
     c_args : '-DDEFAULT_CONFIG_FILENAME="@0@/sgwc.yaml"'.format(open5gs_sysconfdir),
     include_directories : srcinc,

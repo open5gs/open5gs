@@ -36,4 +36,7 @@ testapp_volte_exe = executable('volte',
         '-DFD_EXT_DIR="@0@"'.format(build_subprojects_freeDiameter_extensions_dir)],
     dependencies : libtestepc_dep)
 
-test('volte', testapp_volte_exe, is_parallel : false, suite: ['volte', 'epc'])
+integration_tests += [
+    ['volte', testapp_volte_exe, [],
+        ['volte', 'epc'], test_epc_runtime],
+]

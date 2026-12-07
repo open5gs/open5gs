@@ -92,6 +92,7 @@ export DEBEMAIL='acetcom@gmail.com'
   $ cat configs/systemd/open5gs-scpd.service.in
   $ cat configs/logrotate/open5gs.in
   $ cat configs/newsyslog/open5gs.conf.in
+  $ cat tests/app/meson.build
   ```
 
 * Upload OpenBuildService

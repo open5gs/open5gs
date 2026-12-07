@@ -29,7 +29,7 @@ test5gc_vonr_exe = executable('vonr',
     c_args : testunit_core_cc_flags,
     dependencies : libtest5gc_dep)
 
-test('vonr',
-    test5gc_vonr_exe,
-    is_parallel : false,
-    suite: ['vonr', '5gc'])
+integration_tests += [
+    ['vonr', test5gc_vonr_exe, [],
+        ['vonr', '5gc'], test_5gc_runtime],
+]

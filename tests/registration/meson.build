@@ -36,7 +36,7 @@ test5gc_registration_exe = executable('registration',
     c_args : testunit_core_cc_flags,
     dependencies : libtest5gc_dep)
 
-test('registration',
-    test5gc_registration_exe,
-    is_parallel : false,
-    suite: ['registration', '5gc'])
+integration_tests += [
+    ['registration', test5gc_registration_exe, [],
+        ['registration', '5gc'], test_5gc_runtime],
+]

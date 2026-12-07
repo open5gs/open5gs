@@ -35,4 +35,7 @@ testapp_non3gpp_exe = executable('non3gpp',
         '-DFD_EXT_DIR="@0@"'.format(build_subprojects_freeDiameter_extensions_dir)],
     dependencies : libtestepc_dep)
 
-test('non3gpp', testapp_non3gpp_exe, is_parallel : false, suite: ['non3gpp', 'epc'])
+integration_tests += [
+    ['non3gpp', testapp_non3gpp_exe, [],
+        ['non3gpp', 'epc'], test_epc_runtime],
+]
