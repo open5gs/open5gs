@@ -35,7 +35,6 @@
 #include "mme-s6a-handler.h"
 #include "mme-s13-handler.h"
 #include "mme-path.h"
-#include "mme-dns.h"
 
 static mme_ue_t *bind_ue_to_new_s1_connection(enb_ue_t *enb_ue,
         const ogs_nas_eps_message_t *message, ogs_nas_security_header_type_t h,
@@ -943,10 +942,6 @@ cleanup:
             ogs_error("Unknown timer[%s:%d]",
                     mme_timer_get_name(e->timer_id), e->timer_id);
         }
-        break;
-
-    case MME_EVENT_DNS_RESOLVED:
-        mme_dns_handle_resolved(e);
         break;
 
     case MME_EVENT_GN_MESSAGE:

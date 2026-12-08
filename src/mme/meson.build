@@ -15,9 +15,6 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-libcares_dep = dependency('libcares', required : false)
-libmme_c_args = []
-
 libmme_sources = files('''
     mme-event.h
     mme-timer.h
@@ -47,8 +44,6 @@ libmme_sources = files('''
     sbc-handler.h
     mme-sm.h
     mme-path.h
-    mme-dns-select.h
-    mme-dns.h
     metrics.h
 
     mme-init.c
@@ -84,7 +79,6 @@ libmme_sources = files('''
     mme-s11-handler.c
     mme-sm.c
     mme-path.c
-    mme-dns-select.c
     sbc-handler.c
     metrics.c
     enb-info.c
@@ -92,14 +86,8 @@ libmme_sources = files('''
     ../../lib/metrics/prometheus/json_pager.c
 '''.split())
 
-if libcares_dep.found()
-    libmme_sources += files('mme-dns.c')
-    libmme_c_args += '-DMME_HAVE_CARES=1'
-endif
-
 libmme = static_library('mme',
     sources : libmme_sources,
-    c_args : libmme_c_args,
     dependencies : [libmetrics_dep,
                     libsctp_dep,
                     libs1ap_dep,
@@ -107,8 +95,7 @@ libmme = static_library('mme',
                     libdiameter_s6a_dep,
                     libdiameter_s13_dep,
                     libgtp_dep,
-                    libsbi_dep,
-                    libcares_dep],
+                    libsbi_dep],
     install : false)
 
 libmme_dep = declare_dependency(
@@ -120,8 +107,7 @@ libmme_dep = declare_dependency(
                     libdiameter_s6a_dep,
                     libdiameter_s13_dep,
                     libsbi_dep,
-                    libgtp_dep,
-                    libcares_dep])
+                    libgtp_dep])
 
 mme_sources = files('''
     app-init.c

@@ -27,7 +27,6 @@
 #include "s1ap-handler.h"
 #include "mme-sm.h"
 #include "mme-gtp-path.h"
-#include "mme-dns.h"
 
 static mme_context_t self;
 static ogs_diam_config_t g_diam_conf;
@@ -218,15 +217,6 @@ static int mme_context_prepare(void)
     self.time.t3396.value = 720;
     /* Set the default T3412 to 9 minutes for backward compatibility. */
     self.time.t3412.value = 540;
-
-    /* DNS-based SGW/PGW selection defaults (inactive until `mme.dns`
-     * is present in the configuration file) */
-    self.dns.enabled = false;
-    self.dns.timeout = 2;
-    self.dns.retries = 2;
-    self.dns.protocol = 0;      /* MME_DNS_PROTO_AUTO */
-    self.dns.cache_ttl = 60;
-    self.dns.guard_timeout = 3000;
 
     self.eir.unknown_action     = OGS_EIR_ACTION_ALLOW;
     self.eir.failure_action     = OGS_EIR_ACTION_ALLOW;
@@ -3012,141 +3002,6 @@ int mme_context_parse_config(void)
                     }
                 } else if (!strcmp(mme_key, "metrics")) {
                     /* handle config in metrics library */
-                } else if (!strcmp(mme_key, "dns")) {
-#ifndef MME_HAVE_CARES
-                    ogs_error("`mme.dns` is configured, but this MME was "
-                            "built without c-ares support");
-                    return OGS_ERROR;
-#else
-                    ogs_yaml_iter_t dns_iter;
-                    ogs_yaml_iter_recurse(&mme_iter, &dns_iter);
-                    self.dns.enabled = true;
-                    while (ogs_yaml_iter_next(&dns_iter)) {
-                        const char *dns_key = ogs_yaml_iter_key(&dns_iter);
-                        if (!dns_key) {
-                            ogs_error("Invalid key in mme.dns");
-                            return OGS_ERROR;
-                        }
-                        if (!strcmp(dns_key, "server")) {
-                            ogs_yaml_iter_t server_array, server_iter;
-                            ogs_yaml_iter_recurse(&dns_iter, &server_array);
-                            do {
-                                const char *address = NULL;
-                                uint16_t port = 53;
-
-                                if (ogs_yaml_iter_type(&server_array) ==
-                                        YAML_MAPPING_NODE) {
-                                    memcpy(&server_iter, &server_array,
-                                            sizeof(ogs_yaml_iter_t));
-                                } else if (ogs_yaml_iter_type(&server_array) ==
-                                        YAML_SEQUENCE_NODE) {
-                                    if (!ogs_yaml_iter_next(&server_array))
-                                        break;
-                                    ogs_yaml_iter_recurse(
-                                            &server_array, &server_iter);
-                                } else if (ogs_yaml_iter_type(&server_array) ==
-                                        YAML_SCALAR_NODE) {
-                                    break;
-                                } else
-                                    ogs_assert_if_reached();
-
-                                while (ogs_yaml_iter_next(&server_iter)) {
-                                    const char *server_key =
-                                        ogs_yaml_iter_key(&server_iter);
-                                    if (!server_key) {
-                                        ogs_error("Invalid key in "
-                                                "mme.dns.server");
-                                        return OGS_ERROR;
-                                    }
-                                    if (!strcmp(server_key, "address")) {
-                                        address =
-                                            ogs_yaml_iter_value(&server_iter);
-                                        if (!address) {
-                                            ogs_error("Cannot read "
-                                                    "mme.dns.server.address");
-                                            return OGS_ERROR;
-                                        }
-                                    } else if (!strcmp(server_key, "port")) {
-                                        const char *v =
-                                            ogs_yaml_iter_value(&server_iter);
-                                        if (!v) {
-                                            ogs_error("Cannot read "
-                                                    "mme.dns.server.port");
-                                            return OGS_ERROR;
-                                        }
-                                        port = atoi(v);
-                                    } else
-                                        ogs_warn("unknown key `%s`",
-                                                server_key);
-                                }
-
-                                if (address &&
-                                    self.dns.num_of_server <
-                                        MME_DNS_MAX_SERVER) {
-                                    self.dns.server[
-                                        self.dns.num_of_server].address =
-                                            address;
-                                    self.dns.server[
-                                        self.dns.num_of_server].port = port;
-                                    self.dns.num_of_server++;
-                                }
-                            } while (ogs_yaml_iter_type(&server_array) ==
-                                    YAML_SEQUENCE_NODE);
-                        } else if (!strcmp(dns_key, "timeout")) {
-                            const char *v = ogs_yaml_iter_value(&dns_iter);
-                            if (!v) {
-                                ogs_error("Cannot read mme.dns.timeout");
-                                return OGS_ERROR;
-                            }
-                            self.dns.timeout = atoi(v);
-                        } else if (!strcmp(dns_key, "retries")) {
-                            const char *v = ogs_yaml_iter_value(&dns_iter);
-                            if (!v) {
-                                ogs_error("Cannot read mme.dns.retries");
-                                return OGS_ERROR;
-                            }
-                            self.dns.retries = atoi(v);
-                        } else if (!strcmp(dns_key, "cache_ttl")) {
-                            const char *v = ogs_yaml_iter_value(&dns_iter);
-                            if (!v) {
-                                ogs_error("Cannot read mme.dns.cache_ttl");
-                                return OGS_ERROR;
-                            }
-                            self.dns.cache_ttl = atoi(v);
-                        } else if (!strcmp(dns_key, "guard_timeout")) {
-                            const char *v = ogs_yaml_iter_value(&dns_iter);
-                            if (!v) {
-                                ogs_error("Cannot read mme.dns.guard_timeout");
-                                return OGS_ERROR;
-                            }
-                            self.dns.guard_timeout = atoi(v);
-                        } else if (!strcmp(dns_key, "protocol")) {
-                            const char *v = ogs_yaml_iter_value(&dns_iter);
-                            if (!v) {
-                                ogs_error("Cannot read mme.dns.protocol");
-                                return OGS_ERROR;
-                            }
-                            if (!strcmp(v, "auto"))
-                                self.dns.protocol = 0;
-                            else if (!strcmp(v, "s5"))
-                                self.dns.protocol = 1;
-                            else if (!strcmp(v, "s8"))
-                                self.dns.protocol = 2;
-                            else {
-                                ogs_error("unknown mme.dns.protocol "
-                                        "`%s` (auto|s5|s8)", v);
-                                return OGS_ERROR;
-                            }
-                        } else
-                            ogs_warn("unknown key `%s`", dns_key);
-                    }
-
-                    if (self.dns.num_of_server == 0) {
-                        ogs_error("`mme.dns` is configured "
-                                "without any `server`");
-                        return OGS_ERROR;
-                    }
-#endif /* MME_HAVE_CARES */
                 } else if (!strcmp(mme_key, "emergency")) {
                     ogs_yaml_iter_t emerg_iter;
                     ogs_yaml_iter_recurse(&mme_iter, &emerg_iter);
@@ -5472,10 +5327,6 @@ mme_sess_t *mme_sess_add(mme_ue_t *mme_ue, uint8_t pti)
 
     sess->mme_ue_id = mme_ue->id;
     sess->pti = pti;
-    /* Explicit for clarity: OGS_INVALID_POOL_ID happens to be 0, so the
-     * pool calloc already guarantees this, but the DNS selection code
-     * depends on it and must not break if the constant ever changes. */
-    sess->dns_id = OGS_INVALID_POOL_ID;
 
     bearer = mme_bearer_add(sess);
     if (!bearer) {
@@ -5508,8 +5359,6 @@ void mme_sess_remove(mme_sess_t *sess)
     OGS_NAS_CLEAR_DATA(&sess->ue_epco);
     OGS_TLV_CLEAR_DATA(&sess->pgw_pco);
     OGS_TLV_CLEAR_DATA(&sess->pgw_epco);
-
-    mme_dns_sess_clear(sess);
 
     mme_sess_set_session(sess, NULL);
 

@@ -26,7 +26,6 @@
 #include "s1ap-path.h"
 #include "mme-s11-build.h"
 #include "mme-sm.h"
-#include "mme-dns.h"
 
 static void _gtpv1v2_c_recv_cb(short when, ogs_socket_t fd, void *data)
 {
@@ -166,10 +165,6 @@ static void timeout(ogs_gtp_xact_t *xact, void *data)
     ogs_assert(mme_ue);
     enb_ue = enb_ue_find_by_id(mme_ue->enb_ue_id);
 
-    if (type == OGS_GTP2_CREATE_SESSION_REQUEST_TYPE &&
-        mme_dns_retry_on_gtp_timeout(sess))
-        return;
-
     switch (type) {
     case OGS_GTP2_DELETE_SESSION_REQUEST_TYPE:
         if (xact->delete_action ==
@@ -271,26 +266,7 @@ void mme_gtp_close(void)
     ogs_socknode_remove_all(&ogs_gtp_self()->gtpc_list6);
 }
 
-/*
- * NOTE: OGS_OK does not guarantee that the CSR has been sent.
- * With DNS-based selection enabled the request may be deferred until
- * MME_EVENT_DNS_RESOLVED; callers asserting on OGS_OK (e.g. inside
- * ogs_assert(OGS_OK == ...)) rely on this and MUST NOT expect a GTP
- * transaction to exist on return.
- */
 int mme_gtp_send_create_session_request(
-        enb_ue_t *enb_ue, mme_sess_t *sess, int create_action)
-{
-    if (mme_dns_enabled()) {
-        int rc = mme_dns_prepare(enb_ue, sess, create_action);
-        if (rc == MME_DNS_DEFERRED)
-            return OGS_OK;  /* CSR is sent on MME_EVENT_DNS_RESOLVED */
-    }
-    return mme_gtp_send_create_session_request_now(
-            enb_ue, sess, create_action);
-}
-
-int mme_gtp_send_create_session_request_now(
         enb_ue_t *enb_ue, mme_sess_t *sess, int create_action)
 {
     int rv;

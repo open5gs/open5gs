@@ -30,7 +30,6 @@ testunit_unit_sources = files('''
     nrf-timer-test.c
     nnrf-subscription-test.c
     crash-test.c
-    mme-dns-select-test.c
     mme-s13-test.c
     mme-apn-test.c
     mme-attach-test.c
