@@ -850,12 +850,15 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
                 pdr->outer_header_removal_len);
     }
 
+    /* Create PDR and the individual Create IEs must use the same
+     * session entries so that the PDR references remain valid. */
     pdr->far = NULL;
 
     if (message->far_id.presence) {
         far = ogs_pfcp_far_find_or_add(sess, message->far_id.u32);
         if (!far) {
-            ogs_error("ogs_pfcp_far_find_or_add() failed");
+            ogs_error("Create PDR: Cannot allocate FAR-ID[%u] "
+                    "for PDR-ID[%u]", message->far_id.u32, pdr->id);
             *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
             *offending_ie_value = OGS_PFCP_FAR_ID_TYPE;
             return NULL;
@@ -870,12 +873,13 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
         if (message->urr_id[i].presence) {
             urr = ogs_pfcp_urr_find_or_add(sess, message->urr_id[i].u32);
             if (!urr) {
-                ogs_error("ogs_pfcp_urr_find_or_add() failed");
+                ogs_error("Create PDR: Cannot allocate URR-ID[%u] "
+                        "for PDR-ID[%u]", message->urr_id[i].u32, pdr->id);
                 *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
                 *offending_ie_value = OGS_PFCP_URR_ID_TYPE;
                 return NULL;
             }
-            ogs_pfcp_pdr_associate_urr(pdr,urr);
+            ogs_pfcp_pdr_associate_urr(pdr, urr);
         }
     }
 
@@ -884,7 +888,8 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
     if (message->qer_id.presence) {
         qer = ogs_pfcp_qer_find_or_add(sess, message->qer_id.u32);
         if (!qer) {
-            ogs_error("ogs_pfcp_qer_find_or_add() failed");
+            ogs_error("Create PDR: Cannot allocate QER-ID[%u] "
+                    "for PDR-ID[%u]", message->qer_id.u32, pdr->id);
             *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
             *offending_ie_value = OGS_PFCP_QER_ID_TYPE;
             return NULL;
@@ -1277,10 +1282,11 @@ bool ogs_pfcp_handle_remove_pdr(ogs_pfcp_sess_t *sess,
         return false;
     }
 
+    /* An absent rule already satisfies Remove. Returning false here
+     * would skip subsequent Remove IEs in the same request. */
     pdr = ogs_pfcp_pdr_find(sess, message->pdr_id.u16);
     if (!pdr) {
-        ogs_warn("Unknown PDR-ID[%d] in Remove PDR (already removed?)",
-                message->pdr_id.u16);
+        ogs_warn("Remove PDR: PDR-ID[%u] not found", message->pdr_id.u16);
         return true;
     }
 
@@ -1370,6 +1376,8 @@ ogs_pfcp_far_t *ogs_pfcp_handle_create_far(ogs_pfcp_sess_t *sess,
         ogs_pfcp_tlv_create_far_t *message,
         uint8_t *cause_value, uint8_t *offending_ie_value)
 {
+    ogs_pfcp_tlv_forwarding_parameters_t *params;
+    ogs_pfcp_far_id_t far_id;
     ogs_pfcp_far_t *far = NULL;
 
     ogs_assert(message);
@@ -1384,12 +1392,14 @@ ogs_pfcp_far_t *ogs_pfcp_handle_create_far(ogs_pfcp_sess_t *sess,
         *offending_ie_value = OGS_PFCP_FAR_ID_TYPE;
         return NULL;
     }
+    far_id = message->far_id.u32;
 
-    far = ogs_pfcp_far_find_or_add(sess, message->far_id.u32);
+    far = ogs_pfcp_far_find_or_add(sess, far_id);
     if (!far) {
-        ogs_error("Cannot allocate FAR-ID[%d]", message->far_id.u32);
         *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
         *offending_ie_value = OGS_PFCP_FAR_ID_TYPE;
+        ogs_error("Create FAR: Cannot allocate FAR-ID[%u] Cause[%u]",
+                far_id, *cause_value);
         return NULL;
     }
 
@@ -1402,52 +1412,39 @@ ogs_pfcp_far_t *ogs_pfcp_handle_create_far(ogs_pfcp_sess_t *sess,
 
     far->apply_action = message->apply_action.u16;
 
-    far->dst_if = 0;
-    far->dst_if_type_presence = false;
-    memset(&far->outer_header_creation, 0, sizeof(far->outer_header_creation));
-    far->outer_header_creation_len = 0;
+    /* Create replaces the forwarding parameters, including omitted IEs. */
+    params = &message->forwarding_parameters;
+    far->dst_if = params->presence && params->destination_interface.presence ?
+        params->destination_interface.u8 : 0;
+    far->dst_if_type_presence =
+        params->presence && params->destination_interface_type.presence;
+    far->dst_if_type = far->dst_if_type_presence ?
+        params->destination_interface_type.u8 : 0;
 
     if (far->dnn) {
         ogs_free(far->dnn);
         far->dnn = NULL;
     }
+    if (params->presence && params->network_instance.presence) {
+        char dnn[OGS_MAX_DNN_LEN+1];
 
-    if (message->forwarding_parameters.presence) {
-        if (message->forwarding_parameters.destination_interface.presence) {
-            far->dst_if =
-                message->forwarding_parameters.destination_interface.u8;
+        if (ogs_fqdn_parse(dnn, params->network_instance.data,
+                    ogs_min(params->network_instance.len,
+                        OGS_MAX_DNN_LEN)) > 0) {
+            far->dnn = ogs_strdup(dnn);
+            ogs_assert(far->dnn);
+        } else {
+            ogs_error("Invalid forwarding_parameters.network_instance");
         }
+    }
 
-        if (message->forwarding_parameters.destination_interface_type.
-                presence) {
-            far->dst_if_type_presence = true;
-            far->dst_if_type = message->forwarding_parameters.
-                destination_interface_type.u8;
-        }
-
-        if (message->forwarding_parameters.network_instance.presence) {
-            char dnn[OGS_MAX_DNN_LEN+1];
-
-            if (ogs_fqdn_parse(dnn,
-                message->forwarding_parameters.network_instance.data,
-                ogs_min(message->forwarding_parameters.network_instance.len,
-                    OGS_MAX_DNN_LEN)) > 0) {
-                far->dnn = ogs_strdup(dnn);
-                ogs_assert(far->dnn);
-            } else {
-                ogs_error("Invalid forwarding_parameters.network_instance");
-            }
-        }
-
-        if (message->forwarding_parameters.outer_header_creation.presence) {
-            ogs_pfcp_tlv_outer_header_creation_t *outer_header_creation =
-                &message->forwarding_parameters.outer_header_creation;
-
-            if (parse_outer_header_creation(
-                        &far->outer_header_creation, outer_header_creation,
-                        cause_value, offending_ie_value) == false)
-                return NULL;
-        }
+    memset(&far->outer_header_creation, 0, sizeof(far->outer_header_creation));
+    far->outer_header_creation_len = 0;
+    if (params->presence && params->outer_header_creation.presence) {
+        if (!parse_outer_header_creation(&far->outer_header_creation,
+                    &params->outer_header_creation,
+                    cause_value, offending_ie_value))
+            return NULL;
     }
 
     ogs_info("Apply Create FAR: FAR-ID[%u]", far->id);
@@ -1628,8 +1625,7 @@ bool ogs_pfcp_handle_remove_far(ogs_pfcp_sess_t *sess,
 
     far = ogs_pfcp_far_find(sess, message->far_id.u32);
     if (!far) {
-        ogs_warn("Unknown FAR-ID[%d] in Remove FAR (already removed?)",
-                message->far_id.u32);
+        ogs_warn("Remove FAR: FAR-ID[%u] not found", message->far_id.u32);
         return true;
     }
 
@@ -1660,6 +1656,7 @@ ogs_pfcp_qer_t *ogs_pfcp_handle_create_qer(ogs_pfcp_sess_t *sess,
         uint8_t *cause_value, uint8_t *offending_ie_value)
 {
     int rv;
+    ogs_pfcp_qer_id_t qer_id;
     ogs_pfcp_qer_t *qer = NULL;
 
     ogs_assert(message);
@@ -1674,12 +1671,14 @@ ogs_pfcp_qer_t *ogs_pfcp_handle_create_qer(ogs_pfcp_sess_t *sess,
         *offending_ie_value = OGS_PFCP_QER_ID_TYPE;
         return NULL;
     }
+    qer_id = message->qer_id.u32;
 
-    qer = ogs_pfcp_qer_find_or_add(sess, message->qer_id.u32);
+    qer = ogs_pfcp_qer_find_or_add(sess, qer_id);
     if (!qer) {
-        ogs_error("Cannot allocate QER-ID[%d]", message->qer_id.u32);
         *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
         *offending_ie_value = OGS_PFCP_QER_ID_TYPE;
+        ogs_error("Create QER: Cannot allocate QER-ID[%u] Cause[%u]",
+                qer_id, *cause_value);
         return NULL;
     }
 
@@ -1797,8 +1796,7 @@ bool ogs_pfcp_handle_remove_qer(ogs_pfcp_sess_t *sess,
 
     qer = ogs_pfcp_qer_find(sess, message->qer_id.u32);
     if (!qer) {
-        ogs_warn("Unknown QER-ID[%d] in Remove QER (already removed?)",
-                message->qer_id.u32);
+        ogs_warn("Remove QER: QER-ID[%u] not found", message->qer_id.u32);
         return true;
     }
 
@@ -1887,6 +1885,7 @@ ogs_pfcp_urr_t *ogs_pfcp_handle_create_urr(ogs_pfcp_sess_t *sess,
         uint8_t *cause_value, uint8_t *offending_ie_value)
 {
     int16_t decoded;
+    ogs_pfcp_urr_id_t urr_id;
     ogs_pfcp_urr_t *urr = NULL;
 
     ogs_assert(message);
@@ -1901,27 +1900,25 @@ ogs_pfcp_urr_t *ogs_pfcp_handle_create_urr(ogs_pfcp_sess_t *sess,
         *offending_ie_value = OGS_PFCP_URR_ID_TYPE;
         return NULL;
     }
+    urr_id = message->urr_id.u32;
 
-    /* Validate the URR-ID range before storing it: a Create URR without a
-     * Create PDR bypasses the check in ogs_pfcp_handle_create_pdr(), and
-     * find_or_add() below stores the raw wire value as-is. An out-of-range
-     * id would later abort the process in the usage report path which
-     * asserts ids within 1..OGS_MAX_NUM_OF_URR on session deletion. */
-    if (!(message->urr_id.u32 > 0 &&
-            message->urr_id.u32 <= OGS_MAX_NUM_OF_URR)) {
+    /* A standalone Create URR bypasses the range check in Create PDR.
+     * Usage reporting on session deletion requires an ID in this range. */
+    if (urr_id == 0 || urr_id > OGS_MAX_NUM_OF_URR) {
         ogs_error("Invalid URR-ID %u (valid range: 1..%d) "
                 "in PFCP message",
-                message->urr_id.u32, OGS_MAX_NUM_OF_URR);
+                urr_id, OGS_MAX_NUM_OF_URR);
         *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
         *offending_ie_value = OGS_PFCP_URR_ID_TYPE;
         return NULL;
     }
 
-    urr = ogs_pfcp_urr_find_or_add(sess, message->urr_id.u32);
+    urr = ogs_pfcp_urr_find_or_add(sess, urr_id);
     if (!urr) {
-        ogs_error("Cannot allocate URR-ID[%d]", message->urr_id.u32);
         *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
         *offending_ie_value = OGS_PFCP_URR_ID_TYPE;
+        ogs_error("Create URR: Cannot allocate URR-ID[%u] Cause[%u]",
+                urr_id, *cause_value);
         return NULL;
     }
 
@@ -1944,24 +1941,10 @@ ogs_pfcp_urr_t *ogs_pfcp_handle_create_urr(ogs_pfcp_sess_t *sess,
     urr->rep_triggers.reptri_6 = (message->reporting_triggers.u24 >> 8) & 0xFF;
     urr->rep_triggers.reptri_7 = message->reporting_triggers.u24 & 0xFF;
 
-    /* Clear optional/presence-driven fields to prevent stale state
-     * when find_or_add() returns an already-existing URR */
-    urr->meas_period = 0;
-    memset(&urr->vol_threshold, 0, sizeof(urr->vol_threshold));
-    memset(&urr->vol_quota, 0, sizeof(urr->vol_quota));
-    urr->event_threshold = 0;
-    urr->event_quota = 0;
-    urr->time_threshold = 0;
-    urr->time_quota = 0;
-    urr->quota_holding_time = 0;
-    memset(&urr->dropped_dl_traffic_threshold, 0,
-            sizeof(urr->dropped_dl_traffic_threshold));
-    urr->quota_validity_time = 0;
-    memset(&urr->meas_info, 0, sizeof(urr->meas_info));
-
-    if (message->measurement_period.presence) {
-        urr->meas_period = message->measurement_period.u32;
-    }
+    /* Create supplies the complete configuration. An omitted or
+     * inapplicable measurement must not retain a previous value. */
+    urr->meas_period = message->measurement_period.presence ?
+        message->measurement_period.u32 : 0;
 
     if (message->volume_threshold.presence &&
         (urr->meas_method & OGS_PFCP_MEASUREMENT_METHOD_VOLUME)) {
@@ -1973,6 +1956,8 @@ ogs_pfcp_urr_t *ogs_pfcp_handle_create_urr(ogs_pfcp_sess_t *sess,
             *offending_ie_value = OGS_PFCP_VOLUME_THRESHOLD_TYPE;
             return NULL;
         }
+    } else {
+        memset(&urr->vol_threshold, 0, sizeof(urr->vol_threshold));
     }
 
     if (message->volume_quota.presence &&
@@ -1985,31 +1970,24 @@ ogs_pfcp_urr_t *ogs_pfcp_handle_create_urr(ogs_pfcp_sess_t *sess,
             *offending_ie_value = OGS_PFCP_VOLUME_QUOTA_TYPE;
             return NULL;
         }
+    } else {
+        memset(&urr->vol_quota, 0, sizeof(urr->vol_quota));
     }
 
-    if (message->event_threshold.presence &&
-        (urr->meas_method & OGS_PFCP_MEASUREMENT_METHOD_EVENT)) {
-        urr->event_threshold = message->event_threshold.u32;
-    }
-
-    if (message->event_quota.presence &&
-        (urr->meas_method & OGS_PFCP_MEASUREMENT_METHOD_EVENT)) {
-        urr->event_quota = message->event_quota.u32;
-    }
-
-    if (message->time_threshold.presence &&
-        (urr->meas_method & OGS_PFCP_MEASUREMENT_METHOD_DURATION)) {
-        urr->time_threshold = message->time_threshold.u32;
-    }
-
-    if (message->time_quota.presence &&
-        (urr->meas_method & OGS_PFCP_MEASUREMENT_METHOD_DURATION)) {
-        urr->time_quota = message->time_quota.u32;
-    }
-
-    if (message->quota_holding_time.presence) {
-        urr->quota_holding_time = message->quota_holding_time.u32;
-    }
+    urr->event_threshold = message->event_threshold.presence &&
+        (urr->meas_method & OGS_PFCP_MEASUREMENT_METHOD_EVENT) ?
+        message->event_threshold.u32 : 0;
+    urr->event_quota = message->event_quota.presence &&
+        (urr->meas_method & OGS_PFCP_MEASUREMENT_METHOD_EVENT) ?
+        message->event_quota.u32 : 0;
+    urr->time_threshold = message->time_threshold.presence &&
+        (urr->meas_method & OGS_PFCP_MEASUREMENT_METHOD_DURATION) ?
+        message->time_threshold.u32 : 0;
+    urr->time_quota = message->time_quota.presence &&
+        (urr->meas_method & OGS_PFCP_MEASUREMENT_METHOD_DURATION) ?
+        message->time_quota.u32 : 0;
+    urr->quota_holding_time = message->quota_holding_time.presence ?
+        message->quota_holding_time.u32 : 0;
 
     if (message->dropped_dl_traffic_threshold.presence) {
         decoded = ogs_pfcp_parse_dropped_dl_traffic_threshold(
@@ -2021,16 +1999,16 @@ ogs_pfcp_urr_t *ogs_pfcp_handle_create_urr(ogs_pfcp_sess_t *sess,
             *offending_ie_value = OGS_PFCP_DROPPED_DL_TRAFFIC_THRESHOLD_TYPE;
             return NULL;
         }
+    } else {
+        memset(&urr->dropped_dl_traffic_threshold, 0,
+                sizeof(urr->dropped_dl_traffic_threshold));
     }
 
-    if (message->quota_validity_time.presence) {
-        urr->quota_validity_time = message->quota_validity_time.u32;
-    }
-
-    if (message->measurement_information.presence &&
-        message->measurement_information.len >= 1) {
-        urr->meas_info.octet5 = *((unsigned char *)message->measurement_information.data);
-    }
+    urr->quota_validity_time = message->quota_validity_time.presence ?
+        message->quota_validity_time.u32 : 0;
+    urr->meas_info.octet5 = message->measurement_information.presence &&
+        message->measurement_information.len >= 1 ?
+        *(uint8_t *)message->measurement_information.data : 0;
 
     ogs_info("Apply Create URR: URR-ID[%u]", urr->id);
     return urr;
@@ -2173,8 +2151,7 @@ bool ogs_pfcp_handle_remove_urr(ogs_pfcp_sess_t *sess,
 
     urr = ogs_pfcp_urr_find(sess, message->urr_id.u32);
     if (!urr) {
-        ogs_warn("Unknown URR-ID[%d] in Remove URR (already removed?)",
-                message->urr_id.u32);
+        ogs_warn("Remove URR: URR-ID[%u] not found", message->urr_id.u32);
         return true;
     }
 

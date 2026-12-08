@@ -149,6 +149,114 @@ static void test_clear_since_mark_far_flags(abts_case *tc, void *data)
     ogs_pfcp_pool_final(&sess);
 }
 
+static void test_create_rules(abts_case *tc, void *data)
+{
+    ogs_pfcp_sess_t sess;
+    ogs_pfcp_tlv_create_pdr_t create_pdr;
+    ogs_pfcp_tlv_create_far_t create_far;
+    ogs_pfcp_tlv_create_urr_t create_urr;
+    ogs_pfcp_tlv_create_qer_t create_qer;
+    ogs_pfcp_pdr_t *pdr = NULL;
+    ogs_pfcp_far_t *far = NULL;
+    uint8_t cause = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
+    uint8_t offending_ie = 0;
+
+    memset(&sess, 0, sizeof(sess));
+    ogs_pfcp_pool_init(&sess);
+
+    /* Rules may arrive before any PDR refers to them. */
+    memset(&create_far, 0, sizeof(create_far));
+    create_far.presence = create_far.far_id.presence = 1;
+    create_far.far_id.u32 = 1;
+    create_far.apply_action.presence = 1;
+    create_far.apply_action.u16 = OGS_PFCP_APPLY_ACTION_FORW;
+    create_far.forwarding_parameters.presence = 1;
+    create_far.forwarding_parameters.destination_interface.presence = 1;
+    create_far.forwarding_parameters.destination_interface.u8 =
+        OGS_PFCP_INTERFACE_CORE;
+    create_far.forwarding_parameters.destination_interface_type.presence = 1;
+    create_far.forwarding_parameters.destination_interface_type.u8 =
+        OGS_PFCP_3GPP_INTERFACE_TYPE_N6;
+    far = ogs_pfcp_handle_create_far(&sess, &create_far, &cause, &offending_ie);
+    ABTS_PTR_NOTNULL(tc, far);
+    if (far) {
+        ABTS_INT_EQUAL(tc, OGS_PFCP_INTERFACE_CORE, far->dst_if);
+        ABTS_TRUE(tc, far->dst_if_type_presence);
+        ABTS_INT_EQUAL(tc, OGS_PFCP_3GPP_INTERFACE_TYPE_N6, far->dst_if_type);
+    }
+
+    memset(&create_urr, 0, sizeof(create_urr));
+    create_urr.presence = create_urr.urr_id.presence = 1;
+    create_urr.urr_id.u32 = 1;
+    create_urr.measurement_method.presence = 1;
+    create_urr.measurement_method.u8 = OGS_PFCP_MEASUREMENT_METHOD_DURATION;
+    create_urr.reporting_triggers.presence = 1;
+    ABTS_PTR_NOTNULL(tc, ogs_pfcp_handle_create_urr(
+                &sess, &create_urr, &cause, &offending_ie));
+
+    memset(&create_qer, 0, sizeof(create_qer));
+    create_qer.presence = create_qer.qer_id.presence = 1;
+    create_qer.qer_id.u32 = 1;
+    create_qer.gate_status.presence = 1;
+    ABTS_PTR_NOTNULL(tc, ogs_pfcp_handle_create_qer(
+                &sess, &create_qer, &cause, &offending_ie));
+
+    /* If the PDR arrives first, its references must remain valid. */
+    memset(&create_pdr, 0, sizeof(create_pdr));
+    create_pdr.presence = create_pdr.pdr_id.presence = 1;
+    create_pdr.pdr_id.u16 = 1;
+    create_pdr.pdi.presence = create_pdr.pdi.source_interface.presence = 1;
+    create_pdr.far_id.presence = 1;
+    create_pdr.far_id.u32 = create_far.far_id.u32 = 2;
+    create_pdr.urr_id[0].presence = 1;
+    create_pdr.urr_id[0].u32 = create_urr.urr_id.u32 = 2;
+    create_pdr.qer_id.presence = 1;
+    create_pdr.qer_id.u32 = create_qer.qer_id.u32 = 2;
+    pdr = ogs_pfcp_handle_create_pdr(
+            &sess, &create_pdr, NULL, &cause, &offending_ie);
+    ABTS_PTR_NOTNULL(tc, pdr);
+    if (!pdr)
+        goto cleanup;
+
+    ABTS_PTR_NOTNULL(tc, pdr->far);
+    ABTS_PTR_NOTNULL(tc, pdr->urr[0]);
+    ABTS_PTR_NOTNULL(tc, pdr->qer);
+    if (!pdr->far || !pdr->urr[0] || !pdr->qer)
+        goto cleanup;
+
+    /* Omitted optional fields must not survive reuse. */
+    create_far.apply_action.u16 = OGS_PFCP_APPLY_ACTION_DROP;
+    create_far.forwarding_parameters.presence = 0;
+    pdr->far->dnn = ogs_strdup("internet");
+    pdr->far->dst_if_type_presence = true;
+    pdr->far->outer_header_creation_len = 10;
+    pdr->urr[0]->vol_quota.flags = 1;
+    pdr->urr[0]->time_quota = 60;
+    create_urr.time_threshold.presence = 1;
+    create_urr.time_threshold.u32 = 30;
+    pdr->qer->qfi = 9;
+    ABTS_PTR_EQUAL(tc, pdr->far, ogs_pfcp_handle_create_far(
+                &sess, &create_far, &cause, &offending_ie));
+    ABTS_PTR_EQUAL(tc, pdr->urr[0], ogs_pfcp_handle_create_urr(
+                &sess, &create_urr, &cause, &offending_ie));
+    ABTS_PTR_EQUAL(tc, pdr->qer, ogs_pfcp_handle_create_qer(
+                &sess, &create_qer, &cause, &offending_ie));
+    ABTS_PTR_EQUAL(tc, NULL, pdr->far->dnn);
+    ABTS_INT_EQUAL(tc, 0, pdr->far->dst_if);
+    ABTS_TRUE(tc, !pdr->far->dst_if_type_presence);
+    ABTS_INT_EQUAL(tc, 0, pdr->far->outer_header_creation_len);
+    ABTS_INT_EQUAL(tc, 0, pdr->urr[0]->vol_quota.flags);
+    ABTS_INT_EQUAL(tc, 0, pdr->urr[0]->time_quota);
+    ABTS_INT_EQUAL(tc, 30, pdr->urr[0]->time_threshold);
+    ABTS_INT_EQUAL(tc, 0, pdr->qer->qfi);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_REQUEST_ACCEPTED, cause);
+    ABTS_INT_EQUAL(tc, 0, offending_ie);
+
+cleanup:
+    ogs_pfcp_sess_clear(&sess);
+    ogs_pfcp_pool_final(&sess);
+}
+
 static void test_clear_failed_create(abts_case *tc, void *data)
 {
     ogs_log_level_e level = ogs_log_get_domain_level(__ogs_pfcp_domain);
@@ -682,11 +790,13 @@ static void test_remove_referenced_rules(abts_case *tc, void *data)
     ogs_pfcp_far_t *far = NULL;
     ogs_pfcp_urr_t *urr = NULL;
     ogs_pfcp_qer_t *qer = NULL;
+    ogs_pfcp_tlv_remove_pdr_t remove_pdr;
     ogs_pfcp_tlv_remove_far_t remove_far;
     ogs_pfcp_tlv_remove_urr_t remove_urr;
     ogs_pfcp_tlv_remove_qer_t remove_qer;
     uint8_t cause = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
     uint8_t offending_ie = 0;
+    int i;
 
     memset(&sess, 0, sizeof(sess));
     ogs_pfcp_pool_init(&sess);
@@ -733,14 +843,42 @@ static void test_remove_referenced_rules(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_REQUEST_REJECTED, cause);
     ABTS_INT_EQUAL(tc, 0, offending_ie);
 
-    ogs_pfcp_pdr_remove(pdr);
+    memset(&remove_pdr, 0, sizeof(remove_pdr));
+    remove_pdr.presence = remove_pdr.pdr_id.presence = 1;
+    remove_pdr.pdr_id.u16 = pdr->id;
     cause = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
-    ABTS_TRUE(tc, ogs_pfcp_handle_remove_far(
-                &sess, &remove_far, &cause, &offending_ie));
-    ABTS_TRUE(tc, ogs_pfcp_handle_remove_urr(
-                &sess, &remove_urr, &cause, &offending_ie));
-    ABTS_TRUE(tc, ogs_pfcp_handle_remove_qer(
-                &sess, &remove_qer, &cause, &offending_ie));
+
+    /* Removing an already absent rule must allow processing to continue. */
+    for (i = 0; i < 2; i++) {
+        /* Only the repeated requests are expected to log warnings. */
+        if (i && level >= OGS_LOG_WARN && level < OGS_LOG_DEBUG)
+            ogs_log_set_domain_level(__ogs_pfcp_domain, OGS_LOG_ERROR);
+        ABTS_TRUE(tc, ogs_pfcp_handle_remove_pdr(
+                    &sess, &remove_pdr, &cause, &offending_ie));
+        ABTS_TRUE(tc, ogs_pfcp_handle_remove_far(
+                    &sess, &remove_far, &cause, &offending_ie));
+        ABTS_TRUE(tc, ogs_pfcp_handle_remove_urr(
+                    &sess, &remove_urr, &cause, &offending_ie));
+        ABTS_TRUE(tc, ogs_pfcp_handle_remove_qer(
+                    &sess, &remove_qer, &cause, &offending_ie));
+        ogs_log_set_domain_level(__ogs_pfcp_domain, level);
+        ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_REQUEST_ACCEPTED, cause);
+        ABTS_INT_EQUAL(tc, 0, offending_ie);
+        ABTS_INT_EQUAL(tc, 0, ogs_list_count(&sess.pdr_list));
+        ABTS_INT_EQUAL(tc, 0, ogs_list_count(&sess.far_list));
+        ABTS_INT_EQUAL(tc, 0, ogs_list_count(&sess.urr_list));
+        ABTS_INT_EQUAL(tc, 0, ogs_list_count(&sess.qer_list));
+    }
+
+    /* A missing mandatory ID must still fail. */
+    remove_pdr.pdr_id.presence = 0;
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__ogs_pfcp_domain, OGS_LOG_FATAL);
+    ABTS_TRUE(tc, !ogs_pfcp_handle_remove_pdr(
+                &sess, &remove_pdr, &cause, &offending_ie));
+    ogs_log_set_domain_level(__ogs_pfcp_domain, level);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_MANDATORY_IE_MISSING, cause);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_PDR_ID_TYPE, offending_ie);
 
     ogs_pfcp_sess_clear(&sess);
     ogs_pfcp_pool_final(&sess);
@@ -915,6 +1053,7 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
 
     abts_run_test(suite, test_clear_since_mark, NULL);
     abts_run_test(suite, test_clear_since_mark_far_flags, NULL);
+    abts_run_test(suite, test_create_rules, NULL);
     abts_run_test(suite, test_clear_failed_create, NULL);
     abts_run_test(suite, test_validate_create_rules, NULL);
     abts_run_test(suite, test_handle_created_pdrs, NULL);
