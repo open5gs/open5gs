@@ -2076,6 +2076,90 @@ smf_sess_t *smf_sess_add_by_pdu_session(ogs_sbi_message_t *message)
     return sess;
 }
 
+/*
+ * Another session of the same UE holding the same UE IP: during a handover
+ * between E-UTRAN and WLAN both PDN connections share the address.
+ */
+static smf_sess_t *smf_sess_find_ue_ip_sibling(smf_sess_t *sess, int family)
+{
+    smf_ue_t *smf_ue = NULL;
+    smf_sess_t *other = NULL;
+
+    smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
+    if (!smf_ue)
+        return NULL;
+
+    ogs_list_for_each(&smf_ue->sess_list, other) {
+        if (other == sess)
+            continue;
+        if (family == AF_INET && other->ipv4 &&
+            other->ipv4->addr[0] == sess->ipv4->addr[0])
+            return other;
+        if (family == AF_INET6 && other->ipv6 &&
+            memcmp(other->ipv6->addr, sess->ipv6->addr,
+                OGS_IPV6_DEFAULT_PREFIX_LEN >> 3) == 0)
+            return other;
+    }
+
+    return NULL;
+}
+
+/*
+ * Release the session's UE IP addresses.
+ *
+ * If another session of the UE still uses the same address (handover),
+ * that session keeps it: it gets the pool entry, if this session held it,
+ * and the ipv4/ipv6 hash entry. Whichever of the two sessions is removed
+ * first, the address stays allocated as long as one of them uses it.
+ *
+ * Otherwise the hash entry is cleared only if it still points to this
+ * session.
+ */
+static void smf_sess_clear_ue_ip(smf_sess_t *sess)
+{
+    smf_sess_t *other = NULL;
+    ogs_pfcp_ue_ip_t *tmp = NULL;
+
+    ogs_assert(sess);
+
+    if (sess->ipv4) {
+        other = smf_sess_find_ue_ip_sibling(sess, AF_INET);
+        if (other) {
+            if (!sess->ipv4->static_ip && other->ipv4->static_ip) {
+                tmp = other->ipv4;
+                other->ipv4 = sess->ipv4;
+                sess->ipv4 = tmp;
+            }
+            ogs_hash_set(self.ipv4_hash,
+                    other->ipv4->addr, OGS_IPV4_LEN, other);
+        } else if (ogs_hash_get(self.ipv4_hash,
+                    sess->ipv4->addr, OGS_IPV4_LEN) == sess) {
+            ogs_hash_set(self.ipv4_hash,
+                    sess->ipv4->addr, OGS_IPV4_LEN, NULL);
+        }
+        ogs_pfcp_ue_ip_free(sess->ipv4);
+        sess->ipv4 = NULL;
+    }
+    if (sess->ipv6) {
+        other = smf_sess_find_ue_ip_sibling(sess, AF_INET6);
+        if (other) {
+            if (!sess->ipv6->static_ip && other->ipv6->static_ip) {
+                tmp = other->ipv6;
+                other->ipv6 = sess->ipv6;
+                sess->ipv6 = tmp;
+            }
+            ogs_hash_set(self.ipv6_hash, other->ipv6->addr,
+                    OGS_IPV6_DEFAULT_PREFIX_LEN >> 3, other);
+        } else if (ogs_hash_get(self.ipv6_hash, sess->ipv6->addr,
+                    OGS_IPV6_DEFAULT_PREFIX_LEN >> 3) == sess) {
+            ogs_hash_set(self.ipv6_hash, sess->ipv6->addr,
+                    OGS_IPV6_DEFAULT_PREFIX_LEN >> 3, NULL);
+        }
+        ogs_pfcp_ue_ip_free(sess->ipv6);
+        sess->ipv6 = NULL;
+    }
+}
+
 uint8_t smf_sess_set_ue_ip(smf_sess_t *sess)
 {
     ogs_pfcp_subnet_t *subnet6 = NULL;
@@ -2122,16 +2206,7 @@ uint8_t smf_sess_set_ue_ip(smf_sess_t *sess)
     sess->paa.session_type = sess->session.session_type;
     ogs_assert(sess->session.session_type);
 
-    if (sess->ipv4) {
-        ogs_hash_set(smf_self()->ipv4_hash,
-                sess->ipv4->addr, OGS_IPV4_LEN, NULL);
-        ogs_pfcp_ue_ip_free(sess->ipv4);
-    }
-    if (sess->ipv6) {
-        ogs_hash_set(smf_self()->ipv6_hash,
-                sess->ipv6->addr, OGS_IPV6_DEFAULT_PREFIX_LEN >> 3, NULL);
-        ogs_pfcp_ue_ip_free(sess->ipv6);
-    }
+    smf_sess_clear_ue_ip(sess);
 
     if (sess->session.session_type == OGS_PDU_SESSION_TYPE_IPV4) {
         sess->ipv4 = ogs_pfcp_ue_ip_alloc(&cause_value, AF_INET,
@@ -2170,9 +2245,8 @@ uint8_t smf_sess_set_ue_ip(smf_sess_t *sess)
         if (!sess->ipv6) {
             ogs_error("ogs_pfcp_ue_ip_alloc() failed[%d]", cause_value);
             ogs_assert(cause_value != OGS_PFCP_CAUSE_REQUEST_ACCEPTED);
+            /* sess->ipv4 is not in the hash yet */
             if (sess->ipv4) {
-                ogs_hash_set(smf_self()->ipv4_hash,
-                        sess->ipv4->addr, OGS_IPV4_LEN, NULL);
                 ogs_pfcp_ue_ip_free(sess->ipv4);
                 sess->ipv4 = NULL;
             }
@@ -2295,15 +2369,7 @@ void smf_sess_remove(smf_sess_t *sess)
     ogs_hash_set(self.smf_n4_seid_hash, &sess->smf_n4_seid,
             sizeof(sess->smf_n4_seid), NULL);
 
-    if (sess->ipv4) {
-        ogs_hash_set(self.ipv4_hash, sess->ipv4->addr, OGS_IPV4_LEN, NULL);
-        ogs_pfcp_ue_ip_free(sess->ipv4);
-    }
-    if (sess->ipv6) {
-        ogs_hash_set(self.ipv6_hash,
-                sess->ipv6->addr, OGS_IPV6_DEFAULT_PREFIX_LEN >> 3, NULL);
-        ogs_pfcp_ue_ip_free(sess->ipv6);
-    }
+    smf_sess_clear_ue_ip(sess);
 
     if (sess->paging.n1n2message_location) {
         ogs_hash_set(self.n1n2message_hash,

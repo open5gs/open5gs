@@ -101,20 +101,58 @@ upf_context_t *upf_self(void)
     return &self;
 }
 
+/*
+ * Another session with the same UE IP (handover between E-UTRAN and WLAN:
+ * both PFCP sessions exist for a moment).
+ */
+static upf_sess_t *upf_sess_find_ue_ip_sibling(upf_sess_t *sess, int family)
+{
+    upf_sess_t *other = NULL;
+
+    ogs_list_for_each(&self.sess_list, other) {
+        if (other == sess)
+            continue;
+        if (family == AF_INET && other->ipv4 &&
+            other->ipv4->addr[0] == sess->ipv4->addr[0])
+            return other;
+        if (family == AF_INET6 && other->ipv6 &&
+            memcmp(other->ipv6->addr, sess->ipv6->addr,
+                OGS_IPV6_DEFAULT_PREFIX_LEN >> 3) == 0)
+            return other;
+    }
+
+    return NULL;
+}
+
+/*
+ * If this session owns the downlink hash entry and another session uses
+ * the same UE IP, the entry moves to that session; otherwise it is cleared.
+ * An entry owned by another session is expected after a handover and
+ * left alone.
+ */
 static void upf_sess_clear_ue_ip(upf_sess_t *sess)
 {
+    upf_sess_t *other = NULL;
+
     ogs_assert(sess);
 
     if (sess->ipv4) {
-        ogs_hash_unset_if_owner(self.ipv4_hash,
-                sess->ipv4->addr, OGS_IPV4_LEN, sess);
+        if (ogs_hash_get(self.ipv4_hash,
+                    sess->ipv4->addr, OGS_IPV4_LEN) == sess) {
+            other = upf_sess_find_ue_ip_sibling(sess, AF_INET);
+            ogs_hash_set(self.ipv4_hash,
+                    sess->ipv4->addr, OGS_IPV4_LEN, other);
+        }
         ogs_pfcp_ue_ip_free(sess->ipv4);
         sess->ipv4 = NULL;
     }
     if (sess->ipv6) {
-        ogs_hash_unset_if_owner(self.ipv6_hash,
-                sess->ipv6->addr,
-                OGS_IPV6_DEFAULT_PREFIX_LEN >> 3, sess);
+        if (ogs_hash_get(self.ipv6_hash, sess->ipv6->addr,
+                    OGS_IPV6_DEFAULT_PREFIX_LEN >> 3) == sess) {
+            other = upf_sess_find_ue_ip_sibling(sess, AF_INET6);
+            ogs_hash_set(self.ipv6_hash, sess->ipv6->addr,
+                    OGS_IPV6_DEFAULT_PREFIX_LEN >> 3, other);
+        }
         ogs_pfcp_ue_ip_free(sess->ipv6);
         sess->ipv6 = NULL;
     }
