@@ -337,8 +337,13 @@ int esm_handle_information_response(
                 mme_ue->nas_eps.attach.value ==
                     OGS_NAS_ATTACH_TYPE_EPS_ATTACH) {
                 r = nas_eps_send_attach_accept(mme_ue);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                /*
+                 * The session already exists in the SGW. Do not return
+                 * an error here: the ESM exception path removes only
+                 * the MME session and would leave the SGW session behind.
+                 */
+                if (r != OGS_OK)
+                    ogs_error("nas_eps_send_attach_accept() failed [%d]", r);
             } else {
                 ogs_assert(OGS_OK ==
                     sgsap_send_location_update_request(mme_ue));

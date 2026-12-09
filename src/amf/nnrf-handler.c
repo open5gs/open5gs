@@ -105,15 +105,15 @@ static void amf_nnrf_send_session_failure_to_ran(
                 ran_ue, sess,
                 OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                 AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
     } else {
         r = ngap_send_error_indication2(
                 ran_ue,
                 NGAP_Cause_PR_transport,
                 NGAP_CauseTransport_transport_resource_unavailable);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("ngap_send_error_indication2() failed [%d]", r);
     }
 }
 

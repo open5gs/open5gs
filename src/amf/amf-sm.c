@@ -210,7 +210,8 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
                                 ogs_sbi_server_send_error(stream,
                                     OGS_SBI_HTTP_STATUS_BAD_REQUEST,
                                     &sbi_message,
-                                    "No N1N2MessageTransferReqData", NULL, NULL));
+                                    "Failed to handle N1N2 Message Transfer",
+                                    NULL, NULL));
                         }
                         break;
 

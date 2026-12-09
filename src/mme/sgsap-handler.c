@@ -133,8 +133,10 @@ void sgsap_handle_location_update_accept(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
 
     if (mme_ue->nas_eps.type == MME_EPS_TYPE_ATTACH_REQUEST) {
         r = nas_eps_send_attach_accept(mme_ue);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK) {
+            ogs_error("nas_eps_send_attach_accept() failed [%d]", r);
+            goto error;
+        }
     } else if (mme_ue->nas_eps.type == MME_EPS_TYPE_TAU_REQUEST) {
         if (mme_ue->nas_eps.update.active_flag) {
 
@@ -196,14 +198,14 @@ error:
                 enb_ue, mme_ue,
                 OGS_NAS_EMM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED,
                 OGS_NAS_ESM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_eps_send_attach_reject() failed [%d]", r);
     } else if (mme_ue->nas_eps.type == MME_EPS_TYPE_TAU_REQUEST) {
         r = nas_eps_send_tau_reject(
                 enb_ue, mme_ue,
                 OGS_NAS_EMM_CAUSE_UE_IDENTITY_CANNOT_BE_DERIVED_BY_THE_NETWORK);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_eps_send_tau_reject() failed [%d]", r);
     } else {
         ogs_fatal("[%s] Invalid EPS-Type[%d]",
                 mme_ue->imsi_bcd, mme_ue->nas_eps.type);
@@ -306,8 +308,11 @@ void sgsap_handle_location_update_reject(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
 
     if (mme_ue->nas_eps.type == MME_EPS_TYPE_ATTACH_REQUEST) {
         r = nas_eps_send_attach_accept(mme_ue);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK) {
+            ogs_error("nas_eps_send_attach_accept() failed [%d]", r);
+            mme_send_delete_session_or_mme_ue_context_release(
+                    enb_ue, mme_ue);
+        }
     } else if (mme_ue->nas_eps.type == MME_EPS_TYPE_TAU_REQUEST) {
         if (mme_ue->nas_eps.update.active_flag) {
     /*
@@ -802,8 +807,8 @@ void sgsap_handle_downlink_unitdata(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
 
     r = nas_eps_send_downlink_nas_transport(mme_ue,
             nas_message_container_buffer, nas_message_container_length);
-    ogs_expect(r == OGS_OK);
-    ogs_assert(r != OGS_ERROR);
+    if (r != OGS_OK)
+        ogs_error("nas_eps_send_downlink_nas_transport() failed [%d]", r);
 }
 
 void sgsap_handle_reset_indication(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)

@@ -28,17 +28,25 @@
 /*******************************************************************************
  * This file had been created by nas-message.py script v0.2.0
  * Please do not modify this file but regenerate it via script.
- * Created on: 2026-11-05 12:53:44.706472 by pespin
+ * Created on: 2026-12-09 16:29:57.077688 by acetcom
  * from r19.6.2/24501-j62-ch8-ch9.docx
  ******************************************************************************/
 
 #include "ogs-nas-5gs.h"
 
+/*
+ * An IE may fit by itself but exceed the space left by earlier IEs.
+ * Reserve the entire field before copying so failure leaves the cursor intact.
+ */
 int ogs_nas_5gs_encode_optional_type(ogs_pkbuf_t *pkbuf, uint8_t type)
 {
     int size = sizeof(uint8_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &type, size);
 
     return size;
@@ -85,7 +93,11 @@ int ogs_nas_5gs_encode_additional_information(ogs_pkbuf_t *pkbuf, ogs_nas_additi
     }
 
     memcpy(&target, additional_information, sizeof(ogs_nas_additional_information_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ADDITIONAL_INFORMATION - ");
@@ -125,24 +137,25 @@ int ogs_nas_5gs_decode_service_level_aa_container(ogs_nas_service_level_aa_conta
 int ogs_nas_5gs_encode_service_level_aa_container(ogs_pkbuf_t *pkbuf, ogs_nas_service_level_aa_container_t *service_level_aa_container)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(service_level_aa_container);
     ogs_assert(service_level_aa_container->buffer);
 
-    size = sizeof(service_level_aa_container->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + service_level_aa_container->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(service_level_aa_container->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = service_level_aa_container->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, service_level_aa_container->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - service_level_aa_container->length, service_level_aa_container->buffer, service_level_aa_container->length);
 
     ogs_trace("  SERVICE_LEVEL_AA_CONTAINER - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, service_level_aa_container->buffer, service_level_aa_container->length);
 
-    return service_level_aa_container->length + sizeof(service_level_aa_container->length);
+    return size;
 }
 
 /* 9.11.2.1A Access type
@@ -170,7 +183,11 @@ int ogs_nas_5gs_encode_access_type(ogs_pkbuf_t *pkbuf, ogs_nas_access_type_t *ac
     ogs_nas_access_type_t target;
 
     memcpy(&target, access_type, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ACCESS_TYPE - ");
@@ -243,7 +260,11 @@ int ogs_nas_5gs_encode_dnn(ogs_pkbuf_t *pkbuf, ogs_nas_dnn_t *dnn)
     }
     size = target.length + sizeof(target.length);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  DNN - ");
@@ -283,24 +304,25 @@ int ogs_nas_5gs_decode_eap_message(ogs_nas_eap_message_t *eap_message, ogs_pkbuf
 int ogs_nas_5gs_encode_eap_message(ogs_pkbuf_t *pkbuf, ogs_nas_eap_message_t *eap_message)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(eap_message);
     ogs_assert(eap_message->buffer);
 
-    size = sizeof(eap_message->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + eap_message->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(eap_message->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = eap_message->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, eap_message->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - eap_message->length, eap_message->buffer, eap_message->length);
 
     ogs_trace("  EAP_MESSAGE - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, eap_message->buffer, eap_message->length);
 
-    return eap_message->length + sizeof(eap_message->length);
+    return size;
 }
 
 /* 9.11.2.20 Unavailability information
@@ -345,7 +367,11 @@ int ogs_nas_5gs_encode_unavailability_information(ogs_pkbuf_t *pkbuf, ogs_nas_un
     }
 
     memcpy(&target, unavailability_information, sizeof(ogs_nas_unavailability_information_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  UNAVAILABILITY_INFORMATION - ");
@@ -396,7 +422,11 @@ int ogs_nas_5gs_encode_unavailability_configuration(ogs_pkbuf_t *pkbuf, ogs_nas_
     }
 
     memcpy(&target, unavailability_configuration, sizeof(ogs_nas_unavailability_configuration_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  UNAVAILABILITY_CONFIGURATION - ");
@@ -430,7 +460,11 @@ int ogs_nas_5gs_encode_gprs_timer(ogs_pkbuf_t *pkbuf, ogs_nas_gprs_timer_t *gprs
     ogs_nas_gprs_timer_t target;
 
     memcpy(&target, gprs_timer, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  GPRS_TIMER - ");
@@ -481,7 +515,11 @@ int ogs_nas_5gs_encode_gprs_timer_2(ogs_pkbuf_t *pkbuf, ogs_nas_gprs_timer_2_t *
     }
 
     memcpy(&target, gprs_timer_2, sizeof(ogs_nas_gprs_timer_2_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  GPRS_TIMER_2 - ");
@@ -532,7 +570,11 @@ int ogs_nas_5gs_encode_gprs_timer_3(ogs_pkbuf_t *pkbuf, ogs_nas_gprs_timer_3_t *
     }
 
     memcpy(&target, gprs_timer_3, sizeof(ogs_nas_gprs_timer_3_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  GPRS_TIMER_3 - ");
@@ -583,7 +625,11 @@ int ogs_nas_5gs_encode_s_nssai(ogs_pkbuf_t *pkbuf, ogs_nas_s_nssai_t *s_nssai)
     }
 
     memcpy(&target, s_nssai, sizeof(ogs_nas_s_nssai_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  S_NSSAI - ");
@@ -634,7 +680,11 @@ int ogs_nas_5gs_encode_5gmm_capability(ogs_pkbuf_t *pkbuf, ogs_nas_5gmm_capabili
     }
 
     memcpy(&target, gmm_capability, sizeof(ogs_nas_5gmm_capability_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GMM_CAPABILITY - ");
@@ -685,7 +735,11 @@ int ogs_nas_5gs_encode_abba(ogs_pkbuf_t *pkbuf, ogs_nas_abba_t *abba)
     }
 
     memcpy(&target, abba, sizeof(ogs_nas_abba_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ABBA - ");
@@ -725,24 +779,25 @@ int ogs_nas_5gs_decode_s_nssai_location_validity_information(ogs_nas_s_nssai_loc
 int ogs_nas_5gs_encode_s_nssai_location_validity_information(ogs_pkbuf_t *pkbuf, ogs_nas_s_nssai_location_validity_information_t *s_nssai_location_validity_information)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(s_nssai_location_validity_information);
     ogs_assert(s_nssai_location_validity_information->buffer);
 
-    size = sizeof(s_nssai_location_validity_information->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + s_nssai_location_validity_information->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(s_nssai_location_validity_information->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = s_nssai_location_validity_information->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, s_nssai_location_validity_information->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - s_nssai_location_validity_information->length, s_nssai_location_validity_information->buffer, s_nssai_location_validity_information->length);
 
     ogs_trace("  S_NSSAI_LOCATION_VALIDITY_INFORMATION - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, s_nssai_location_validity_information->buffer, s_nssai_location_validity_information->length);
 
-    return s_nssai_location_validity_information->length + sizeof(s_nssai_location_validity_information->length);
+    return size;
 }
 
 /* 9.11.3.101 S-NSSAI time validity information
@@ -787,7 +842,11 @@ int ogs_nas_5gs_encode_s_nssai_time_validity_information(ogs_pkbuf_t *pkbuf, ogs
     }
 
     memcpy(&target, s_nssai_time_validity_information, sizeof(ogs_nas_s_nssai_time_validity_information_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  S_NSSAI_TIME_VALIDITY_INFORMATION - ");
@@ -838,7 +897,11 @@ int ogs_nas_5gs_encode_non_3gpp_path_switching_information(ogs_pkbuf_t *pkbuf, o
     }
 
     memcpy(&target, non_3gpp_path_switching_information, sizeof(ogs_nas_non_3gpp_path_switching_information_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  NON_3GPP_PATH_SWITCHING_INFORMATION - ");
@@ -878,24 +941,25 @@ int ogs_nas_5gs_decode_partial_nssai(ogs_nas_partial_nssai_t *partial_nssai, ogs
 int ogs_nas_5gs_encode_partial_nssai(ogs_pkbuf_t *pkbuf, ogs_nas_partial_nssai_t *partial_nssai)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(partial_nssai);
     ogs_assert(partial_nssai->buffer);
 
-    size = sizeof(partial_nssai->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + partial_nssai->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(partial_nssai->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = partial_nssai->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, partial_nssai->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - partial_nssai->length, partial_nssai->buffer, partial_nssai->length);
 
     ogs_trace("  PARTIAL_NSSAI - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, partial_nssai->buffer, partial_nssai->length);
 
-    return partial_nssai->length + sizeof(partial_nssai->length);
+    return size;
 }
 
 /* 9.11.3.104 AUN3 indication
@@ -940,7 +1004,11 @@ int ogs_nas_5gs_encode_aun3_indication(ogs_pkbuf_t *pkbuf, ogs_nas_aun3_indicati
     }
 
     memcpy(&target, aun3_indication, sizeof(ogs_nas_aun3_indication_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  AUN3_INDICATION - ");
@@ -991,7 +1059,11 @@ int ogs_nas_5gs_encode_feature_authorization_indication(ogs_pkbuf_t *pkbuf, ogs_
     }
 
     memcpy(&target, feature_authorization_indication, sizeof(ogs_nas_feature_authorization_indication_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  FEATURE_AUTHORIZATION_INDICATION - ");
@@ -1023,7 +1095,11 @@ int ogs_nas_5gs_encode_payload_container_information(ogs_pkbuf_t *pkbuf, ogs_nas
 {
     int size = sizeof(ogs_nas_payload_container_information_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, payload_container_information, size);
 
     ogs_trace("  PAYLOAD_CONTAINER_INFORMATION - ");
@@ -1074,7 +1150,11 @@ int ogs_nas_5gs_encode_aun3_device_security_key(ogs_pkbuf_t *pkbuf, ogs_nas_aun3
     }
 
     memcpy(&target, aun3_device_security_key, sizeof(ogs_nas_aun3_device_security_key_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  AUN3_DEVICE_SECURITY_KEY - ");
@@ -1125,7 +1205,11 @@ int ogs_nas_5gs_encode_on_demand_nssai(ogs_pkbuf_t *pkbuf, ogs_nas_on_demand_nss
     }
 
     memcpy(&target, on_demand_nssai, sizeof(ogs_nas_on_demand_nssai_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ON_DEMAND_NSSAI - ");
@@ -1176,7 +1260,11 @@ int ogs_nas_5gs_encode_extended_5gmm_cause(ogs_pkbuf_t *pkbuf, ogs_nas_extended_
     }
 
     memcpy(&target, extended_gmm_cause, sizeof(ogs_nas_extended_5gmm_cause_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  EXTENDED_5GMM_CAUSE - ");
@@ -1227,7 +1315,11 @@ int ogs_nas_5gs_encode_access_technology_utilization_control(ogs_pkbuf_t *pkbuf,
     }
 
     memcpy(&target, access_technology_utilization_control, sizeof(ogs_nas_access_technology_utilization_control_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ACCESS_TECHNOLOGY_UTILIZATION_CONTROL - ");
@@ -1278,7 +1370,11 @@ int ogs_nas_5gs_encode_lp_wusps_assistance_information(ogs_pkbuf_t *pkbuf, ogs_n
     }
 
     memcpy(&target, lp_wusps_assistance_information, sizeof(ogs_nas_lp_wusps_assistance_information_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  LP_WUSPS_ASSISTANCE_INFORMATION - ");
@@ -1310,7 +1406,11 @@ int ogs_nas_5gs_encode_lp_wus_status(ogs_pkbuf_t *pkbuf, ogs_nas_lp_wus_status_t
 {
     int size = sizeof(ogs_nas_lp_wus_status_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, lp_wus_status, size);
 
     ogs_trace("  LP_WUS_STATUS - ");
@@ -1361,7 +1461,11 @@ int ogs_nas_5gs_encode_additional_5g_security_information(ogs_pkbuf_t *pkbuf, og
     }
 
     memcpy(&target, additional_security_information, sizeof(ogs_nas_additional_5g_security_information_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ADDITIONAL_5G_SECURITY_INFORMATION - ");
@@ -1412,7 +1516,11 @@ int ogs_nas_5gs_encode_additional_information_requested(ogs_pkbuf_t *pkbuf, ogs_
     }
 
     memcpy(&target, additional_information_requested, sizeof(ogs_nas_additional_information_requested_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ADDITIONAL_INFORMATION_REQUESTED - ");
@@ -1467,7 +1575,11 @@ int ogs_nas_5gs_encode_allowed_pdu_session_status(ogs_pkbuf_t *pkbuf, ogs_nas_al
     memcpy(&target, allowed_pdu_session_status, sizeof(ogs_nas_allowed_pdu_session_status_t));
     target.psi = htobe16(allowed_pdu_session_status->psi);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ALLOWED_PDU_SESSION_STATUS - ");
@@ -1518,7 +1630,11 @@ int ogs_nas_5gs_encode_authentication_failure_parameter(ogs_pkbuf_t *pkbuf, ogs_
     }
 
     memcpy(&target, authentication_failure_parameter, sizeof(ogs_nas_authentication_failure_parameter_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  AUTHENTICATION_FAILURE_PARAMETER - ");
@@ -1569,7 +1685,11 @@ int ogs_nas_5gs_encode_authentication_parameter_autn(ogs_pkbuf_t *pkbuf, ogs_nas
     }
 
     memcpy(&target, authentication_parameter_autn, sizeof(ogs_nas_authentication_parameter_autn_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  AUTHENTICATION_PARAMETER_AUTN - ");
@@ -1603,7 +1723,11 @@ int ogs_nas_5gs_encode_authentication_parameter_rand(ogs_pkbuf_t *pkbuf, ogs_nas
     ogs_nas_authentication_parameter_rand_t target;
 
     memcpy(&target, authentication_parameter_rand, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  AUTHENTICATION_PARAMETER_RAND - ");
@@ -1654,7 +1778,11 @@ int ogs_nas_5gs_encode_authentication_response_parameter(ogs_pkbuf_t *pkbuf, ogs
     }
 
     memcpy(&target, authentication_response_parameter, sizeof(ogs_nas_authentication_response_parameter_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  AUTHENTICATION_RESPONSE_PARAMETER - ");
@@ -1686,7 +1814,11 @@ int ogs_nas_5gs_encode_configuration_update_indication(ogs_pkbuf_t *pkbuf, ogs_n
 {
     int size = sizeof(ogs_nas_configuration_update_indication_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, configuration_update_indication, size);
 
     ogs_trace("  CONFIGURATION_UPDATE_INDICATION - ");
@@ -1726,24 +1858,25 @@ int ogs_nas_5gs_decode_cag_information_list(ogs_nas_cag_information_list_t *cag_
 int ogs_nas_5gs_encode_cag_information_list(ogs_pkbuf_t *pkbuf, ogs_nas_cag_information_list_t *cag_information_list)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(cag_information_list);
     ogs_assert(cag_information_list->buffer);
 
-    size = sizeof(cag_information_list->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + cag_information_list->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(cag_information_list->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = cag_information_list->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, cag_information_list->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - cag_information_list->length, cag_information_list->buffer, cag_information_list->length);
 
     ogs_trace("  CAG_INFORMATION_LIST - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, cag_information_list->buffer, cag_information_list->length);
 
-    return cag_information_list->length + sizeof(cag_information_list->length);
+    return size;
 }
 
 /* 9.11.3.18C Ciphering key data
@@ -1777,24 +1910,25 @@ int ogs_nas_5gs_decode_ciphering_key_data(ogs_nas_ciphering_key_data_t *cipherin
 int ogs_nas_5gs_encode_ciphering_key_data(ogs_pkbuf_t *pkbuf, ogs_nas_ciphering_key_data_t *ciphering_key_data)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(ciphering_key_data);
     ogs_assert(ciphering_key_data->buffer);
 
-    size = sizeof(ciphering_key_data->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + ciphering_key_data->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(ciphering_key_data->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = ciphering_key_data->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, ciphering_key_data->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - ciphering_key_data->length, ciphering_key_data->buffer, ciphering_key_data->length);
 
     ogs_trace("  CIPHERING_KEY_DATA - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, ciphering_key_data->buffer, ciphering_key_data->length);
 
-    return ciphering_key_data->length + sizeof(ciphering_key_data->length);
+    return size;
 }
 
 /* 9.11.3.19 Daylight saving time
@@ -1839,7 +1973,11 @@ int ogs_nas_5gs_encode_daylight_saving_time(ogs_pkbuf_t *pkbuf, ogs_nas_daylight
     }
 
     memcpy(&target, daylight_saving_time, sizeof(ogs_nas_daylight_saving_time_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  DAYLIGHT_SAVING_TIME - ");
@@ -1873,7 +2011,11 @@ int ogs_nas_5gs_encode_5gmm_cause(ogs_pkbuf_t *pkbuf, ogs_nas_5gmm_cause_t *gmm_
     ogs_nas_5gmm_cause_t target;
 
     memcpy(&target, gmm_cause, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GMM_CAUSE - ");
@@ -1907,7 +2049,11 @@ int ogs_nas_5gs_encode_de_registration_type(ogs_pkbuf_t *pkbuf, ogs_nas_de_regis
     ogs_nas_de_registration_type_t target;
 
     memcpy(&target, de_registration_type, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  DE_REGISTRATION_TYPE - ");
@@ -1958,7 +2104,11 @@ int ogs_nas_5gs_encode_emergency_number_list(ogs_pkbuf_t *pkbuf, ogs_nas_emergen
     }
 
     memcpy(&target, emergency_number_list, sizeof(ogs_nas_emergency_number_list_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  EMERGENCY_NUMBER_LIST - ");
@@ -2009,7 +2159,11 @@ int ogs_nas_5gs_encode_eps_bearer_context_status(ogs_pkbuf_t *pkbuf, ogs_nas_eps
     }
 
     memcpy(&target, eps_bearer_context_status, sizeof(ogs_nas_eps_bearer_context_status_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  EPS_BEARER_CONTEXT_STATUS - ");
@@ -2049,24 +2203,25 @@ int ogs_nas_5gs_decode_eps_nas_message_container(ogs_nas_eps_nas_message_contain
 int ogs_nas_5gs_encode_eps_nas_message_container(ogs_pkbuf_t *pkbuf, ogs_nas_eps_nas_message_container_t *eps_nas_message_container)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(eps_nas_message_container);
     ogs_assert(eps_nas_message_container->buffer);
 
-    size = sizeof(eps_nas_message_container->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + eps_nas_message_container->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(eps_nas_message_container->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = eps_nas_message_container->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, eps_nas_message_container->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - eps_nas_message_container->length, eps_nas_message_container->buffer, eps_nas_message_container->length);
 
     ogs_trace("  EPS_NAS_MESSAGE_CONTAINER - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, eps_nas_message_container->buffer, eps_nas_message_container->length);
 
-    return eps_nas_message_container->length + sizeof(eps_nas_message_container->length);
+    return size;
 }
 
 /* 9.11.3.25 EPS NAS security algorithms
@@ -2094,7 +2249,11 @@ int ogs_nas_5gs_encode_eps_nas_security_algorithms(ogs_pkbuf_t *pkbuf, ogs_nas_e
     ogs_nas_eps_nas_security_algorithms_t target;
 
     memcpy(&target, eps_nas_security_algorithms, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  EPS_NAS_SECURITY_ALGORITHMS - ");
@@ -2134,24 +2293,25 @@ int ogs_nas_5gs_decode_extended_emergency_number_list(ogs_nas_extended_emergency
 int ogs_nas_5gs_encode_extended_emergency_number_list(ogs_pkbuf_t *pkbuf, ogs_nas_extended_emergency_number_list_t *extended_emergency_number_list)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(extended_emergency_number_list);
     ogs_assert(extended_emergency_number_list->buffer);
 
-    size = sizeof(extended_emergency_number_list->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + extended_emergency_number_list->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(extended_emergency_number_list->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = extended_emergency_number_list->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, extended_emergency_number_list->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - extended_emergency_number_list->length, extended_emergency_number_list->buffer, extended_emergency_number_list->length);
 
     ogs_trace("  EXTENDED_EMERGENCY_NUMBER_LIST - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, extended_emergency_number_list->buffer, extended_emergency_number_list->length);
 
-    return extended_emergency_number_list->length + sizeof(extended_emergency_number_list->length);
+    return size;
 }
 
 /* 9.11.3.26A Extended DRX parameters
@@ -2196,7 +2356,11 @@ int ogs_nas_5gs_encode_extended_drx_parameters(ogs_pkbuf_t *pkbuf, ogs_nas_exten
     }
 
     memcpy(&target, extended_drx_parameters, sizeof(ogs_nas_extended_drx_parameters_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  EXTENDED_DRX_PARAMETERS - ");
@@ -2228,7 +2392,11 @@ int ogs_nas_5gs_encode_imeisv_request(ogs_pkbuf_t *pkbuf, ogs_nas_imeisv_request
 {
     int size = sizeof(ogs_nas_imeisv_request_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, imeisv_request, size);
 
     ogs_trace("  IMEISV_REQUEST - ");
@@ -2268,24 +2436,25 @@ int ogs_nas_5gs_decode_ladn_indication(ogs_nas_ladn_indication_t *ladn_indicatio
 int ogs_nas_5gs_encode_ladn_indication(ogs_pkbuf_t *pkbuf, ogs_nas_ladn_indication_t *ladn_indication)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(ladn_indication);
     ogs_assert(ladn_indication->buffer);
 
-    size = sizeof(ladn_indication->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + ladn_indication->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(ladn_indication->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = ladn_indication->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, ladn_indication->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - ladn_indication->length, ladn_indication->buffer, ladn_indication->length);
 
     ogs_trace("  LADN_INDICATION - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, ladn_indication->buffer, ladn_indication->length);
 
-    return ladn_indication->length + sizeof(ladn_indication->length);
+    return size;
 }
 
 /* 9.11.3.2A 5GS DRX parameters
@@ -2330,7 +2499,11 @@ int ogs_nas_5gs_encode_5gs_drx_parameters(ogs_pkbuf_t *pkbuf, ogs_nas_5gs_drx_pa
     }
 
     memcpy(&target, drx_parameters, sizeof(ogs_nas_5gs_drx_parameters_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GS_DRX_PARAMETERS - ");
@@ -2364,7 +2537,11 @@ int ogs_nas_5gs_encode_5gs_identity_type(ogs_pkbuf_t *pkbuf, ogs_nas_5gs_identit
     ogs_nas_5gs_identity_type_t target;
 
     memcpy(&target, identity_type, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GS_IDENTITY_TYPE - ");
@@ -2404,24 +2581,25 @@ int ogs_nas_5gs_decode_ladn_information(ogs_nas_ladn_information_t *ladn_informa
 int ogs_nas_5gs_encode_ladn_information(ogs_pkbuf_t *pkbuf, ogs_nas_ladn_information_t *ladn_information)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(ladn_information);
     ogs_assert(ladn_information->buffer);
 
-    size = sizeof(ladn_information->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + ladn_information->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(ladn_information->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = ladn_information->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, ladn_information->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - ladn_information->length, ladn_information->buffer, ladn_information->length);
 
     ogs_trace("  LADN_INFORMATION - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, ladn_information->buffer, ladn_information->length);
 
-    return ladn_information->length + sizeof(ladn_information->length);
+    return size;
 }
 
 /* 9.11.3.31 MICO indication
@@ -2447,7 +2625,11 @@ int ogs_nas_5gs_encode_mico_indication(ogs_pkbuf_t *pkbuf, ogs_nas_mico_indicati
 {
     int size = sizeof(ogs_nas_mico_indication_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, mico_indication, size);
 
     ogs_trace("  MICO_INDICATION - ");
@@ -2479,7 +2661,11 @@ int ogs_nas_5gs_encode_ma_pdu_session_information(ogs_pkbuf_t *pkbuf, ogs_nas_ma
 {
     int size = sizeof(ogs_nas_ma_pdu_session_information_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, ma_pdu_session_information, size);
 
     ogs_trace("  MA_PDU_SESSION_INFORMATION - ");
@@ -2530,7 +2716,11 @@ int ogs_nas_5gs_encode_mapped_nssai(ogs_pkbuf_t *pkbuf, ogs_nas_mapped_nssai_t *
     }
 
     memcpy(&target, mapped_nssai, sizeof(ogs_nas_mapped_nssai_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  MAPPED_NSSAI - ");
@@ -2581,7 +2771,11 @@ int ogs_nas_5gs_encode_mobile_station_classmark_2(ogs_pkbuf_t *pkbuf, ogs_nas_mo
     }
 
     memcpy(&target, mobile_station_classmark_2, sizeof(ogs_nas_mobile_station_classmark_2_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  MOBILE_STATION_CLASSMARK_2 - ");
@@ -2613,7 +2807,11 @@ int ogs_nas_5gs_encode_key_set_identifier(ogs_pkbuf_t *pkbuf, ogs_nas_key_set_id
 {
     int size = sizeof(ogs_nas_key_set_identifier_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, key_set_identifier, size);
 
     ogs_trace("  KEY_SET_IDENTIFIER - ");
@@ -2653,24 +2851,25 @@ int ogs_nas_5gs_decode_message_container(ogs_nas_message_container_t *message_co
 int ogs_nas_5gs_encode_message_container(ogs_pkbuf_t *pkbuf, ogs_nas_message_container_t *message_container)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(message_container);
     ogs_assert(message_container->buffer);
 
-    size = sizeof(message_container->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + message_container->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(message_container->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = message_container->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, message_container->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - message_container->length, message_container->buffer, message_container->length);
 
     ogs_trace("  MESSAGE_CONTAINER - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, message_container->buffer, message_container->length);
 
-    return message_container->length + sizeof(message_container->length);
+    return size;
 }
 
 /* 9.11.3.34 security algorithms
@@ -2698,7 +2897,11 @@ int ogs_nas_5gs_encode_security_algorithms(ogs_pkbuf_t *pkbuf, ogs_nas_security_
     ogs_nas_security_algorithms_t target;
 
     memcpy(&target, security_algorithms, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  SECURITY_ALGORITHMS - ");
@@ -2749,7 +2952,11 @@ int ogs_nas_5gs_encode_network_name(ogs_pkbuf_t *pkbuf, ogs_nas_network_name_t *
     }
 
     memcpy(&target, network_name, sizeof(ogs_nas_network_name_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  NETWORK_NAME - ");
@@ -2781,7 +2988,11 @@ int ogs_nas_5gs_encode_network_slicing_indication(ogs_pkbuf_t *pkbuf, ogs_nas_ne
 {
     int size = sizeof(ogs_nas_network_slicing_indication_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, network_slicing_indication, size);
 
     ogs_trace("  NETWORK_SLICING_INDICATION - ");
@@ -2813,7 +3024,11 @@ int ogs_nas_5gs_encode_non_3gpp_nw_provided_policies(ogs_pkbuf_t *pkbuf, ogs_nas
 {
     int size = sizeof(ogs_nas_non_3gpp_nw_provided_policies_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, non_3gpp_nw_provided_policies, size);
 
     ogs_trace("  NON_3GPP_NW_PROVIDED_POLICIES - ");
@@ -2864,7 +3079,11 @@ int ogs_nas_5gs_encode_nssai(ogs_pkbuf_t *pkbuf, ogs_nas_nssai_t *nssai)
     }
 
     memcpy(&target, nssai, sizeof(ogs_nas_nssai_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  NSSAI - ");
@@ -2896,7 +3115,11 @@ int ogs_nas_5gs_encode_nssai_inclusion_mode(ogs_pkbuf_t *pkbuf, ogs_nas_nssai_in
 {
     int size = sizeof(ogs_nas_nssai_inclusion_mode_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, nssai_inclusion_mode, size);
 
     ogs_trace("  NSSAI_INCLUSION_MODE - ");
@@ -2936,24 +3159,25 @@ int ogs_nas_5gs_decode_operator_defined_access_category_definitions(ogs_nas_oper
 int ogs_nas_5gs_encode_operator_defined_access_category_definitions(ogs_pkbuf_t *pkbuf, ogs_nas_operator_defined_access_category_definitions_t *operator_defined_access_category_definitions)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(operator_defined_access_category_definitions);
     ogs_assert(operator_defined_access_category_definitions->buffer);
 
-    size = sizeof(operator_defined_access_category_definitions->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + operator_defined_access_category_definitions->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(operator_defined_access_category_definitions->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = operator_defined_access_category_definitions->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, operator_defined_access_category_definitions->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - operator_defined_access_category_definitions->length, operator_defined_access_category_definitions->buffer, operator_defined_access_category_definitions->length);
 
     ogs_trace("  OPERATOR_DEFINED_ACCESS_CATEGORY_DEFINITIONS - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, operator_defined_access_category_definitions->buffer, operator_defined_access_category_definitions->length);
 
-    return operator_defined_access_category_definitions->length + sizeof(operator_defined_access_category_definitions->length);
+    return size;
 }
 
 /* 9.11.3.39 Payload container
@@ -2987,24 +3211,25 @@ int ogs_nas_5gs_decode_payload_container(ogs_nas_payload_container_t *payload_co
 int ogs_nas_5gs_encode_payload_container(ogs_pkbuf_t *pkbuf, ogs_nas_payload_container_t *payload_container)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(payload_container);
     ogs_assert(payload_container->buffer);
 
-    size = sizeof(payload_container->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + payload_container->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(payload_container->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = payload_container->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, payload_container->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - payload_container->length, payload_container->buffer, payload_container->length);
 
     ogs_trace("  PAYLOAD_CONTAINER - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, payload_container->buffer, payload_container->length);
 
-    return payload_container->length + sizeof(payload_container->length);
+    return size;
 }
 
 /* 9.11.3.4 5GS mobile identity
@@ -3038,24 +3263,25 @@ int ogs_nas_5gs_decode_5gs_mobile_identity(ogs_nas_5gs_mobile_identity_t *mobile
 int ogs_nas_5gs_encode_5gs_mobile_identity(ogs_pkbuf_t *pkbuf, ogs_nas_5gs_mobile_identity_t *mobile_identity)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(mobile_identity);
     ogs_assert(mobile_identity->buffer);
 
-    size = sizeof(mobile_identity->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + mobile_identity->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(mobile_identity->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = mobile_identity->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, mobile_identity->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - mobile_identity->length, mobile_identity->buffer, mobile_identity->length);
 
     ogs_trace("  5GS_MOBILE_IDENTITY - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, mobile_identity->buffer, mobile_identity->length);
 
-    return mobile_identity->length + sizeof(mobile_identity->length);
+    return size;
 }
 
 /* 9.11.3.40 Payload container type
@@ -3081,7 +3307,11 @@ int ogs_nas_5gs_encode_payload_container_type(ogs_pkbuf_t *pkbuf, ogs_nas_payloa
 {
     int size = sizeof(ogs_nas_payload_container_type_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, payload_container_type, size);
 
     ogs_trace("  PAYLOAD_CONTAINER_TYPE - ");
@@ -3115,7 +3345,11 @@ int ogs_nas_5gs_encode_pdu_session_identity_2(ogs_pkbuf_t *pkbuf, ogs_nas_pdu_se
     ogs_nas_pdu_session_identity_2_t target;
 
     memcpy(&target, pdu_session_identity_2, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  PDU_SESSION_IDENTITY_2 - ");
@@ -3170,7 +3404,11 @@ int ogs_nas_5gs_encode_pdu_session_reactivation_result(ogs_pkbuf_t *pkbuf, ogs_n
     memcpy(&target, pdu_session_reactivation_result, sizeof(ogs_nas_pdu_session_reactivation_result_t));
     target.psi = htobe16(pdu_session_reactivation_result->psi);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  PDU_SESSION_REACTIVATION_RESULT - ");
@@ -3210,24 +3448,25 @@ int ogs_nas_5gs_decode_pdu_session_reactivation_result_error_cause(ogs_nas_pdu_s
 int ogs_nas_5gs_encode_pdu_session_reactivation_result_error_cause(ogs_pkbuf_t *pkbuf, ogs_nas_pdu_session_reactivation_result_error_cause_t *pdu_session_reactivation_result_error_cause)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(pdu_session_reactivation_result_error_cause);
     ogs_assert(pdu_session_reactivation_result_error_cause->buffer);
 
-    size = sizeof(pdu_session_reactivation_result_error_cause->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + pdu_session_reactivation_result_error_cause->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(pdu_session_reactivation_result_error_cause->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = pdu_session_reactivation_result_error_cause->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, pdu_session_reactivation_result_error_cause->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - pdu_session_reactivation_result_error_cause->length, pdu_session_reactivation_result_error_cause->buffer, pdu_session_reactivation_result_error_cause->length);
 
     ogs_trace("  PDU_SESSION_REACTIVATION_RESULT_ERROR_CAUSE - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, pdu_session_reactivation_result_error_cause->buffer, pdu_session_reactivation_result_error_cause->length);
 
-    return pdu_session_reactivation_result_error_cause->length + sizeof(pdu_session_reactivation_result_error_cause->length);
+    return size;
 }
 
 /* 9.11.3.44 PDU session status
@@ -3276,7 +3515,11 @@ int ogs_nas_5gs_encode_pdu_session_status(ogs_pkbuf_t *pkbuf, ogs_nas_pdu_sessio
     memcpy(&target, pdu_session_status, sizeof(ogs_nas_pdu_session_status_t));
     target.psi = htobe16(pdu_session_status->psi);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  PDU_SESSION_STATUS - ");
@@ -3327,7 +3570,11 @@ int ogs_nas_5gs_encode_plmn_list(ogs_pkbuf_t *pkbuf, ogs_nas_plmn_list_t *plmn_l
     }
 
     memcpy(&target, plmn_list, sizeof(ogs_nas_plmn_list_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  PLMN_LIST - ");
@@ -3378,7 +3625,11 @@ int ogs_nas_5gs_encode_rejected_nssai(ogs_pkbuf_t *pkbuf, ogs_nas_rejected_nssai
     }
 
     memcpy(&target, rejected_nssai, sizeof(ogs_nas_rejected_nssai_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  REJECTED_NSSAI - ");
@@ -3410,7 +3661,11 @@ int ogs_nas_5gs_encode_release_assistance_indication(ogs_pkbuf_t *pkbuf, ogs_nas
 {
     int size = sizeof(ogs_nas_release_assistance_indication_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, release_assistance_indication, size);
 
     ogs_trace("  RELEASE_ASSISTANCE_INDICATION - ");
@@ -3442,7 +3697,11 @@ int ogs_nas_5gs_encode_request_type(ogs_pkbuf_t *pkbuf, ogs_nas_request_type_t *
 {
     int size = sizeof(ogs_nas_request_type_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, request_type, size);
 
     ogs_trace("  REQUEST_TYPE - ");
@@ -3493,7 +3752,11 @@ int ogs_nas_5gs_encode_s1_ue_network_capability(ogs_pkbuf_t *pkbuf, ogs_nas_s1_u
     }
 
     memcpy(&target, s1_ue_network_capability, sizeof(ogs_nas_s1_ue_network_capability_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  S1_UE_NETWORK_CAPABILITY - ");
@@ -3544,7 +3807,11 @@ int ogs_nas_5gs_encode_s1_ue_security_capability(ogs_pkbuf_t *pkbuf, ogs_nas_s1_
     }
 
     memcpy(&target, s1_ue_security_capability, sizeof(ogs_nas_s1_ue_security_capability_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  S1_UE_SECURITY_CAPABILITY - ");
@@ -3595,7 +3862,11 @@ int ogs_nas_5gs_encode_service_area_list(ogs_pkbuf_t *pkbuf, ogs_nas_service_are
     }
 
     memcpy(&target, service_area_list, sizeof(ogs_nas_service_area_list_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  SERVICE_AREA_LIST - ");
@@ -3646,7 +3917,11 @@ int ogs_nas_5gs_encode_5gs_network_feature_support(ogs_pkbuf_t *pkbuf, ogs_nas_5
     }
 
     memcpy(&target, network_feature_support, sizeof(ogs_nas_5gs_network_feature_support_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GS_NETWORK_FEATURE_SUPPORT - ");
@@ -3678,7 +3953,11 @@ int ogs_nas_5gs_encode_sms_indication(ogs_pkbuf_t *pkbuf, ogs_nas_sms_indication
 {
     int size = sizeof(ogs_nas_sms_indication_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, sms_indication, size);
 
     ogs_trace("  SMS_INDICATION - ");
@@ -3718,24 +3997,25 @@ int ogs_nas_5gs_decode_sor_transparent_container(ogs_nas_sor_transparent_contain
 int ogs_nas_5gs_encode_sor_transparent_container(ogs_pkbuf_t *pkbuf, ogs_nas_sor_transparent_container_t *sor_transparent_container)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(sor_transparent_container);
     ogs_assert(sor_transparent_container->buffer);
 
-    size = sizeof(sor_transparent_container->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + sor_transparent_container->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(sor_transparent_container->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = sor_transparent_container->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, sor_transparent_container->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - sor_transparent_container->length, sor_transparent_container->buffer, sor_transparent_container->length);
 
     ogs_trace("  SOR_TRANSPARENT_CONTAINER - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, sor_transparent_container->buffer, sor_transparent_container->length);
 
-    return sor_transparent_container->length + sizeof(sor_transparent_container->length);
+    return size;
 }
 
 /* 9.11.3.51A Supported codec list
@@ -3780,7 +4060,11 @@ int ogs_nas_5gs_encode_supported_codec_list(ogs_pkbuf_t *pkbuf, ogs_nas_supporte
     }
 
     memcpy(&target, supported_codec_list, sizeof(ogs_nas_supported_codec_list_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  SUPPORTED_CODEC_LIST - ");
@@ -3814,7 +4098,11 @@ int ogs_nas_5gs_encode_time_zone(ogs_pkbuf_t *pkbuf, ogs_nas_time_zone_t *time_z
     ogs_nas_time_zone_t target;
 
     memcpy(&target, time_zone, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  TIME_ZONE - ");
@@ -3848,7 +4136,11 @@ int ogs_nas_5gs_encode_time_zone_and_time(ogs_pkbuf_t *pkbuf, ogs_nas_time_zone_
     ogs_nas_time_zone_and_time_t target;
 
     memcpy(&target, time_zone_and_time, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  TIME_ZONE_AND_TIME - ");
@@ -3899,7 +4191,11 @@ int ogs_nas_5gs_encode_ue_security_capability(ogs_pkbuf_t *pkbuf, ogs_nas_ue_sec
     }
 
     memcpy(&target, ue_security_capability, sizeof(ogs_nas_ue_security_capability_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  UE_SECURITY_CAPABILITY - ");
@@ -3950,7 +4246,11 @@ int ogs_nas_5gs_encode_ue_usage_setting(ogs_pkbuf_t *pkbuf, ogs_nas_ue_usage_set
     }
 
     memcpy(&target, ue_usage_setting, sizeof(ogs_nas_ue_usage_setting_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  UE_USAGE_SETTING - ");
@@ -4001,7 +4301,11 @@ int ogs_nas_5gs_encode_ue_status(ogs_pkbuf_t *pkbuf, ogs_nas_ue_status_t *ue_sta
     }
 
     memcpy(&target, ue_status, sizeof(ogs_nas_ue_status_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  UE_STATUS - ");
@@ -4056,7 +4360,11 @@ int ogs_nas_5gs_encode_uplink_data_status(ogs_pkbuf_t *pkbuf, ogs_nas_uplink_dat
     memcpy(&target, uplink_data_status, sizeof(ogs_nas_uplink_data_status_t));
     target.psi = htobe16(uplink_data_status->psi);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  UPLINK_DATA_STATUS - ");
@@ -4107,7 +4415,11 @@ int ogs_nas_5gs_encode_5gs_registration_result(ogs_pkbuf_t *pkbuf, ogs_nas_5gs_r
     }
 
     memcpy(&target, registration_result, sizeof(ogs_nas_5gs_registration_result_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GS_REGISTRATION_RESULT - ");
@@ -4158,7 +4470,11 @@ int ogs_nas_5gs_encode_ue_radio_capability_id(ogs_pkbuf_t *pkbuf, ogs_nas_ue_rad
     }
 
     memcpy(&target, ue_radio_capability_id, sizeof(ogs_nas_ue_radio_capability_id_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  UE_RADIO_CAPABILITY_ID - ");
@@ -4190,7 +4506,11 @@ int ogs_nas_5gs_encode_ue_radio_capability_id_deletion_indication(ogs_pkbuf_t *p
 {
     int size = sizeof(ogs_nas_ue_radio_capability_id_deletion_indication_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, ue_radio_capability_id_deletion_indication, size);
 
     ogs_trace("  UE_RADIO_CAPABILITY_ID_DELETION_INDICATION - ");
@@ -4224,7 +4544,11 @@ int ogs_nas_5gs_encode_5gs_registration_type(ogs_pkbuf_t *pkbuf, ogs_nas_5gs_reg
     ogs_nas_5gs_registration_type_t target;
 
     memcpy(&target, registration_type, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GS_REGISTRATION_TYPE - ");
@@ -4275,7 +4599,11 @@ int ogs_nas_5gs_encode_truncated_5g_s_tmsi_configuration(ogs_pkbuf_t *pkbuf, ogs
     }
 
     memcpy(&target, truncated_s_tmsi_configuration, sizeof(ogs_nas_truncated_5g_s_tmsi_configuration_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  TRUNCATED_5G_S_TMSI_CONFIGURATION - ");
@@ -4326,7 +4654,11 @@ int ogs_nas_5gs_encode_wus_assistance_information(ogs_pkbuf_t *pkbuf, ogs_nas_wu
     }
 
     memcpy(&target, wus_assistance_information, sizeof(ogs_nas_wus_assistance_information_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  WUS_ASSISTANCE_INFORMATION - ");
@@ -4358,7 +4690,11 @@ int ogs_nas_5gs_encode_n5gc_indication(ogs_pkbuf_t *pkbuf, ogs_nas_n5gc_indicati
 {
     int size = sizeof(ogs_nas_n5gc_indication_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, n5gc_indication, size);
 
     ogs_trace("  N5GC_INDICATION - ");
@@ -4409,7 +4745,11 @@ int ogs_nas_5gs_encode_nb_n1_mode_drx_parameters(ogs_pkbuf_t *pkbuf, ogs_nas_nb_
     }
 
     memcpy(&target, nb_n1_mode_drx_parameters, sizeof(ogs_nas_nb_n1_mode_drx_parameters_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  NB_N1_MODE_DRX_PARAMETERS - ");
@@ -4441,7 +4781,11 @@ int ogs_nas_5gs_encode_additional_configuration_indication(ogs_pkbuf_t *pkbuf, o
 {
     int size = sizeof(ogs_nas_additional_configuration_indication_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, additional_configuration_indication, size);
 
     ogs_trace("  ADDITIONAL_CONFIGURATION_INDICATION - ");
@@ -4492,7 +4836,11 @@ int ogs_nas_5gs_encode_extended_rejected_nssai(ogs_pkbuf_t *pkbuf, ogs_nas_exten
     }
 
     memcpy(&target, extended_rejected_nssai, sizeof(ogs_nas_extended_rejected_nssai_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  EXTENDED_REJECTED_NSSAI - ");
@@ -4543,7 +4891,11 @@ int ogs_nas_5gs_encode_ue_request_type(ogs_pkbuf_t *pkbuf, ogs_nas_ue_request_ty
     }
 
     memcpy(&target, ue_request_type, sizeof(ogs_nas_ue_request_type_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  UE_REQUEST_TYPE - ");
@@ -4594,7 +4946,11 @@ int ogs_nas_5gs_encode_paging_restriction(ogs_pkbuf_t *pkbuf, ogs_nas_paging_res
     }
 
     memcpy(&target, paging_restriction, sizeof(ogs_nas_paging_restriction_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  PAGING_RESTRICTION - ");
@@ -4645,7 +5001,11 @@ int ogs_nas_5gs_encode_nid(ogs_pkbuf_t *pkbuf, ogs_nas_nid_t *nid)
     }
 
     memcpy(&target, nid, sizeof(ogs_nas_nid_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  NID - ");
@@ -4683,7 +5043,11 @@ int ogs_nas_5gs_encode_5gs_tracking_area_identity(ogs_pkbuf_t *pkbuf, ogs_nas_5g
     memcpy(&target, tracking_area_identity, size);
     target.tac = ogs_htobe24(tracking_area_identity->tac);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GS_TRACKING_AREA_IDENTITY - ");
@@ -4734,7 +5098,11 @@ int ogs_nas_5gs_encode_peips_assistance_information(ogs_pkbuf_t *pkbuf, ogs_nas_
     }
 
     memcpy(&target, peips_assistance_information, sizeof(ogs_nas_peips_assistance_information_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  PEIPS_ASSISTANCE_INFORMATION - ");
@@ -4785,7 +5153,11 @@ int ogs_nas_5gs_encode_5gs_additional_request_result(ogs_pkbuf_t *pkbuf, ogs_nas
     }
 
     memcpy(&target, additional_request_result, sizeof(ogs_nas_5gs_additional_request_result_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GS_ADDITIONAL_REQUEST_RESULT - ");
@@ -4825,24 +5197,25 @@ int ogs_nas_5gs_decode_nssrg_information(ogs_nas_nssrg_information_t *nssrg_info
 int ogs_nas_5gs_encode_nssrg_information(ogs_pkbuf_t *pkbuf, ogs_nas_nssrg_information_t *nssrg_information)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(nssrg_information);
     ogs_assert(nssrg_information->buffer);
 
-    size = sizeof(nssrg_information->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + nssrg_information->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(nssrg_information->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = nssrg_information->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, nssrg_information->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - nssrg_information->length, nssrg_information->buffer, nssrg_information->length);
 
     ogs_trace("  NSSRG_INFORMATION - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, nssrg_information->buffer, nssrg_information->length);
 
-    return nssrg_information->length + sizeof(nssrg_information->length);
+    return size;
 }
 
 /* 9.11.3.83 List of PLMNs to be used in disaster condition
@@ -4887,7 +5260,11 @@ int ogs_nas_5gs_encode_list_of_plmns_to_be_used_in_disaster_condition(ogs_pkbuf_
     }
 
     memcpy(&target, list_of_plmns_to_be_used_in_disaster_condition, sizeof(ogs_nas_list_of_plmns_to_be_used_in_disaster_condition_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  LIST_OF_PLMNS_TO_BE_USED_IN_DISASTER_CONDITION - ");
@@ -4938,7 +5315,11 @@ int ogs_nas_5gs_encode_registration_wait_range(ogs_pkbuf_t *pkbuf, ogs_nas_regis
     }
 
     memcpy(&target, registration_wait_range, sizeof(ogs_nas_registration_wait_range_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  REGISTRATION_WAIT_RANGE - ");
@@ -4989,7 +5370,11 @@ int ogs_nas_5gs_encode_plmn_identity(ogs_pkbuf_t *pkbuf, ogs_nas_plmn_identity_t
     }
 
     memcpy(&target, plmn_identity, sizeof(ogs_nas_plmn_identity_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  PLMN_IDENTITY - ");
@@ -5029,24 +5414,25 @@ int ogs_nas_5gs_decode_extended_cag_information_list(ogs_nas_extended_cag_inform
 int ogs_nas_5gs_encode_extended_cag_information_list(ogs_pkbuf_t *pkbuf, ogs_nas_extended_cag_information_list_t *extended_cag_information_list)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(extended_cag_information_list);
     ogs_assert(extended_cag_information_list->buffer);
 
-    size = sizeof(extended_cag_information_list->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + extended_cag_information_list->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(extended_cag_information_list->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = extended_cag_information_list->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, extended_cag_information_list->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - extended_cag_information_list->length, extended_cag_information_list->buffer, extended_cag_information_list->length);
 
     ogs_trace("  EXTENDED_CAG_INFORMATION_LIST - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, extended_cag_information_list->buffer, extended_cag_information_list->length);
 
-    return extended_cag_information_list->length + sizeof(extended_cag_information_list->length);
+    return size;
 }
 
 /* 9.11.3.87 NSAG information
@@ -5080,24 +5466,25 @@ int ogs_nas_5gs_decode_nsag_information(ogs_nas_nsag_information_t *nsag_informa
 int ogs_nas_5gs_encode_nsag_information(ogs_pkbuf_t *pkbuf, ogs_nas_nsag_information_t *nsag_information)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(nsag_information);
     ogs_assert(nsag_information->buffer);
 
-    size = sizeof(nsag_information->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + nsag_information->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(nsag_information->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = nsag_information->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, nsag_information->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - nsag_information->length, nsag_information->buffer, nsag_information->length);
 
     ogs_trace("  NSAG_INFORMATION - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, nsag_information->buffer, nsag_information->length);
 
-    return nsag_information->length + sizeof(nsag_information->length);
+    return size;
 }
 
 /* 9.11.3.9 5GS tracking area identity list
@@ -5142,7 +5529,11 @@ int ogs_nas_5gs_encode_5gs_tracking_area_identity_list(ogs_pkbuf_t *pkbuf, ogs_n
     }
 
     memcpy(&target, tracking_area_identity_list, sizeof(ogs_nas_5gs_tracking_area_identity_list_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GS_TRACKING_AREA_IDENTITY_LIST - ");
@@ -5174,7 +5565,11 @@ int ogs_nas_5gs_encode_priority_indicator(ogs_pkbuf_t *pkbuf, ogs_nas_priority_i
 {
     int size = sizeof(ogs_nas_priority_indicator_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, priority_indicator, size);
 
     ogs_trace("  PRIORITY_INDICATOR - ");
@@ -5225,7 +5620,11 @@ int ogs_nas_5gs_encode_snpn_list(ogs_pkbuf_t *pkbuf, ogs_nas_snpn_list_t *snpn_l
     }
 
     memcpy(&target, snpn_list, sizeof(ogs_nas_snpn_list_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  SNPN_LIST - ");
@@ -5276,7 +5675,11 @@ int ogs_nas_5gs_encode_n3iwf_identifier(ogs_pkbuf_t *pkbuf, ogs_nas_n3iwf_identi
     }
 
     memcpy(&target, n3iwf_identifier, sizeof(ogs_nas_n3iwf_identifier_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  N3IWF_IDENTIFIER - ");
@@ -5327,7 +5730,11 @@ int ogs_nas_5gs_encode_tnan_information(ogs_pkbuf_t *pkbuf, ogs_nas_tnan_informa
     }
 
     memcpy(&target, tnan_information, sizeof(ogs_nas_tnan_information_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  TNAN_INFORMATION - ");
@@ -5378,7 +5785,11 @@ int ogs_nas_5gs_encode_ran_timing_synchronization(ogs_pkbuf_t *pkbuf, ogs_nas_ra
     }
 
     memcpy(&target, ran_timing_synchronization, sizeof(ogs_nas_ran_timing_synchronization_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  RAN_TIMING_SYNCHRONIZATION - ");
@@ -5418,24 +5829,25 @@ int ogs_nas_5gs_decode_extended_ladn_information(ogs_nas_extended_ladn_informati
 int ogs_nas_5gs_encode_extended_ladn_information(ogs_pkbuf_t *pkbuf, ogs_nas_extended_ladn_information_t *extended_ladn_information)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(extended_ladn_information);
     ogs_assert(extended_ladn_information->buffer);
 
-    size = sizeof(extended_ladn_information->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + extended_ladn_information->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(extended_ladn_information->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = extended_ladn_information->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, extended_ladn_information->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - extended_ladn_information->length, extended_ladn_information->buffer, extended_ladn_information->length);
 
     ogs_trace("  EXTENDED_LADN_INFORMATION - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, extended_ladn_information->buffer, extended_ladn_information->length);
 
-    return extended_ladn_information->length + sizeof(extended_ladn_information->length);
+    return size;
 }
 
 /* 9.11.3.97 Alternative NSSAI
@@ -5480,7 +5892,11 @@ int ogs_nas_5gs_encode_alternative_nssai(ogs_pkbuf_t *pkbuf, ogs_nas_alternative
     }
 
     memcpy(&target, alternative_nssai, sizeof(ogs_nas_alternative_nssai_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ALTERNATIVE_NSSAI - ");
@@ -5520,24 +5936,25 @@ int ogs_nas_5gs_decode_type_6_ie_container(ogs_nas_type_6_ie_container_t *type_6
 int ogs_nas_5gs_encode_type_6_ie_container(ogs_pkbuf_t *pkbuf, ogs_nas_type_6_ie_container_t *type_6_ie_container)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(type_6_ie_container);
     ogs_assert(type_6_ie_container->buffer);
 
-    size = sizeof(type_6_ie_container->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + type_6_ie_container->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(type_6_ie_container->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = type_6_ie_container->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, type_6_ie_container->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - type_6_ie_container->length, type_6_ie_container->buffer, type_6_ie_container->length);
 
     ogs_trace("  TYPE_6_IE_CONTAINER - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, type_6_ie_container->buffer, type_6_ie_container->length);
 
-    return type_6_ie_container->length + sizeof(type_6_ie_container->length);
+    return size;
 }
 
 /* 9.11.3.99 Non-3GPP access path switching indication
@@ -5582,7 +5999,11 @@ int ogs_nas_5gs_encode_non_3gpp_access_path_switching_indication(ogs_pkbuf_t *pk
     }
 
     memcpy(&target, non_3gpp_access_path_switching_indication, sizeof(ogs_nas_non_3gpp_access_path_switching_indication_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  NON_3GPP_ACCESS_PATH_SWITCHING_INDICATION - ");
@@ -5633,7 +6054,11 @@ int ogs_nas_5gs_encode_5gs_update_type(ogs_pkbuf_t *pkbuf, ogs_nas_5gs_update_ty
     }
 
     memcpy(&target, update_type, sizeof(ogs_nas_5gs_update_type_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GS_UPDATE_TYPE - ");
@@ -5684,7 +6109,11 @@ int ogs_nas_5gs_encode_5gsm_capability(ogs_pkbuf_t *pkbuf, ogs_nas_5gsm_capabili
     }
 
     memcpy(&target, gsm_capability, sizeof(ogs_nas_5gsm_capability_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GSM_CAPABILITY - ");
@@ -5735,7 +6164,11 @@ int ogs_nas_5gs_encode_pdu_address(ogs_pkbuf_t *pkbuf, ogs_nas_pdu_address_t *pd
     }
 
     memcpy(&target, pdu_address, sizeof(ogs_nas_pdu_address_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  PDU_ADDRESS - ");
@@ -5767,7 +6200,11 @@ int ogs_nas_5gs_encode_pdu_session_type(ogs_pkbuf_t *pkbuf, ogs_nas_pdu_session_
 {
     int size = sizeof(ogs_nas_pdu_session_type_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, pdu_session_type, size);
 
     ogs_trace("  PDU_SESSION_TYPE - ");
@@ -5807,24 +6244,25 @@ int ogs_nas_5gs_decode_qos_flow_descriptions(ogs_nas_qos_flow_descriptions_t *qo
 int ogs_nas_5gs_encode_qos_flow_descriptions(ogs_pkbuf_t *pkbuf, ogs_nas_qos_flow_descriptions_t *qos_flow_descriptions)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(qos_flow_descriptions);
     ogs_assert(qos_flow_descriptions->buffer);
 
-    size = sizeof(qos_flow_descriptions->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + qos_flow_descriptions->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(qos_flow_descriptions->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = qos_flow_descriptions->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, qos_flow_descriptions->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - qos_flow_descriptions->length, qos_flow_descriptions->buffer, qos_flow_descriptions->length);
 
     ogs_trace("  QOS_FLOW_DESCRIPTIONS - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, qos_flow_descriptions->buffer, qos_flow_descriptions->length);
 
-    return qos_flow_descriptions->length + sizeof(qos_flow_descriptions->length);
+    return size;
 }
 
 /* 9.11.4.13 QoS rules
@@ -5858,24 +6296,25 @@ int ogs_nas_5gs_decode_qos_rules(ogs_nas_qos_rules_t *qos_rules, ogs_pkbuf_t *pk
 int ogs_nas_5gs_encode_qos_rules(ogs_pkbuf_t *pkbuf, ogs_nas_qos_rules_t *qos_rules)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(qos_rules);
     ogs_assert(qos_rules->buffer);
 
-    size = sizeof(qos_rules->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + qos_rules->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(qos_rules->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = qos_rules->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, qos_rules->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - qos_rules->length, qos_rules->buffer, qos_rules->length);
 
     ogs_trace("  QOS_RULES - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, qos_rules->buffer, qos_rules->length);
 
-    return qos_rules->length + sizeof(qos_rules->length);
+    return size;
 }
 
 /* 9.11.4.14 Session-AMBR
@@ -5932,7 +6371,11 @@ int ogs_nas_5gs_encode_session_ambr(ogs_pkbuf_t *pkbuf, ogs_nas_session_ambr_t *
     target.downlink.value = htobe16(session_ambr->downlink.value);
     target.uplink.value = htobe16(session_ambr->uplink.value);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  SESSION_AMBR - ");
@@ -5983,7 +6426,11 @@ int ogs_nas_5gs_encode_sm_pdu_dn_request_container(ogs_pkbuf_t *pkbuf, ogs_nas_s
     }
 
     memcpy(&target, sm_pdu_dn_request_container, sizeof(ogs_nas_sm_pdu_dn_request_container_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  SM_PDU_DN_REQUEST_CONTAINER - ");
@@ -6015,7 +6462,11 @@ int ogs_nas_5gs_encode_ssc_mode(ogs_pkbuf_t *pkbuf, ogs_nas_ssc_mode_t *ssc_mode
 {
     int size = sizeof(ogs_nas_ssc_mode_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, ssc_mode, size);
 
     ogs_trace("  SSC_MODE - ");
@@ -6066,7 +6517,11 @@ int ogs_nas_5gs_encode_re_attempt_indicator(ogs_pkbuf_t *pkbuf, ogs_nas_re_attem
     }
 
     memcpy(&target, re_attempt_indicator, sizeof(ogs_nas_re_attempt_indicator_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  RE_ATTEMPT_INDICATOR - ");
@@ -6117,7 +6572,11 @@ int ogs_nas_5gs_encode_5gsm_network_feature_support(ogs_pkbuf_t *pkbuf, ogs_nas_
     }
 
     memcpy(&target, gsm_network_feature_support, sizeof(ogs_nas_5gsm_network_feature_support_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GSM_NETWORK_FEATURE_SUPPORT - ");
@@ -6151,7 +6610,11 @@ int ogs_nas_5gs_encode_5gsm_cause(ogs_pkbuf_t *pkbuf, ogs_nas_5gsm_cause_t *gsm_
     ogs_nas_5gsm_cause_t target;
 
     memcpy(&target, gsm_cause, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GSM_CAUSE - ");
@@ -6202,7 +6665,11 @@ int ogs_nas_5gs_encode_serving_plmn_rate_control(ogs_pkbuf_t *pkbuf, ogs_nas_ser
     }
 
     memcpy(&target, serving_plmn_rate_control, sizeof(ogs_nas_serving_plmn_rate_control_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  SERVING_PLMN_RATE_CONTROL - ");
@@ -6253,7 +6720,11 @@ int ogs_nas_5gs_encode_5gsm_congestion_re_attempt_indicator(ogs_pkbuf_t *pkbuf, 
     }
 
     memcpy(&target, gsm_congestion_re_attempt_indicator, sizeof(ogs_nas_5gsm_congestion_re_attempt_indicator_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  5GSM_CONGESTION_RE_ATTEMPT_INDICATOR - ");
@@ -6293,24 +6764,25 @@ int ogs_nas_5gs_decode_atsss_container(ogs_nas_atsss_container_t *atsss_containe
 int ogs_nas_5gs_encode_atsss_container(ogs_pkbuf_t *pkbuf, ogs_nas_atsss_container_t *atsss_container)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(atsss_container);
     ogs_assert(atsss_container->buffer);
 
-    size = sizeof(atsss_container->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + atsss_container->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(atsss_container->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = atsss_container->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, atsss_container->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - atsss_container->length, atsss_container->buffer, atsss_container->length);
 
     ogs_trace("  ATSSS_CONTAINER - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, atsss_container->buffer, atsss_container->length);
 
-    return atsss_container->length + sizeof(atsss_container->length);
+    return size;
 }
 
 /* 9.11.4.23 Control plane only indication
@@ -6336,7 +6808,11 @@ int ogs_nas_5gs_encode_control_plane_only_indication(ogs_pkbuf_t *pkbuf, ogs_nas
 {
     int size = sizeof(ogs_nas_control_plane_only_indication_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, control_plane_only_indication, size);
 
     ogs_trace("  CONTROL_PLANE_ONLY_INDICATION - ");
@@ -6387,7 +6863,11 @@ int ogs_nas_5gs_encode_ip_header_compression_configuration(ogs_pkbuf_t *pkbuf, o
     }
 
     memcpy(&target, ip_header_compression_configuration, sizeof(ogs_nas_ip_header_compression_configuration_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  IP_HEADER_COMPRESSION_CONFIGURATION - ");
@@ -6442,7 +6922,11 @@ int ogs_nas_5gs_encode_header_compression_configuration(ogs_pkbuf_t *pkbuf, ogs_
     memcpy(&target, header_compression_configuration, sizeof(ogs_nas_header_compression_configuration_t));
     target.max_cid = htobe16(header_compression_configuration->max_cid);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  HEADER_COMPRESSION_CONFIGURATION - ");
@@ -6493,7 +6977,11 @@ int ogs_nas_5gs_encode_ds_tt_ethernet_port_mac_address(ogs_pkbuf_t *pkbuf, ogs_n
     }
 
     memcpy(&target, ds_tt_ethernet_port_mac_address, sizeof(ogs_nas_ds_tt_ethernet_port_mac_address_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  DS_TT_ETHERNET_PORT_MAC_ADDRESS - ");
@@ -6544,7 +7032,11 @@ int ogs_nas_5gs_encode_ue_ds_tt_residence_time(ogs_pkbuf_t *pkbuf, ogs_nas_ue_ds
     }
 
     memcpy(&target, ue_ds_tt_residence_time, sizeof(ogs_nas_ue_ds_tt_residence_time_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  UE_DS_TT_RESIDENCE_TIME - ");
@@ -6584,24 +7076,25 @@ int ogs_nas_5gs_decode_port_management_information_container(ogs_nas_port_manage
 int ogs_nas_5gs_encode_port_management_information_container(ogs_pkbuf_t *pkbuf, ogs_nas_port_management_information_container_t *port_management_information_container)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(port_management_information_container);
     ogs_assert(port_management_information_container->buffer);
 
-    size = sizeof(port_management_information_container->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + port_management_information_container->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(port_management_information_container->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = port_management_information_container->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, port_management_information_container->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - port_management_information_container->length, port_management_information_container->buffer, port_management_information_container->length);
 
     ogs_trace("  PORT_MANAGEMENT_INFORMATION_CONTAINER - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, port_management_information_container->buffer, port_management_information_container->length);
 
-    return port_management_information_container->length + sizeof(port_management_information_container->length);
+    return size;
 }
 
 /* 9.11.4.28 Ethernet header compression configuration
@@ -6646,7 +7139,11 @@ int ogs_nas_5gs_encode_ethernet_header_compression_configuration(ogs_pkbuf_t *pk
     }
 
     memcpy(&target, ethernet_header_compression_configuration, sizeof(ogs_nas_ethernet_header_compression_configuration_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ETHERNET_HEADER_COMPRESSION_CONFIGURATION - ");
@@ -6678,7 +7175,11 @@ int ogs_nas_5gs_encode_always_on_pdu_session_indication(ogs_pkbuf_t *pkbuf, ogs_
 {
     int size = sizeof(ogs_nas_always_on_pdu_session_indication_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, always_on_pdu_session_indication, size);
 
     ogs_trace("  ALWAYS_ON_PDU_SESSION_INDICATION - ");
@@ -6718,24 +7219,25 @@ int ogs_nas_5gs_decode_requested_mbs_container(ogs_nas_requested_mbs_container_t
 int ogs_nas_5gs_encode_requested_mbs_container(ogs_pkbuf_t *pkbuf, ogs_nas_requested_mbs_container_t *requested_mbs_container)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(requested_mbs_container);
     ogs_assert(requested_mbs_container->buffer);
 
-    size = sizeof(requested_mbs_container->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + requested_mbs_container->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(requested_mbs_container->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = requested_mbs_container->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, requested_mbs_container->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - requested_mbs_container->length, requested_mbs_container->buffer, requested_mbs_container->length);
 
     ogs_trace("  REQUESTED_MBS_CONTAINER - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, requested_mbs_container->buffer, requested_mbs_container->length);
 
-    return requested_mbs_container->length + sizeof(requested_mbs_container->length);
+    return size;
 }
 
 /* 9.11.4.31 Received MBS container
@@ -6769,24 +7271,25 @@ int ogs_nas_5gs_decode_received_mbs_container(ogs_nas_received_mbs_container_t *
 int ogs_nas_5gs_encode_received_mbs_container(ogs_pkbuf_t *pkbuf, ogs_nas_received_mbs_container_t *received_mbs_container)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(received_mbs_container);
     ogs_assert(received_mbs_container->buffer);
 
-    size = sizeof(received_mbs_container->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + received_mbs_container->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(received_mbs_container->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = received_mbs_container->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, received_mbs_container->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - received_mbs_container->length, received_mbs_container->buffer, received_mbs_container->length);
 
     ogs_trace("  RECEIVED_MBS_CONTAINER - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, received_mbs_container->buffer, received_mbs_container->length);
 
-    return received_mbs_container->length + sizeof(received_mbs_container->length);
+    return size;
 }
 
 /* 9.11.4.32 PDU session pair ID
@@ -6831,7 +7334,11 @@ int ogs_nas_5gs_encode_pdu_session_pair_id(ogs_pkbuf_t *pkbuf, ogs_nas_pdu_sessi
     }
 
     memcpy(&target, pdu_session_pair_id, sizeof(ogs_nas_pdu_session_pair_id_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  PDU_SESSION_PAIR_ID - ");
@@ -6882,7 +7389,11 @@ int ogs_nas_5gs_encode_rsn(ogs_pkbuf_t *pkbuf, ogs_nas_rsn_t *rsn)
     }
 
     memcpy(&target, rsn, sizeof(ogs_nas_rsn_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  RSN - ");
@@ -6922,24 +7433,25 @@ int ogs_nas_5gs_decode_n3qai(ogs_nas_n3qai_t *n3qai, ogs_pkbuf_t *pkbuf)
 int ogs_nas_5gs_encode_n3qai(ogs_pkbuf_t *pkbuf, ogs_nas_n3qai_t *n3qai)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(n3qai);
     ogs_assert(n3qai->buffer);
 
-    size = sizeof(n3qai->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + n3qai->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(n3qai->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = n3qai->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, n3qai->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - n3qai->length, n3qai->buffer, n3qai->length);
 
     ogs_trace("  N3QAI - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, n3qai->buffer, n3qai->length);
 
-    return n3qai->length + sizeof(n3qai->length);
+    return size;
 }
 
 /* 9.11.4.37 Non-3GPP delay budget
@@ -6973,24 +7485,25 @@ int ogs_nas_5gs_decode_non_3gpp_delay_budget(ogs_nas_non_3gpp_delay_budget_t *no
 int ogs_nas_5gs_encode_non_3gpp_delay_budget(ogs_pkbuf_t *pkbuf, ogs_nas_non_3gpp_delay_budget_t *non_3gpp_delay_budget)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(non_3gpp_delay_budget);
     ogs_assert(non_3gpp_delay_budget->buffer);
 
-    size = sizeof(non_3gpp_delay_budget->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + non_3gpp_delay_budget->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(non_3gpp_delay_budget->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = non_3gpp_delay_budget->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, non_3gpp_delay_budget->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - non_3gpp_delay_budget->length, non_3gpp_delay_budget->buffer, non_3gpp_delay_budget->length);
 
     ogs_trace("  NON_3GPP_DELAY_BUDGET - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, non_3gpp_delay_budget->buffer, non_3gpp_delay_budget->length);
 
-    return non_3gpp_delay_budget->length + sizeof(non_3gpp_delay_budget->length);
+    return size;
 }
 
 /* 9.11.4.38 URSP rule enforcement reports
@@ -7035,7 +7548,11 @@ int ogs_nas_5gs_encode_ursp_rule_enforcement_reports(ogs_pkbuf_t *pkbuf, ogs_nas
     }
 
     memcpy(&target, ursp_rule_enforcement_reports, sizeof(ogs_nas_ursp_rule_enforcement_reports_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  URSP_RULE_ENFORCEMENT_REPORTS - ");
@@ -7075,24 +7592,25 @@ int ogs_nas_5gs_decode_protocol_description(ogs_nas_protocol_description_t *prot
 int ogs_nas_5gs_encode_protocol_description(ogs_pkbuf_t *pkbuf, ogs_nas_protocol_description_t *protocol_description)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(protocol_description);
     ogs_assert(protocol_description->buffer);
 
-    size = sizeof(protocol_description->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + protocol_description->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(protocol_description->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = protocol_description->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, protocol_description->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - protocol_description->length, protocol_description->buffer, protocol_description->length);
 
     ogs_trace("  PROTOCOL_DESCRIPTION - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, protocol_description->buffer, protocol_description->length);
 
-    return protocol_description->length + sizeof(protocol_description->length);
+    return size;
 }
 
 /* 9.11.4.4 Always-on PDU session requested
@@ -7118,7 +7636,11 @@ int ogs_nas_5gs_encode_always_on_pdu_session_requested(ogs_pkbuf_t *pkbuf, ogs_n
 {
     int size = sizeof(ogs_nas_always_on_pdu_session_requested_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, always_on_pdu_session_requested, size);
 
     ogs_trace("  ALWAYS_ON_PDU_SESSION_REQUESTED - ");
@@ -7169,7 +7691,11 @@ int ogs_nas_5gs_encode_ecn_marking_for_l4s_indication(ogs_pkbuf_t *pkbuf, ogs_na
     }
 
     memcpy(&target, ecn_marking_for_l4s_indication, sizeof(ogs_nas_ecn_marking_for_l4s_indication_t));
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  ECN_MARKING_FOR_L4S_INDICATION - ");
@@ -7209,24 +7735,25 @@ int ogs_nas_5gs_decode_non_3gpp_device_information(ogs_nas_non_3gpp_device_infor
 int ogs_nas_5gs_encode_non_3gpp_device_information(ogs_pkbuf_t *pkbuf, ogs_nas_non_3gpp_device_information_t *non_3gpp_device_information)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(non_3gpp_device_information);
     ogs_assert(non_3gpp_device_information->buffer);
 
-    size = sizeof(non_3gpp_device_information->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + non_3gpp_device_information->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(non_3gpp_device_information->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = non_3gpp_device_information->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, non_3gpp_device_information->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - non_3gpp_device_information->length, non_3gpp_device_information->buffer, non_3gpp_device_information->length);
 
     ogs_trace("  NON_3GPP_DEVICE_INFORMATION - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, non_3gpp_device_information->buffer, non_3gpp_device_information->length);
 
-    return non_3gpp_device_information->length + sizeof(non_3gpp_device_information->length);
+    return size;
 }
 
 /* 9.11.4.5 Allowed SSC mode
@@ -7252,7 +7779,11 @@ int ogs_nas_5gs_encode_allowed_ssc_mode(ogs_pkbuf_t *pkbuf, ogs_nas_allowed_ssc_
 {
     int size = sizeof(ogs_nas_allowed_ssc_mode_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, allowed_ssc_mode, size);
 
     ogs_trace("  ALLOWED_SSC_MODE - ");
@@ -7292,24 +7823,25 @@ int ogs_nas_5gs_decode_extended_protocol_configuration_options(ogs_nas_extended_
 int ogs_nas_5gs_encode_extended_protocol_configuration_options(ogs_pkbuf_t *pkbuf, ogs_nas_extended_protocol_configuration_options_t *extended_protocol_configuration_options)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(extended_protocol_configuration_options);
     ogs_assert(extended_protocol_configuration_options->buffer);
 
-    size = sizeof(extended_protocol_configuration_options->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + extended_protocol_configuration_options->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(extended_protocol_configuration_options->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = extended_protocol_configuration_options->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, extended_protocol_configuration_options->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - extended_protocol_configuration_options->length, extended_protocol_configuration_options->buffer, extended_protocol_configuration_options->length);
 
     ogs_trace("  EXTENDED_PROTOCOL_CONFIGURATION_OPTIONS - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, extended_protocol_configuration_options->buffer, extended_protocol_configuration_options->length);
 
-    return extended_protocol_configuration_options->length + sizeof(extended_protocol_configuration_options->length);
+    return size;
 }
 
 /* 9.11.4.7 Integrity protection maximum data rate
@@ -7337,7 +7869,11 @@ int ogs_nas_5gs_encode_integrity_protection_maximum_data_rate(ogs_pkbuf_t *pkbuf
     ogs_nas_integrity_protection_maximum_data_rate_t target;
 
     memcpy(&target, integrity_protection_maximum_data_rate, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  INTEGRITY_PROTECTION_MAXIMUM_DATA_RATE - ");
@@ -7377,24 +7913,25 @@ int ogs_nas_5gs_decode_mapped_eps_bearer_contexts(ogs_nas_mapped_eps_bearer_cont
 int ogs_nas_5gs_encode_mapped_eps_bearer_contexts(ogs_pkbuf_t *pkbuf, ogs_nas_mapped_eps_bearer_contexts_t *mapped_eps_bearer_contexts)
 {
     int size = 0;
-    int target;
+    uint16_t target;
 
     ogs_assert(mapped_eps_bearer_contexts);
     ogs_assert(mapped_eps_bearer_contexts->buffer);
 
-    size = sizeof(mapped_eps_bearer_contexts->length);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    size = sizeof(target) + mapped_eps_bearer_contexts->length;
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     target = htobe16(mapped_eps_bearer_contexts->length);
-    memcpy(pkbuf->data - size, &target, size);
-
-    size = mapped_eps_bearer_contexts->length;
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
-    memcpy(pkbuf->data - size, mapped_eps_bearer_contexts->buffer, size);
+    memcpy(pkbuf->data - size, &target, sizeof(target));
+    memcpy(pkbuf->data - mapped_eps_bearer_contexts->length, mapped_eps_bearer_contexts->buffer, mapped_eps_bearer_contexts->length);
 
     ogs_trace("  MAPPED_EPS_BEARER_CONTEXTS - ");
-    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);
+    ogs_log_hexdump(OGS_LOG_TRACE, mapped_eps_bearer_contexts->buffer, mapped_eps_bearer_contexts->length);
 
-    return mapped_eps_bearer_contexts->length + sizeof(mapped_eps_bearer_contexts->length);
+    return size;
 }
 
 /* 9.11.4.9 Maximum number of supported packet filters
@@ -7422,7 +7959,11 @@ int ogs_nas_5gs_encode_maximum_number_of_supported_packet_filters(ogs_pkbuf_t *p
     ogs_nas_maximum_number_of_supported_packet_filters_t target;
 
     memcpy(&target, maximum_number_of_supported_packet_filters, size);
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &target, size);
 
     ogs_trace("  MAXIMUM_NUMBER_OF_SUPPORTED_PACKET_FILTERS - ");

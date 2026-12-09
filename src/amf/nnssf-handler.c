@@ -70,8 +70,8 @@ int amf_nnssf_nsselection_handle_get(
          */
         r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                 OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
         return OGS_ERROR;
     }
 

@@ -743,6 +743,8 @@ int nas_send_pdu_session_setup_request(amf_sess_t *sess,
         gmmbuf = gmm_build_dl_nas_transport(sess,
                 OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, n1smbuf, 0, 0);
         if (!gmmbuf) {
+            /* The builder consumed N1, but N2 has not been handed to NGAP. */
+            ogs_pkbuf_free(n2smbuf);
             ogs_error("gmm_build_dl_nas_transport() failed");
             return OGS_ERROR;
         }
@@ -807,6 +809,8 @@ int nas_send_pdu_session_modification_command(amf_sess_t *sess,
         gmmbuf = gmm_build_dl_nas_transport(sess,
                 OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, n1smbuf, 0, 0);
         if (!gmmbuf) {
+            /* The builder consumed N1, but N2 has not been handed to NGAP. */
+            ogs_pkbuf_free(n2smbuf);
             ogs_error("gmm_build_dl_nas_transport() failed");
             return OGS_ERROR;
         }

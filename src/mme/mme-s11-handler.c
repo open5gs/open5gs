@@ -203,15 +203,16 @@ static void mme_s11_create_session_fail(
         r = nas_eps_send_attach_reject(enb_ue, mme_ue,
                 OGS_NAS_EMM_CAUSE_NETWORK_FAILURE,
                 OGS_NAS_ESM_CAUSE_NETWORK_FAILURE);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_eps_send_attach_reject() failed [%d]", r);
     } else if (create_action == OGS_GTP_CREATE_IN_TRACKING_AREA_UPDATE) {
         r = nas_eps_send_tau_reject(enb_ue, mme_ue,
                 OGS_NAS_EMM_CAUSE_NETWORK_FAILURE);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_eps_send_tau_reject() failed [%d]", r);
     }
 
+    /* Session cleanup is still required if the NAS reject could not be sent. */
     if (enb_ue)
         mme_send_delete_session_or_mme_ue_context_release(enb_ue, mme_ue);
     else
@@ -592,6 +593,11 @@ void mme_s11_handle_create_session_response(
         session->ambr.uplink = be32toh(ambr->uplink) * 1000;
     }
 
+    /*
+     * The gateway has created the session, but the UE still needs the
+     * Attach Accept or default bearer request. If Attach Accept cannot be
+     * sent, the common failure path releases the session.
+     */
     if (create_action == OGS_GTP_CREATE_IN_ATTACH_REQUEST) {
         mme_csmap_t *csmap = mme_csmap_find_by_tai(&mme_ue->tai);
         mme_ue->csmap = csmap;
@@ -602,8 +608,12 @@ void mme_s11_handle_create_session_response(
             mme_ue->nas_eps.attach.value ==
                 OGS_NAS_ATTACH_TYPE_EPS_ATTACH) {
             r = nas_eps_send_attach_accept(mme_ue);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK) {
+                ogs_error("nas_eps_send_attach_accept() failed [%d]", r);
+                fail_cause = OGS_GTP2_CAUSE_SYSTEM_FAILURE;
+                fail_reason = "Cannot send attach accept";
+                goto fail;
+            }
         } else {
             if (OGS_OK != sgsap_send_location_update_request(mme_ue)) {
                 ogs_error("[%s] sgsap_send_location_update_request() failed",
@@ -620,8 +630,27 @@ void mme_s11_handle_create_session_response(
     } else if (create_action == OGS_GTP_CREATE_IN_UPLINK_NAS_TRANSPORT) {
         r = nas_eps_send_activate_default_bearer_context_request(
                 bearer, create_action);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK) {
+            ogs_error("nas_eps_send_activate_default_bearer_context_request()"
+                    " failed [%d]", r);
+
+            /*
+             * The UE already uses other PDNs. Reject only this PDN and
+             * delete its session instead of the common failure path,
+             * which releases every session of the UE.
+             */
+            r = nas_eps_send_pdn_connectivity_reject(sess,
+                    OGS_NAS_ESM_CAUSE_NETWORK_FAILURE, create_action);
+            if (r != OGS_OK)
+                ogs_error("nas_eps_send_pdn_connectivity_reject() failed [%d]",
+                        r);
+
+            r = mme_gtp_send_delete_session_request(enb_ue, target_ue, sess,
+                    OGS_GTP_DELETE_NO_ACTION);
+            if (r != OGS_OK)
+                ogs_error("mme_gtp_send_delete_session_request() failed [%d]",
+                        r);
+        }
     } else if (create_action == OGS_GTP_CREATE_IN_PATH_SWITCH_REQUEST) {
 
         GTP_COUNTER_CHECK(mme_ue, GTP_COUNTER_CREATE_SESSION_BY_PATH_SWITCH,

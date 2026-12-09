@@ -380,11 +380,19 @@ f = open(outdir + 'ies.c', 'w')
 output_header_to_file(f)
 f.write("""#include "ogs-nas-5gs.h"
 
+/*
+ * An IE may fit by itself but exceed the space left by earlier IEs.
+ * Reserve the entire field before copying so failure leaves the cursor intact.
+ */
 int ogs_nas_5gs_encode_optional_type(ogs_pkbuf_t *pkbuf, uint8_t type)
 {
     int size = sizeof(uint8_t);
 
-    ogs_assert(ogs_pkbuf_pull(pkbuf, size));
+    if (!ogs_pkbuf_pull(pkbuf, size)) {
+        ogs_error("%s: insufficient NAS buffer [required:%d, remaining:%u]",
+                __func__, size, pkbuf->len);
+        return OGS_ERROR;
+    }
     memcpy(pkbuf->data - size, &type, size);
 
     return size;
@@ -411,7 +419,11 @@ for (k, v) in sorted_type_list:
         f.write("int ogs_nas_5gs_encode_%s(ogs_pkbuf_t *pkbuf, ogs_nas_%s_t *%s)\n" % (v_lower(k), v_lower(k), get_value(k)))
         f.write("{\n")
         f.write("    int size = sizeof(ogs_nas_%s_t);\n\n" % v_lower(k))
-        f.write("    ogs_assert(ogs_pkbuf_pull(pkbuf, size));\n")
+        f.write("    if (!ogs_pkbuf_pull(pkbuf, size)) {\n")
+        f.write("        ogs_error(\"%s: insufficient NAS buffer [required:%d, remaining:%u]\",\n")
+        f.write("                __func__, size, pkbuf->len);\n")
+        f.write("        return OGS_ERROR;\n")
+        f.write("    }\n")
         f.write("    memcpy(pkbuf->data - size, %s, size);\n\n" % get_value(k))
         f.write("    ogs_trace(\"  %s - \");\n" % v_upper(k))
         f.write("    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);\n\n");
@@ -445,7 +457,11 @@ for (k, v) in sorted_type_list:
         f.write("    memcpy(&target, %s, size);\n" % get_value(k))
         if "encode" in type_list[k]:
             f.write("%s" % type_list[k]["encode"])
-        f.write("    ogs_assert(ogs_pkbuf_pull(pkbuf, size));\n")
+        f.write("    if (!ogs_pkbuf_pull(pkbuf, size)) {\n")
+        f.write("        ogs_error(\"%s: insufficient NAS buffer [required:%d, remaining:%u]\",\n")
+        f.write("                __func__, size, pkbuf->len);\n")
+        f.write("        return OGS_ERROR;\n")
+        f.write("    }\n")
         f.write("    memcpy(pkbuf->data - size, &target, size);\n\n")
         f.write("    ogs_trace(\"  %s - \");\n" % v_upper(k))
         f.write("    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);\n\n");
@@ -475,19 +491,23 @@ for (k, v) in sorted_type_list:
         f.write("int ogs_nas_5gs_encode_%s(ogs_pkbuf_t *pkbuf, ogs_nas_%s_t *%s)\n" % (v_lower(k), v_lower(k), get_value(k)))
         f.write("{\n")
         f.write("    int size = 0;\n")
-        f.write("    int target;\n\n")
+        f.write("    uint16_t target;\n\n")
         f.write("    ogs_assert(%s);\n" % get_value(k))
         f.write("    ogs_assert(%s->buffer);\n\n" % get_value(k))
-        f.write("    size = sizeof(%s->length);\n" % get_value(k))
-        f.write("    ogs_assert(ogs_pkbuf_pull(pkbuf, size));\n")
+        f.write("    size = sizeof(target) + %s->length;\n" % get_value(k))
+        f.write("    if (!ogs_pkbuf_pull(pkbuf, size)) {\n")
+        f.write("        ogs_error(\"%s: insufficient NAS buffer [required:%d, remaining:%u]\",\n")
+        f.write("                __func__, size, pkbuf->len);\n")
+        f.write("        return OGS_ERROR;\n")
+        f.write("    }\n")
         f.write("    target = htobe16(%s->length);\n" % get_value(k))
-        f.write("    memcpy(pkbuf->data - size, &target, size);\n\n")
-        f.write("    size = %s->length;\n" % get_value(k))
-        f.write("    ogs_assert(ogs_pkbuf_pull(pkbuf, size));\n")
-        f.write("    memcpy(pkbuf->data - size, %s->buffer, size);\n\n" % get_value(k))
+        f.write("    memcpy(pkbuf->data - size, &target, sizeof(target));\n")
+        f.write("    memcpy(pkbuf->data - %s->length, %s->buffer, %s->length);\n\n" %
+                (get_value(k), get_value(k), get_value(k)))
         f.write("    ogs_trace(\"  %s - \");\n" % v_upper(k))
-        f.write("    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);\n\n");
-        f.write("    return %s->length + sizeof(%s->length);\n" % (get_value(k), get_value(k)))
+        f.write("    ogs_log_hexdump(OGS_LOG_TRACE, %s->buffer, %s->length);\n\n" %
+                (get_value(k), get_value(k)))
+        f.write("    return size;\n")
         f.write("}\n\n");
     else:
         f.write("int ogs_nas_5gs_decode_%s(ogs_nas_%s_t *%s, ogs_pkbuf_t *pkbuf)\n" % (v_lower(k), v_lower(k), get_value(k)))
@@ -525,7 +545,11 @@ for (k, v) in sorted_type_list:
         f.write("    memcpy(&target, %s, sizeof(ogs_nas_%s_t));\n" % (get_value(k), v_lower(k)))
         if "encode" in type_list[k]:
             f.write("%s" % type_list[k]["encode"])
-        f.write("    ogs_assert(ogs_pkbuf_pull(pkbuf, size));\n")
+        f.write("    if (!ogs_pkbuf_pull(pkbuf, size)) {\n")
+        f.write("        ogs_error(\"%s: insufficient NAS buffer [required:%d, remaining:%u]\",\n")
+        f.write("                __func__, size, pkbuf->len);\n")
+        f.write("        return OGS_ERROR;\n")
+        f.write("    }\n")
         f.write("    memcpy(pkbuf->data - size, &target, size);\n\n")
         f.write("    ogs_trace(\"  %s - \");\n" % v_upper(k))
         f.write("    ogs_log_hexdump(OGS_LOG_TRACE, pkbuf->data - size, size);\n\n");
@@ -855,6 +879,11 @@ f = open(outdir + 'encoder.c', 'w')
 output_header_to_file(f)
 f.write("""#include "ogs-nas-5gs.h"
 
+/*
+ * The same IE encoder can serve several fields in one message. Identify
+ * the field here and propagate the first error before updating encoded.
+ * The caller must discard the message if earlier fields were written.
+ */
 """)
 
 for (k, v) in sorted_msg_list:
@@ -881,7 +910,12 @@ for (k, v) in sorted_msg_list:
 
     for ie in [ies for ies in msg_list[k]["ies"] if ies["presence"] == "M"]:
         f.write("    size = ogs_nas_5gs_encode_%s(pkbuf, &%s->%s);\n" % (v_lower(ie["type"]), get_value(k), get_value(ie["value"])))
-        f.write("    ogs_assert(size >= 0);\n")
+        f.write("    if (size < 0) {\n")
+        f.write("        ogs_error(\"%%s: cannot encode %s [rv:%%d]\",\n" %
+                get_value(ie["value"]))
+        f.write("                __func__, size);\n")
+        f.write("        return size;\n")
+        f.write("    }\n")
         f.write("    encoded += size;\n\n")
 
     for ie in [ies for ies in msg_list[k]["ies"] if ies["presence"] != "M"]:
@@ -892,10 +926,20 @@ for (k, v) in sorted_msg_list:
             f.write("        %s->%s.type = OGS_NAS_5GS_%s_%s_TYPE;\n\n" % (get_value(k), get_value(ie["value"]), v_upper(k), v_upper(ie["value"])))
         else:
             f.write("        size = ogs_nas_5gs_encode_optional_type(pkbuf, OGS_NAS_5GS_%s_%s_TYPE);\n" % (v_upper(k), v_upper(ie["value"])))
-            f.write("        ogs_assert(size >= 0);\n")
+            f.write("        if (size < 0) {\n")
+            f.write("            ogs_error(\"%%s: cannot encode %s type [rv:%%d]\",\n" %
+                    get_value(ie["value"]))
+            f.write("                    __func__, size);\n")
+            f.write("            return size;\n")
+            f.write("        }\n")
             f.write("        encoded += size;\n\n")
         f.write("        size = ogs_nas_5gs_encode_%s(pkbuf, &%s->%s);\n" % (v_lower(ie["type"]), get_value(k), get_value(ie["value"])))
-        f.write("        ogs_assert(size >= 0);\n")
+        f.write("        if (size < 0) {\n")
+        f.write("            ogs_error(\"%%s: cannot encode %s [rv:%%d]\",\n" %
+                get_value(ie["value"]))
+        f.write("                    __func__, size);\n")
+        f.write("            return size;\n")
+        f.write("        }\n")
         f.write("        encoded += size;\n")
         f.write("    }\n\n")
 
@@ -928,6 +972,7 @@ f.write("""ogs_pkbuf_t *ogs_nas_5gmm_encode(ogs_nas_5gs_message_t *message)
 
     memcpy(pkbuf->data - size, &message->gmm.h, size);
     encoded += size;
+    size = 0; /* Some message types contain only a header. */
 
     switch(message->gmm.h.message_type) {
 """)
@@ -939,8 +984,6 @@ for (k, v) in sorted_msg_list:
         f.write("    case OGS_NAS_5GS_%s:\n" % v_upper(k))
         if len(msg_list[k]["ies"]) != 0:
             f.write("        size = ogs_nas_5gs_encode_%s(pkbuf, message);\n" % v_lower(k))
-            f.write("        ogs_assert(size >= 0);\n")
-            f.write("        encoded += size;\n")
         f.write("        break;\n")
 
 f.write("""    default:
@@ -950,6 +993,13 @@ f.write("""    default:
         return NULL;
     }
 
+    if (size < 0) {
+        /* Earlier IEs may already be encoded. Discard the partial message. */
+        ogs_error("Cannot encode NAS message type 0x%x", message->gmm.h.message_type);
+        ogs_pkbuf_free(pkbuf);
+        return NULL;
+    }
+    encoded += size;
     ogs_assert(ogs_pkbuf_push(pkbuf, encoded));
 
     pkbuf->len = encoded;
@@ -981,6 +1031,7 @@ f.write("""ogs_pkbuf_t *ogs_nas_5gsm_encode(ogs_nas_5gs_message_t *message)
     ogs_assert(ogs_pkbuf_pull(pkbuf, size));
     memcpy(pkbuf->data - size, &message->gsm.h, size);
     encoded += size;
+    size = 0; /* Some message types contain only a header. */
 
     switch(message->gsm.h.message_type) {
 """)
@@ -992,8 +1043,6 @@ for (k, v) in sorted_msg_list:
         f.write("    case OGS_NAS_5GS_%s:\n" % v_upper(k))
         if len(msg_list[k]["ies"]) != 0:
             f.write("        size = ogs_nas_5gs_encode_%s(pkbuf, message);\n" % v_lower(k))
-            f.write("        ogs_assert(size >= 0);\n")
-            f.write("        encoded += size;\n")
         f.write("        break;\n")
 
 f.write("""    default:
@@ -1003,6 +1052,13 @@ f.write("""    default:
         return NULL;
     }
 
+    if (size < 0) {
+        /* Earlier IEs may already be encoded. Discard the partial message. */
+        ogs_error("Cannot encode NAS message type 0x%x", message->gsm.h.message_type);
+        ogs_pkbuf_free(pkbuf);
+        return NULL;
+    }
+    encoded += size;
     ogs_assert(ogs_pkbuf_push(pkbuf, encoded));
     pkbuf->len = encoded;
 
