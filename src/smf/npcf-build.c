@@ -377,7 +377,8 @@ ogs_sbi_request_t *smf_npcf_smpolicycontrol_build_delete(
                 goto end;
             }
 
-            ngApCause->group = sess->nsmf_param.ngap_cause.group;
+            ngApCause->group = OGS_NGAP_CAUSE_GROUP_TO_SBI(
+                    sess->nsmf_param.ngap_cause.group);
             ngApCause->value = sess->nsmf_param.ngap_cause.value;
         }
 

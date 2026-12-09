@@ -379,7 +379,8 @@ ogs_sbi_request_t *smf_nsmf_pdusession_build_hsmf_update_data(
 
     if (sess->nsmf_param.ngap_cause.group) {
         HsmfUpdateData.ng_ap_cause = &ngApCause;
-        ngApCause.group = sess->nsmf_param.ngap_cause.group;
+        ngApCause.group = OGS_NGAP_CAUSE_GROUP_TO_SBI(
+                sess->nsmf_param.ngap_cause.group);
         ngApCause.value = sess->nsmf_param.ngap_cause.value;
     }
 
@@ -802,7 +803,8 @@ ogs_sbi_request_t *smf_nsmf_pdusession_build_release_data(
 
     if (sess->nsmf_param.ngap_cause.group) {
         ReleaseData.ng_ap_cause = &ngApCause;
-        ngApCause.group = sess->nsmf_param.ngap_cause.group;
+        ngApCause.group = OGS_NGAP_CAUSE_GROUP_TO_SBI(
+                sess->nsmf_param.ngap_cause.group);
         ngApCause.value = sess->nsmf_param.ngap_cause.value;
     }
 
