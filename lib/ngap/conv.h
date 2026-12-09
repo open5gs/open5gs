@@ -28,6 +28,23 @@
 extern "C" {
 #endif
 
+/*
+ * NGAP Cause group: asn1c vs SBI NgApCause.group (TS 29.571 5.4.4.12)
+ *
+ *                  NGAP_Cause_PR   NgApCause.group
+ *   radioNetwork         1                0
+ *   transport            2                1
+ *   nas                  3                2
+ *   protocol             4                3
+ *   misc                 5                4
+ *
+ * asn1c uses 0 for NGAP_Cause_PR_NOTHING.
+ */
+#define OGS_NGAP_CAUSE_GROUP_TO_SBI(__gROUP) \
+    ((__gROUP) - NGAP_Cause_PR_radioNetwork)
+#define OGS_NGAP_CAUSE_GROUP_FROM_SBI(__gROUP) \
+    ((__gROUP) + NGAP_Cause_PR_radioNetwork)
+
 void ogs_ngap_uint32_to_GNB_ID(
         uint32_t gnb_id, uint8_t bitsize, NGAP_GNB_ID_t *gNB_ID);
 void ogs_ngap_GNB_ID_to_uint32(NGAP_GNB_ID_t *gNB_ID, uint32_t *gnb_id);

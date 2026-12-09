@@ -378,7 +378,7 @@ ogs_sbi_request_t *amf_nsmf_pdusession_build_update_sm_context(
     if (param->ngApCause.group) {
         SmContextUpdateData.ng_ap_cause = &ngApCause;
         memset(&ngApCause, 0, sizeof(ngApCause));
-        ngApCause.group = param->ngApCause.group;
+        ngApCause.group = OGS_NGAP_CAUSE_GROUP_TO_SBI(param->ngApCause.group);
         ngApCause.value = param->ngApCause.value;
     }
 
@@ -461,7 +461,7 @@ ogs_sbi_request_t *amf_nsmf_pdusession_build_release_sm_context(
     if (param->ngApCause.group) {
         SmContextReleaseData.ng_ap_cause = &ngApCause;
         memset(&ngApCause, 0, sizeof(ngApCause));
-        ngApCause.group = param->ngApCause.group;
+        ngApCause.group = OGS_NGAP_CAUSE_GROUP_TO_SBI(param->ngApCause.group);
         ngApCause.value = param->ngApCause.value;
     }
 

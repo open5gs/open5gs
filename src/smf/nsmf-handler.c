@@ -664,8 +664,8 @@ bool smf_nsmf_handle_update_sm_context(
     }
 
     if (SmContextUpdateData->ng_ap_cause) {
-        sess->nsmf_param.ngap_cause.group =
-            SmContextUpdateData->ng_ap_cause->group;
+        sess->nsmf_param.ngap_cause.group = OGS_NGAP_CAUSE_GROUP_FROM_SBI(
+                SmContextUpdateData->ng_ap_cause->group);
         sess->nsmf_param.ngap_cause.value =
             SmContextUpdateData->ng_ap_cause->value;
     }
@@ -861,7 +861,8 @@ bool smf_nsmf_handle_update_sm_context(
                     if (SmContextUpdateData->ng_ap_cause) {
                         OpenAPI_ng_ap_cause_t *ngApCause =
                             SmContextUpdateData->ng_ap_cause;
-                        sess->nsmf_param.ngap_cause.group = ngApCause->group;
+                        sess->nsmf_param.ngap_cause.group =
+                            OGS_NGAP_CAUSE_GROUP_FROM_SBI(ngApCause->group);
                         sess->nsmf_param.ngap_cause.value = ngApCause->value;
                     }
 
@@ -1228,8 +1229,8 @@ bool smf_nsmf_handle_release_sm_context(
         }
 
         if (SmContextReleaseData->ng_ap_cause) {
-            sess->nsmf_param.ngap_cause.group =
-                SmContextReleaseData->ng_ap_cause->group;
+            sess->nsmf_param.ngap_cause.group = OGS_NGAP_CAUSE_GROUP_FROM_SBI(
+                    SmContextReleaseData->ng_ap_cause->group);
             sess->nsmf_param.ngap_cause.value =
                 SmContextReleaseData->ng_ap_cause->value;
         }
@@ -2278,8 +2279,8 @@ bool smf_nsmf_handle_update_data_in_hsmf(
     }
 
     if (HsmfUpdateData->ng_ap_cause) {
-        sess->nsmf_param.ngap_cause.group =
-            HsmfUpdateData->ng_ap_cause->group;
+        sess->nsmf_param.ngap_cause.group = OGS_NGAP_CAUSE_GROUP_FROM_SBI(
+                HsmfUpdateData->ng_ap_cause->group);
         sess->nsmf_param.ngap_cause.value =
             HsmfUpdateData->ng_ap_cause->value;
     }
@@ -2785,8 +2786,8 @@ bool smf_nsmf_handle_release_data_in_hsmf(
         }
 
         if (ReleaseData->ng_ap_cause) {
-            sess->nsmf_param.ngap_cause.group =
-                ReleaseData->ng_ap_cause->group;
+            sess->nsmf_param.ngap_cause.group = OGS_NGAP_CAUSE_GROUP_FROM_SBI(
+                    ReleaseData->ng_ap_cause->group);
             sess->nsmf_param.ngap_cause.value =
                 ReleaseData->ng_ap_cause->value;
         }
