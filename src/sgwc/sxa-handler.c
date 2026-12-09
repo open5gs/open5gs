@@ -1149,6 +1149,7 @@ void sgwc_sxa_handle_session_modification_response(
         if (flags & OGS_PFCP_MODIFY_UL_ONLY) {
             ogs_gtp2_create_session_response_t *gtp_rsp = NULL;
             ogs_gtp2_f_teid_t sgw_s11_teid;
+            ogs_sockaddr_t *s11_addr = NULL, *s11_addr6 = NULL;
             ogs_gtp2_f_teid_t sgw_s1u_teid[OGS_BEARER_PER_UE];
             int sgw_s1u_len[OGS_BEARER_PER_UE];
 
@@ -1160,9 +1161,9 @@ void sgwc_sxa_handle_session_modification_response(
             memset(&sgw_s11_teid, 0, sizeof(ogs_gtp2_f_teid_t));
             sgw_s11_teid.interface_type = OGS_GTP2_F_TEID_S11_S4_SGW_GTP_C;
             sgw_s11_teid.teid = htobe32(sgwc_ue->sgw_s11_teid);
+            sgwc_ue_s11_local_addr(sgwc_ue, &s11_addr, &s11_addr6);
             rv = ogs_gtp2_sockaddr_to_f_teid(
-                    ogs_gtp_self()->gtpc_addr, ogs_gtp_self()->gtpc_addr6,
-                    &sgw_s11_teid, &len);
+                    s11_addr, s11_addr6, &sgw_s11_teid, &len);
             ogs_assert(rv == OGS_OK);
             gtp_rsp->sender_f_teid_for_control_plane.presence = 1;
             gtp_rsp->sender_f_teid_for_control_plane.data = &sgw_s11_teid;
