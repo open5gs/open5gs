@@ -422,8 +422,8 @@ static int client_discover_cb(
         ogs_error("cannot parse HTTP response");
         r = nas_5gs_send_back_gsm_message(ran_ue, sess,
             OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
         goto cleanup;
     }
@@ -432,8 +432,8 @@ static int client_discover_cb(
         ogs_error("NF-Discover failed [%d]", message.res_status);
         r = nas_5gs_send_back_gsm_message(ran_ue, sess,
             OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
         goto cleanup;
     }
@@ -442,8 +442,8 @@ static int client_discover_cb(
         ogs_error("No SearchResult");
         r = nas_5gs_send_back_gsm_message(ran_ue, sess,
             OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
         goto cleanup;
     }
@@ -451,8 +451,8 @@ static int client_discover_cb(
         ogs_error("No SearchResult->validity_period");
         r = nas_5gs_send_back_gsm_message(ran_ue, sess,
             OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
         goto cleanup;
     }
@@ -460,8 +460,8 @@ static int client_discover_cb(
         ogs_error("No SearchResult->nf_instances");
         r = nas_5gs_send_back_gsm_message(ran_ue, sess,
             OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED, AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
         goto cleanup;
     }
@@ -477,8 +477,8 @@ static int client_discover_cb(
         r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                 OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                 AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
         goto cleanup;
     }

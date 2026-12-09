@@ -636,6 +636,14 @@ ogs_pkbuf_t *gmm_build_dl_nas_transport(amf_sess_t *sess,
         OGS_NAS_EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM;
     message.gmm.h.message_type = OGS_NAS_5GS_DL_NAS_TRANSPORT;
 
+    /* Narrowing first would truncate the length used by the IE encoder. */
+    if (payload_container->len > UINT16_MAX) {
+        ogs_error("NAS payload container exceeds 16-bit length [%u]",
+                payload_container->len);
+        ogs_pkbuf_free(payload_container);
+        return NULL;
+    }
+
     dl_nas_transport->payload_container_type.value = payload_container_type;
     dl_nas_transport->payload_container.length = payload_container->len;
     dl_nas_transport->payload_container.buffer = payload_container->data;

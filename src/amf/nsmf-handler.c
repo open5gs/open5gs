@@ -63,8 +63,8 @@ int amf_nsmf_pdusession_handle_create_sm_context(
             r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                     OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                     AMF_NAS_BACKOFF_TIME);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
             return OGS_ERROR;
         }
@@ -79,8 +79,8 @@ int amf_nsmf_pdusession_handle_create_sm_context(
             r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                     OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                     AMF_NAS_BACKOFF_TIME);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
             return OGS_ERROR;
         }
@@ -93,8 +93,8 @@ int amf_nsmf_pdusession_handle_create_sm_context(
             r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                     OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                     AMF_NAS_BACKOFF_TIME);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
             return OGS_ERROR;
         }
@@ -109,8 +109,8 @@ int amf_nsmf_pdusession_handle_create_sm_context(
             r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                     OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                     AMF_NAS_BACKOFF_TIME);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
             return OGS_ERROR;
         }
@@ -127,8 +127,8 @@ int amf_nsmf_pdusession_handle_create_sm_context(
                 r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                         OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                         AMF_NAS_BACKOFF_TIME);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK)
+                    ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
                 ogs_free(fqdn);
                 ogs_freeaddrinfo(addr);
@@ -180,8 +180,8 @@ int amf_nsmf_pdusession_handle_create_sm_context(
             r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                     OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                     AMF_NAS_BACKOFF_TIME);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
             return OGS_ERROR;
         }
@@ -190,8 +190,8 @@ int amf_nsmf_pdusession_handle_create_sm_context(
             r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                     OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                     AMF_NAS_BACKOFF_TIME);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
             return OGS_ERROR;
         }
@@ -212,8 +212,8 @@ int amf_nsmf_pdusession_handle_create_sm_context(
                 ogs_assert(n1smbuf);
                 r = nas_5gs_send_gsm_reject(ran_ue, sess,
                         OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, n1smbuf);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK)
+                    ogs_error("nas_5gs_send_gsm_reject() failed [%d]", r);
 
                 return OGS_ERROR;
             }
@@ -223,8 +223,8 @@ int amf_nsmf_pdusession_handle_create_sm_context(
         r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                 OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                 AMF_NAS_BACKOFF_TIME);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        if (r != OGS_OK)
+            ogs_error("nas_5gs_send_back_gsm_message() failed [%d]", r);
 
         return OGS_ERROR;
     }
@@ -426,8 +426,9 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                     r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                             OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                             AMF_NAS_BACKOFF_TIME);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (r != OGS_OK)
+                        ogs_error("nas_5gs_send_back_gsm_message()"
+                                " failed [%d]", r);
 
                     return OGS_ERROR;
                 }
@@ -438,8 +439,9 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                     r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                             OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                             AMF_NAS_BACKOFF_TIME);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (r != OGS_OK)
+                        ogs_error("nas_5gs_send_back_gsm_message()"
+                                " failed [%d]", r);
 
                     return OGS_ERROR;
                 }
@@ -456,8 +458,9 @@ int amf_nsmf_pdusession_handle_update_sm_context(
 
                 r = nas_send_pdu_session_modification_command(
                         sess, n1smbuf, n2smbuf);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK)
+                    ogs_error("nas_send_pdu_session_modification_command()"
+                            " failed [%d]", r);
                 break;
 
 
@@ -469,8 +472,9 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                     r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                             OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                             AMF_NAS_BACKOFF_TIME);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (r != OGS_OK)
+                        ogs_error("nas_5gs_send_back_gsm_message()"
+                                " failed [%d]", r);
 
                     return OGS_ERROR;
                 }
@@ -481,8 +485,9 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                     r = nas_5gs_send_back_gsm_message(ran_ue, sess,
                             OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
                             AMF_NAS_BACKOFF_TIME);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (r != OGS_OK)
+                        ogs_error("nas_5gs_send_back_gsm_message()"
+                                " failed [%d]", r);
 
                     return OGS_ERROR;
                 }
@@ -499,8 +504,9 @@ int amf_nsmf_pdusession_handle_update_sm_context(
 
                 r = nas_send_pdu_session_release_command(
                         sess, n1smbuf, n2smbuf);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK)
+                    ogs_error("nas_send_pdu_session_release_command()"
+                            " failed [%d]", r);
                 break;
 
             case OpenAPI_n2_sm_info_type_PATH_SWITCH_REQ_ACK:
@@ -1246,8 +1252,8 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                 ogs_assert(n1smbuf);
                 r = nas_5gs_send_gsm_reject(ran_ue, sess,
                         OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, n1smbuf);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                if (r != OGS_OK)
+                    ogs_error("nas_5gs_send_gsm_reject() failed [%d]", r);
 
                 return OGS_ERROR;
             }

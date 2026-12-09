@@ -689,10 +689,137 @@ static void eps_message_container_length_test(abts_case *tc, void *data)
     ogs_pkbuf_free(pkbuf);
 }
 
+static void nas_eps_encoder_capacity_test(abts_case *tc, void *data)
+{
+    uint8_t value = 0x42;
+    ogs_nas_esm_message_container_t container = {
+        .length = sizeof(value),
+        .buffer = &value,
+    };
+    ogs_pkbuf_t *pkbuf;
+    uint8_t *start;
+    int size;
+    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_nas_domain);
+
+    /* Only the length prefix fits. Suppress the expected NAS error. */
+    pkbuf = ogs_pkbuf_alloc(NULL, sizeof(container.length));
+    ogs_assert(pkbuf);
+    start = ogs_pkbuf_put(pkbuf, sizeof(container.length));
+    ogs_log_set_domain_level(__ogs_nas_domain, OGS_LOG_FATAL);
+    size = ogs_nas_eps_encode_esm_message_container(pkbuf, &container);
+    ogs_log_set_domain_level(__ogs_nas_domain, level);
+    ABTS_INT_EQUAL(tc, OGS_ERROR, size);
+    ABTS_PTR_EQUAL(tc, start, pkbuf->data);
+    ABTS_INT_EQUAL(tc, sizeof(container.length), pkbuf->len);
+    ogs_pkbuf_free(pkbuf);
+}
+
+static void nas_eps_plain_encode_error_test(abts_case *tc, void *data)
+{
+    ogs_nas_eps_message_t message = { 0 };
+    ogs_nas_eps_attach_reject_t *reject = &message.emm.attach_reject;
+    ogs_pkbuf_t *pkbuf;
+    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_nas_domain);
+
+    message.emm.h.protocol_discriminator = OGS_NAS_PROTOCOL_DISCRIMINATOR_EMM;
+    message.emm.h.message_type = OGS_NAS_EPS_ATTACH_REJECT;
+    reject->emm_cause = OGS_NAS_EMM_CAUSE_CONGESTION;
+    reject->presencemask = OGS_NAS_EPS_ATTACH_REJECT_T3346_VALUE_PRESENT;
+
+    /* The timer length is greater than its single value octet. */
+    reject->t3346_value.length = 2;
+    ogs_log_set_domain_level(__ogs_nas_domain, OGS_LOG_FATAL);
+    pkbuf = ogs_nas_eps_plain_encode(&message);
+    ogs_log_set_domain_level(__ogs_nas_domain, level);
+    ABTS_PTR_EQUAL(tc, NULL, pkbuf);
+    if (pkbuf)
+        ogs_pkbuf_free(pkbuf);
+
+    reject->t3346_value.length = 1;
+    pkbuf = ogs_nas_eps_plain_encode(&message);
+    ABTS_PTR_NOTNULL(tc, pkbuf);
+    if (pkbuf)
+        ogs_pkbuf_free(pkbuf);
+}
+
+static void nas_5gs_encoder_capacity_test(abts_case *tc, void *data)
+{
+    uint8_t payload[] = { 0x42 };
+    const uint8_t expected[] = { 0x00, 0x01, 0x42 };
+    ogs_nas_payload_container_t container = {
+        .length = sizeof(payload),
+        .buffer = payload,
+    };
+    ogs_pkbuf_t *pkbuf;
+    uint8_t *start;
+    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_nas_domain);
+    int size;
+
+    pkbuf = ogs_pkbuf_alloc(NULL, sizeof(expected));
+    ogs_assert(pkbuf);
+    start = ogs_pkbuf_put(pkbuf, sizeof(expected));
+    size = ogs_nas_5gs_encode_payload_container(pkbuf, &container);
+    ABTS_INT_EQUAL(tc, sizeof(expected), size);
+    ABTS_INT_EQUAL(tc, 0, memcmp(start, expected, sizeof(expected)));
+    ABTS_INT_EQUAL(tc, 0, pkbuf->len);
+
+    /* Appending an optional type requires another byte. */
+    ogs_log_set_domain_level(__ogs_nas_domain, OGS_LOG_FATAL);
+    size = ogs_nas_5gs_encode_optional_type(pkbuf, 0x12);
+    ogs_log_set_domain_level(__ogs_nas_domain, level);
+    ABTS_INT_EQUAL(tc, OGS_ERROR, size);
+    ogs_pkbuf_free(pkbuf);
+
+    /* The length prefix fits in this buffer, but the value does not. */
+    pkbuf = ogs_pkbuf_alloc(NULL, sizeof(container.length));
+    ogs_assert(pkbuf);
+    start = ogs_pkbuf_put(pkbuf, sizeof(container.length));
+    ogs_log_set_domain_level(__ogs_nas_domain, OGS_LOG_FATAL);
+    size = ogs_nas_5gs_encode_payload_container(pkbuf, &container);
+    ogs_log_set_domain_level(__ogs_nas_domain, level);
+    ABTS_INT_EQUAL(tc, OGS_ERROR, size);
+    ABTS_PTR_EQUAL(tc, start, pkbuf->data);
+    ABTS_INT_EQUAL(tc, sizeof(container.length), pkbuf->len);
+    ogs_pkbuf_free(pkbuf);
+}
+
+static void nas_5gs_plain_encode_error_test(abts_case *tc, void *data)
+{
+    ogs_nas_5gs_message_t message = { 0 };
+    ogs_nas_5gs_registration_reject_t *reject = &message.gmm.registration_reject;
+    ogs_pkbuf_t *pkbuf;
+    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_nas_domain);
+
+    message.gmm.h.extended_protocol_discriminator =
+        OGS_NAS_EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM;
+    message.gmm.h.message_type = OGS_NAS_5GS_REGISTRATION_REJECT;
+    reject->gmm_cause = OGS_5GMM_CAUSE_CONGESTION;
+    reject->presencemask = OGS_NAS_5GS_REGISTRATION_REJECT_T3346_VALUE_PRESENT;
+
+    /* The timer length is greater than its single value octet. */
+    reject->t3346_value.length = 2;
+    ogs_log_set_domain_level(__ogs_nas_domain, OGS_LOG_FATAL);
+    pkbuf = ogs_nas_5gs_plain_encode(&message);
+    ogs_log_set_domain_level(__ogs_nas_domain, level);
+    ABTS_PTR_EQUAL(tc, NULL, pkbuf);
+    if (pkbuf)
+        ogs_pkbuf_free(pkbuf);
+
+    reject->t3346_value.length = 1;
+    pkbuf = ogs_nas_5gs_plain_encode(&message);
+    ABTS_PTR_NOTNULL(tc, pkbuf);
+    if (pkbuf)
+        ogs_pkbuf_free(pkbuf);
+}
+
 abts_suite *test_nas_message(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
 
+    abts_run_test(suite, nas_eps_encoder_capacity_test, NULL);
+    abts_run_test(suite, nas_eps_plain_encode_error_test, NULL);
+    abts_run_test(suite, nas_5gs_encoder_capacity_test, NULL);
+    abts_run_test(suite, nas_5gs_plain_encode_error_test, NULL);
     abts_run_test(suite, imeisv_conversion_test, NULL);
     abts_run_test(suite, eps_message_container_length_test, NULL);
     abts_run_test(suite, ogs_nas_eps_message_test1, NULL);
