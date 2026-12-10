@@ -162,8 +162,16 @@ static int client_discover_cb(
     if (status != OGS_OK) {
         ogs_log_message(
                 status == OGS_DONE ? OGS_LOG_DEBUG : OGS_LOG_WARN, 0,
-                "ogs_sbi_client_handler() failed [%d]", status);
-        ogs_sbi_xact_remove(xact);
+                "client_discover_cb() failed [%d]", status);
+        /*
+         * On a transport failure (OGS_ERROR/OGS_TIMEUP), keep the xact
+         * so that its response timer notifies the NF, the same as
+         * ogs_sbi_client_handler() does for direct requests.
+         *
+         * Only remove it on client stop (OGS_DONE) during shutdown.
+         */
+        if (status == OGS_DONE)
+            ogs_sbi_xact_remove(xact);
         return OGS_ERROR;
     }
 
