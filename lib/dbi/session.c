@@ -19,6 +19,12 @@
 
 #include "ogs-dbi.h"
 
+static bool ogs_dbi_pre_emption_is_valid(uint8_t value)
+{
+    return value == OGS_5GC_PRE_EMPTION_DISABLED ||
+        value == OGS_5GC_PRE_EMPTION_ENABLED;
+}
+
 int ogs_dbi_session_data(
         const char *supi, const ogs_s_nssai_t *s_nssai, const char *dnn,
         ogs_session_data_t *session_data)
@@ -536,10 +542,36 @@ done:
                                         utf8, length+1);
                                 }
                             }
+
+                            /* The policy builders need a flow description.
+                             * Drop a flow without one and clear its slot, so
+                             * the next flow does not inherit its keys. */
+                            if (!flow->description) {
+                                ogs_error("[%s] Ignore Flow; "
+                                        "no flow description", supi);
+                                memset(flow, 0, sizeof(*flow));
+                                continue;
+                            }
                             flow_index++;
                         }
                         pcc_rule->num_of_flow = flow_index;
                     }
+                }
+
+                /* The policy builders need both ARP pre-emption values.
+                 * Drop a PCC rule without them (or without its QoS) and
+                 * clear its slot for the next rule. */
+                if (!ogs_dbi_pre_emption_is_valid(
+                            pcc_rule->qos.arp.pre_emption_capability) ||
+                    !ogs_dbi_pre_emption_is_valid(
+                            pcc_rule->qos.arp.pre_emption_vulnerability)) {
+                    ogs_error("[%s] Ignore PCC Rule; invalid ARP "
+                            "pre-emption capability[%d] vulnerability[%d]",
+                            supi,
+                            pcc_rule->qos.arp.pre_emption_capability,
+                            pcc_rule->qos.arp.pre_emption_vulnerability);
+                    OGS_PCC_RULE_FREE(pcc_rule);
+                    continue;
                 }
 
                 /* EPC: Charing-Rule-Name */

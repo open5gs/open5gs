@@ -27,6 +27,7 @@ extern int __ogs_gtp_domain;
 extern int __ogs_sbi_domain;
 extern int __ogs_app_domain;
 extern int __ogs_diam_domain;
+extern int __ogs_dbi_domain;
 extern int __ogs_pfcp_domain;
 extern int __nrf_log_domain;
 extern int __mme_log_domain;
@@ -155,6 +156,7 @@ int main(int argc, const char *const argv[])
     ogs_log_install_domain(&__ogs_sbi_domain, "sbi", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_app_domain, "app", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_diam_domain, "diam", OGS_LOG_ERROR);
+    ogs_log_install_domain(&__ogs_dbi_domain, "dbi", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_pfcp_domain, "pfcp", OGS_LOG_ERROR);
     ogs_log_install_domain(&__nrf_log_domain, "nrf", OGS_LOG_ERROR);
     ogs_log_install_domain(&__mme_log_domain, "mme", OGS_LOG_ERROR);
