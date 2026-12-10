@@ -183,7 +183,8 @@ typedef int32_t ogs_pool_id_t;
         (pool)->array[i] = i+1; \
 } while (0)
 
-#define ogs_pool_random_id_generate(pool) do { \
+/* Fill the pool with 1..size in random order. */
+#define ogs_pool_sequence_id_shuffle(pool) do { \
     int i, j; \
     ogs_pool_id_t temp; \
     for (i = 0; i < (pool)->size; i++) \
@@ -195,6 +196,38 @@ typedef int32_t ogs_pool_id_t;
        (pool)->array[j] = temp; \
     } \
 } while (0)
+
+/*
+ * Fill the pool with unique IDs chosen at random from [1, _max],
+ * instead of the same 1..size values after every restart (#5282).
+ * IDs may still repeat across restarts, only less often.
+ * A temporary hash avoids quadratic duplicate checks.
+ */
+#define ogs_pool_random_id_generate(pool, _max) do { \
+    int i; \
+    ogs_hash_t *hash = NULL; \
+    if ((uint32_t)(pool)->size > (uint32_t)(_max)) { \
+        ogs_error("Pool[%s] size[%d] exceeds max ID[0x%x]", \
+                (pool)->name, (pool)->size, (uint32_t)(_max)); \
+        ogs_assert_if_reached(); \
+    } \
+    hash = ogs_hash_make(); \
+    if (!hash) { \
+        ogs_error("Cannot create random ID hash for pool[%s]", \
+                (pool)->name); \
+        ogs_assert_if_reached(); \
+    } \
+    for (i = 0; i < (pool)->size; i++) { \
+        do { \
+            (pool)->array[i] = (ogs_random32() % (_max)) + 1; \
+        } while (ogs_hash_get(hash, \
+                    &(pool)->array[i], sizeof((pool)->array[i]))); \
+        ogs_hash_set(hash, &(pool)->array[i], sizeof((pool)->array[i]), \
+                &(pool)->array[i]); \
+    } \
+    ogs_hash_destroy(hash); \
+} while (0)
+
 #define ogs_pool_assert_if_has_duplicate(pool) do { \
     int i, j; \
     for (i = 0; i < (pool)->size; i++) \

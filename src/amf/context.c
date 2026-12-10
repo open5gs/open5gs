@@ -65,7 +65,8 @@ void amf_context_init(void)
     ogs_pool_init(&amf_sess_pool, ogs_app()->pool.sess);
     /* Increase size of TMSI pool (#1827) */
     ogs_pool_init(&m_tmsi_pool, ogs_global_conf()->max.ue*2);
-    ogs_pool_random_id_generate(&m_tmsi_pool);
+    /* Keep within the 22 bits mapped by amf_m_tmsi_alloc() */
+    ogs_pool_random_id_generate(&m_tmsi_pool, 0x003fffff);
 #if 0 /* For debugging : Verify whether there are duplicates of M_TMSI. */
     ogs_pool_assert_if_has_duplicate(&m_tmsi_pool);
 #endif

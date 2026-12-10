@@ -54,11 +54,11 @@ void sgwc_context_init(void)
 
     ogs_pool_init(&sgwc_ue_pool, ogs_global_conf()->max.ue);
     ogs_pool_init(&sgwc_s11_teid_pool, ogs_global_conf()->max.ue);
-    ogs_pool_random_id_generate(&sgwc_s11_teid_pool);
+    ogs_pool_random_id_generate(&sgwc_s11_teid_pool, OGS_MAX_POOL_ID);
 
     ogs_pool_init(&sgwc_sess_pool, ogs_app()->pool.sess);
     ogs_pool_init(&sgwc_sxa_seid_pool, ogs_app()->pool.sess);
-    ogs_pool_random_id_generate(&sgwc_sxa_seid_pool);
+    ogs_pool_random_id_generate(&sgwc_sxa_seid_pool, OGS_MAX_POOL_ID);
 
     self.imsi_ue_hash = ogs_hash_make();
     ogs_assert(self.imsi_ue_hash);
