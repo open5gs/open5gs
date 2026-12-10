@@ -37,7 +37,7 @@ extern "C" {
 #define OGS_SBI_SERVICE_NAME_NSMF_CALLBACK "nsmf-callback"
 #define OGS_SBI_SERVICE_NAME_NAMF_OAM "namf-oam"
 
-#define OGS_SBI_MAX_NUM_OF_SERVICE_NAME 128
+#define OGS_SBI_MAX_NUM_OF_SERVICE_NAME (OpenAPI_service_name_nadm_dmupdate + 1)
 
 /*
  * Internal service-name IDs not defined in OpenAPI_service_name_e
