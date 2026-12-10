@@ -19,10 +19,15 @@
 
 #include "ogs-dbi.h"
 
-static bool ogs_dbi_pre_emption_is_valid(uint8_t value)
+/* The ARP pre-emption value of a PCC rule, or 0 (unset) when it is not one
+ * the policy builders map. Checked before it is narrowed to uint8_t. */
+static uint8_t ogs_dbi_pre_emption(int32_t value)
 {
-    return value == OGS_5GC_PRE_EMPTION_DISABLED ||
-        value == OGS_5GC_PRE_EMPTION_ENABLED;
+    if (value == OGS_5GC_PRE_EMPTION_DISABLED ||
+        value == OGS_5GC_PRE_EMPTION_ENABLED)
+        return value;
+
+    return 0;
 }
 
 int ogs_dbi_session_data(
@@ -359,13 +364,17 @@ done:
                                         BSON_ITER_HOLDS_INT32(&child8_iter)) {
                                         pcc_rule->qos.arp.
                                             pre_emption_capability =
-                                                bson_iter_int32(&child8_iter);
+                                                ogs_dbi_pre_emption(
+                                                    bson_iter_int32(
+                                                        &child8_iter));
                                     } else if (!strcmp(child8_key,
                                         OGS_PRE_EMPTION_VULNERABILITY_STRING) &&
                                         BSON_ITER_HOLDS_INT32(&child8_iter)) {
                                         pcc_rule->qos.arp.
                                             pre_emption_vulnerability =
-                                            bson_iter_int32(&child8_iter);
+                                                ogs_dbi_pre_emption(
+                                                    bson_iter_int32(
+                                                        &child8_iter));
                                     }
                                 }
                             } else if (!strcmp(child7_key, OGS_MBR_STRING) &&
@@ -561,11 +570,9 @@ done:
                 /* The policy builders need both ARP pre-emption values.
                  * Drop a PCC rule without them (or without its QoS) and
                  * clear its slot for the next rule. */
-                if (!ogs_dbi_pre_emption_is_valid(
-                            pcc_rule->qos.arp.pre_emption_capability) ||
-                    !ogs_dbi_pre_emption_is_valid(
-                            pcc_rule->qos.arp.pre_emption_vulnerability)) {
-                    ogs_error("[%s] Ignore PCC Rule; invalid ARP "
+                if (!pcc_rule->qos.arp.pre_emption_capability ||
+                    !pcc_rule->qos.arp.pre_emption_vulnerability) {
+                    ogs_error("[%s] Ignore PCC Rule; missing or unknown ARP "
                             "pre-emption capability[%d] vulnerability[%d]",
                             supi,
                             pcc_rule->qos.arp.pre_emption_capability,
