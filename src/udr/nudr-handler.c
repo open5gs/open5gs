@@ -975,10 +975,13 @@ bool udr_nudr_dr_handle_subscription_provisioned(
                 ogs_assert(sscModeList);
                 sscModeList->default_ssc_mode = OpenAPI_ssc_mode_SSC_MODE_1;
 
+                /*
+                 * TS 29.503: allowedSscModes lists the modes allowed
+                 * in addition to defaultSscMode (1..2 items).
+                 * Do not repeat the default mode here.
+                 */
                 sscModeList->allowed_ssc_modes = OpenAPI_list_create();
                 ogs_assert(sscModeList->allowed_ssc_modes);
-                OpenAPI_list_add(sscModeList->allowed_ssc_modes,
-                        (void *)OpenAPI_ssc_mode_SSC_MODE_1);
                 OpenAPI_list_add(sscModeList->allowed_ssc_modes,
                         (void *)OpenAPI_ssc_mode_SSC_MODE_2);
                 OpenAPI_list_add(sscModeList->allowed_ssc_modes,
