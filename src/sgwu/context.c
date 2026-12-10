@@ -45,7 +45,7 @@ void sgwu_context_init(void)
     ogs_list_init(&self.sess_list);
     ogs_pool_init(&sgwu_sess_pool, ogs_app()->pool.sess);
     ogs_pool_init(&sgwu_sxa_seid_pool, ogs_app()->pool.sess);
-    ogs_pool_random_id_generate(&sgwu_sxa_seid_pool);
+    ogs_pool_random_id_generate(&sgwu_sxa_seid_pool, OGS_MAX_POOL_ID);
 
     self.sgwu_sxa_seid_hash = ogs_hash_make();
     ogs_assert(self.sgwu_sxa_seid_hash);

@@ -91,7 +91,7 @@ void smf_context_init(void)
 
     ogs_pool_init(&smf_sess_pool, ogs_app()->pool.sess);
     ogs_pool_init(&smf_n4_seid_pool, ogs_app()->pool.sess);
-    ogs_pool_random_id_generate(&smf_n4_seid_pool);
+    ogs_pool_random_id_generate(&smf_n4_seid_pool, OGS_MAX_POOL_ID);
 
     self.supi_hash = ogs_hash_make();
     ogs_assert(self.supi_hash);

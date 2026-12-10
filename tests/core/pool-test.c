@@ -228,6 +228,97 @@ static void test3_func(abts_case *tc, void *data)
     ogs_pool_final(&testpool);
 }
 
+#define RANDOM_ID_POOL_SIZE 13
+
+/* Fixed inputs to check that 0 is skipped and duplicates are redrawn */
+static const uint32_t test4_random_input[] = {
+    0, 0x003fffff, 0x003ffffe, UINT32_MAX, 1
+};
+static int test4_random_next;
+
+static uint32_t test4_random32(void)
+{
+    ogs_assert(test4_random_next < OGS_ARRAY_SIZE(test4_random_input));
+    return test4_random_input[test4_random_next++];
+}
+
+static void test4_func(abts_case *tc, void *data)
+{
+    OGS_POOL(pool, uint32_t);
+    const uint32_t expected[] = { 1, 0x003fffff, 0x400, 2 };
+    int i;
+
+    test4_random_next = 0;
+    ogs_pool_init(&pool, OGS_ARRAY_SIZE(expected));
+
+#define ogs_random32() test4_random32()
+    ogs_pool_random_id_generate(&pool, 0x003fffff);
+#undef ogs_random32
+
+    /* 0x003fffff gives 1 again, so it is redrawn */
+    ABTS_INT_EQUAL(tc,
+            OGS_ARRAY_SIZE(test4_random_input), test4_random_next);
+    for (i = 0; i < OGS_ARRAY_SIZE(expected); i++)
+        ABTS_INT_EQUAL(tc, expected[i], pool.array[i]);
+
+    ogs_pool_final(&pool);
+}
+
+static void test5_func(abts_case *tc, void *data)
+{
+    OGS_POOL(pool, ogs_pool_id_t);
+    const uint32_t max_id[] = {
+        1, RANDOM_ID_POOL_SIZE, 0x003fffff, OGS_MAX_POOL_ID };
+    ogs_pool_id_t value[RANDOM_ID_POOL_SIZE], *node = NULL;
+    int i, j, k, size;
+
+    for (k = 0; k < OGS_ARRAY_SIZE(max_id); k++) {
+        /* Includes size == max_id */
+        size = ogs_min(max_id[k], RANDOM_ID_POOL_SIZE);
+        ogs_pool_init(&pool, size);
+        ogs_pool_random_id_generate(&pool, max_id[k]);
+
+        for (i = 0; i < size; i++) {
+            ogs_pool_alloc(&pool, &node);
+            ABTS_PTR_NOTNULL(tc, node);
+            ABTS_TRUE(tc, *node > 0 && (uint32_t)*node <= max_id[k]);
+            for (j = 0; j < i; j++)
+                ABTS_TRUE(tc, *node != value[j]);
+            value[i] = *node;
+            ogs_pool_free(&pool, node);
+        }
+
+        /* alloc/free must not change the generated IDs */
+        for (i = 0; i < size; i++) {
+            ogs_pool_alloc(&pool, &node);
+            ABTS_INT_EQUAL(tc, value[i], *node);
+            ogs_pool_free(&pool, node);
+        }
+
+        ABTS_INT_EQUAL(tc, size, ogs_pool_avail(&pool));
+        ogs_pool_final(&pool);
+    }
+}
+
+static void test6_func(abts_case *tc, void *data)
+{
+    OGS_POOL(pool, ogs_pool_id_t);
+    int i, j;
+
+    ogs_pool_init(&pool, RANDOM_ID_POOL_SIZE);
+    ogs_pool_sequence_id_shuffle(&pool);
+
+    /* Unique IDs within 1..size, so every ID in 1..size appears once */
+    for (i = 0; i < RANDOM_ID_POOL_SIZE; i++) {
+        ABTS_TRUE(tc, pool.array[i] >= 1 &&
+                pool.array[i] <= RANDOM_ID_POOL_SIZE);
+        for (j = 0; j < i; j++)
+            ABTS_TRUE(tc, pool.array[i] != pool.array[j]);
+    }
+
+    ogs_pool_final(&pool);
+}
+
 abts_suite *test_pool(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
@@ -235,6 +326,9 @@ abts_suite *test_pool(abts_suite *suite)
     abts_run_test(suite, test1_func, NULL);
     abts_run_test(suite, test2_func, NULL);
     abts_run_test(suite, test3_func, NULL);
+    abts_run_test(suite, test4_func, NULL);
+    abts_run_test(suite, test5_func, NULL);
+    abts_run_test(suite, test6_func, NULL);
 
     return suite;
 }

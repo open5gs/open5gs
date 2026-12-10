@@ -114,9 +114,9 @@ void mme_context_init(void)
 
     ogs_pool_init(&mme_ue_pool, ogs_global_conf()->max.ue);
     ogs_pool_init(&mme_s11_teid_pool, ogs_global_conf()->max.ue);
-    ogs_pool_random_id_generate(&mme_s11_teid_pool);
+    ogs_pool_random_id_generate(&mme_s11_teid_pool, OGS_MAX_POOL_ID);
     ogs_pool_init(&mme_gn_teid_pool, ogs_global_conf()->max.ue);
-    ogs_pool_random_id_generate(&mme_gn_teid_pool);
+    ogs_pool_random_id_generate(&mme_gn_teid_pool, OGS_MAX_POOL_ID);
 
     ogs_pool_init(&enb_ue_pool, ogs_global_conf()->max.ue);
     ogs_pool_init(&sgw_ue_pool, ogs_global_conf()->max.ue);
@@ -124,7 +124,8 @@ void mme_context_init(void)
     ogs_pool_init(&mme_bearer_pool, ogs_app()->pool.bearer);
     /* Increase size of TMSI pool (#1827) */
     ogs_pool_init(&m_tmsi_pool, ogs_global_conf()->max.ue*2);
-    ogs_pool_random_id_generate(&m_tmsi_pool);
+    /* Keep within the 22 bits mapped by mme_m_tmsi_alloc() */
+    ogs_pool_random_id_generate(&m_tmsi_pool, 0x003fffff);
 #if 0 /* For debugging : Verify whether there are duplicates of M_TMSI. */
     ogs_pool_assert_if_has_duplicate(&m_tmsi_pool);
 #endif

@@ -66,7 +66,14 @@ void ogs_pfcp_context_init(void)
     ogs_pool_init(&ogs_pfcp_pdr_pool,
             ogs_app()->pool.sess * OGS_MAX_NUM_OF_PDR);
     ogs_pool_init(&ogs_pfcp_pdr_teid_pool, ogs_pfcp_pdr_pool.size);
-    ogs_pool_random_id_generate(&ogs_pfcp_pdr_teid_pool);
+    /*
+     * Keep the fixed set of 1..size for the PDR TEID.
+     *
+     * After a UPF/SGW-U restart, PFCP restoration sends the old TEIDs
+     * with CH=0. ogs_pfcp_pdr_swap_teid() accepts only 1..size
+     * (#3574, #3747) and finds them in pdr_random_to_index[].
+     */
+    ogs_pool_sequence_id_shuffle(&ogs_pfcp_pdr_teid_pool);
 
     pdr_random_to_index = ogs_calloc(
             sizeof(ogs_pool_id_t), ogs_pfcp_pdr_pool.size+1);
