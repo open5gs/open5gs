@@ -2057,6 +2057,7 @@ int hss_s6a_send_idr(char *imsi_bcd, uint32_t idr_flags, uint32_t subdata_mask)
     ret = hss_db_subscription_data(imsi_bcd, &subscription_data);
     if (ret != OGS_OK) {
         ogs_error("Cannot get Subscription-Data for IMSI:'%s'", imsi_bcd);
+        ogs_subscription_data_free(&subscription_data);
         return OGS_ERROR;
     }
 

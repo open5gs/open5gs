@@ -780,6 +780,17 @@ int ogs_dbi_subscription_data(char *supi,
                                 }
                             }
                             slice_data->num_of_session++;
+
+                            /* Every session must have a DNN */
+                            if (!session->name) {
+                                ogs_error("[%s] No DNN in Session", supi);
+
+                                /* Include the current slice in caller cleanup */
+                                subscription_data->num_of_slice++;
+
+                                rv = OGS_ERROR;
+                                goto out;
+                            }
                         }
                     }
                 }

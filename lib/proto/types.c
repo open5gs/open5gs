@@ -1185,7 +1185,7 @@ ogs_slice_data_t *ogs_slice_find_by_s_nssai(
 
 void ogs_subscription_data_free(ogs_subscription_data_t *subscription_data)
 {
-    int i, j;
+    int i, j, k;
 
     ogs_assert(subscription_data);
 
@@ -1200,8 +1200,23 @@ void ogs_subscription_data_free(ogs_subscription_data_t *subscription_data)
         ogs_slice_data_t *slice_data = &subscription_data->slice[i];
 
         for (j = 0; j < slice_data->num_of_session; j++) {
-            if (slice_data->session[j].name)
-                ogs_free(slice_data->session[j].name);
+            ogs_session_t *session = &slice_data->session[j];
+
+            if (session->name)
+                ogs_free(session->name);
+
+            if (session->ipv4_framed_routes) {
+                for (k = 0; k < OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI &&
+                        session->ipv4_framed_routes[k]; k++)
+                    ogs_free(session->ipv4_framed_routes[k]);
+                ogs_free(session->ipv4_framed_routes);
+            }
+            if (session->ipv6_framed_routes) {
+                for (k = 0; k < OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI &&
+                        session->ipv6_framed_routes[k]; k++)
+                    ogs_free(session->ipv6_framed_routes[k]);
+                ogs_free(session->ipv6_framed_routes);
+            }
         }
 
         slice_data->num_of_session = 0;
