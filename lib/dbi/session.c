@@ -306,24 +306,34 @@ done:
             }
         } else if (!strcmp(child4_key, OGS_PCC_RULE_STRING) &&
             BSON_ITER_HOLDS_ARRAY(&child4_iter)) {
-            int i, pcc_rule_index = 0;
+            int i;
 
             /* Free all PCC Rule present in the session */
             for (i = 0; i < session_data->num_of_pcc_rule; i++)
                 OGS_PCC_RULE_FREE(&session_data->pcc_rule[i]);
 
+            session_data->num_of_pcc_rule = 0;
             bson_iter_recurse(&child4_iter, &child5_iter);
             while (bson_iter_next(&child5_iter)) {
                 ogs_pcc_rule_t *pcc_rule = NULL;
+                int32_t capability = 0, vulnerability = 0;
 
-                if (pcc_rule_index >= OGS_MAX_NUM_OF_PCC_RULE) {
+                if (session_data->num_of_pcc_rule >= OGS_MAX_NUM_OF_PCC_RULE) {
                     ogs_error("[%s] Ignore PCC Rule; max %d reached",
                             supi, OGS_MAX_NUM_OF_PCC_RULE);
                     break;
                 }
-                pcc_rule = &session_data->pcc_rule[pcc_rule_index];
+                pcc_rule = &session_data->pcc_rule[session_data->num_of_pcc_rule];
 
-                bson_iter_recurse(&child5_iter, &child6_iter);
+                /* Include the current rule in caller cleanup on a parse error. */
+                session_data->num_of_pcc_rule++;
+                if (!BSON_ITER_HOLDS_DOCUMENT(&child5_iter) ||
+                    !bson_iter_recurse(&child5_iter, &child6_iter)) {
+                    ogs_error("Invalid PCC rule [%d] for SUPI[%s] DNN[%s]",
+                            session_data->num_of_pcc_rule - 1, supi, dnn);
+                    rv = OGS_ERROR;
+                    goto out;
+                }
                 while (bson_iter_next(&child6_iter)) {
                     const char *child6_key = bson_iter_key(&child6_iter);
 
@@ -351,14 +361,12 @@ done:
                                     } else if (!strcmp(child8_key,
                                         OGS_PRE_EMPTION_CAPABILITY_STRING) &&
                                         BSON_ITER_HOLDS_INT32(&child8_iter)) {
-                                        pcc_rule->qos.arp.
-                                            pre_emption_capability =
+                                        capability =
                                                 bson_iter_int32(&child8_iter);
                                     } else if (!strcmp(child8_key,
                                         OGS_PRE_EMPTION_VULNERABILITY_STRING) &&
                                         BSON_ITER_HOLDS_INT32(&child8_iter)) {
-                                        pcc_rule->qos.arp.
-                                            pre_emption_vulnerability =
+                                        vulnerability =
                                             bson_iter_int32(&child8_iter);
                                     }
                                 }
@@ -504,58 +512,99 @@ done:
                         }
                     } else if (!strcmp(child6_key, OGS_FLOW_STRING) &&
                         BSON_ITER_HOLDS_ARRAY(&child6_iter)) {
-                        int flow_index = 0;
-
                         bson_iter_recurse(&child6_iter, &child7_iter);
                         while (bson_iter_next(&child7_iter)) {
                             ogs_flow_t *flow = NULL;
+                            const char *description = NULL;
+                            int32_t direction = 0;
 
-                            if (flow_index >= OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE) {
+                            if (pcc_rule->num_of_flow >=
+                                OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE) {
                                 ogs_error("[%s] Ignore Flow; max %d reached",
                                         supi, OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE);
                                 break;
                             }
-                            flow = &pcc_rule->flow[flow_index];
+                            flow = &pcc_rule->flow[pcc_rule->num_of_flow];
 
-                            bson_iter_recurse(&child7_iter, &child8_iter);
+                            if (!BSON_ITER_HOLDS_DOCUMENT(&child7_iter) ||
+                                !bson_iter_recurse(&child7_iter, &child8_iter)) {
+                                ogs_error("Invalid flow [%d] in PCC rule [%d] "
+                                        "for SUPI[%s] DNN[%s]", pcc_rule->num_of_flow,
+                                        session_data->num_of_pcc_rule - 1, supi, dnn);
+                                rv = OGS_ERROR;
+                                goto out;
+                            }
                             while (bson_iter_next(&child8_iter)) {
                                 const char *child8_key =
                                     bson_iter_key(&child8_iter);
                                 if (!strcmp(child8_key, OGS_DIRECTION_STRING) &&
                                     BSON_ITER_HOLDS_INT32(&child8_iter)) {
-                                    flow->direction =
+                                    direction =
                                         bson_iter_int32(&child8_iter);
                                 } else if (!strcmp(child8_key,
                                             OGS_DESCRIPTION_STRING) &&
                                     BSON_ITER_HOLDS_UTF8(&child8_iter)) {
-                                    utf8 = bson_iter_utf8(
-                                            &child8_iter, &length);
-                                    flow->description = ogs_calloc(1, length+1);
-                                    ogs_assert(flow->description);
-                                    ogs_cpystrn((char*)flow->description,
-                                        utf8, length+1);
+                                    description = bson_iter_utf8(
+                                            &child8_iter, NULL);
                                 }
                             }
-                            flow_index++;
+
+                            /* Validate the BSON integer before narrowing it.
+                             * Only publish flows that cleanup can free. */
+                            if (!description || !description[0]) {
+                                ogs_error("Missing PCC flow description: "
+                                        "SUPI[%s] DNN[%s] rule[%d] flow[%d]",
+                                        supi, dnn, session_data->num_of_pcc_rule - 1,
+                                        pcc_rule->num_of_flow);
+                                rv = OGS_ERROR;
+                                goto out;
+                            }
+                            if (direction != OGS_FLOW_UPLINK_ONLY &&
+                                direction != OGS_FLOW_DOWNLINK_ONLY &&
+                                direction != OGS_FLOW_BIDIRECTIONAL) {
+                                ogs_error("Invalid PCC flow direction [%d]: "
+                                        "SUPI[%s] DNN[%s] rule[%d] flow[%d]",
+                                        direction, supi, dnn, session_data->num_of_pcc_rule - 1,
+                                        pcc_rule->num_of_flow);
+                                rv = OGS_ERROR;
+                                goto out;
+                            }
+                            flow->direction = direction;
+                            flow->description = ogs_strdup(description);
+                            ogs_assert(flow->description);
+                            pcc_rule->num_of_flow++;
                         }
-                        pcc_rule->num_of_flow = flow_index;
                     }
                 }
 
+                /* Slice-specific PCF lookups need explicit SBI ARP values.
+                 * The EPC lookup passes no slice and Gx supplies defaults. */
+                if (s_nssai &&
+                    ((capability != OGS_5GC_PRE_EMPTION_DISABLED &&
+                      capability != OGS_5GC_PRE_EMPTION_ENABLED) ||
+                     (vulnerability != OGS_5GC_PRE_EMPTION_DISABLED &&
+                      vulnerability != OGS_5GC_PRE_EMPTION_ENABLED))) {
+                    ogs_error("Invalid PCC ARP for SUPI[%s] DNN[%s] rule[%d]: "
+                            "capability[%d] vulnerability[%d]", supi, dnn,
+                            session_data->num_of_pcc_rule - 1, capability, vulnerability);
+                    rv = OGS_ERROR;
+                    goto out;
+                }
+                pcc_rule->qos.arp.pre_emption_capability = capability;
+                pcc_rule->qos.arp.pre_emption_vulnerability = vulnerability;
+
                 /* EPC: Charing-Rule-Name */
                 ogs_assert(!pcc_rule->name);
-                pcc_rule->name = ogs_msprintf("%s-g%d", dnn, pcc_rule_index+1);
+                pcc_rule->name = ogs_msprintf("%s-g%d", dnn, session_data->num_of_pcc_rule);
                 ogs_assert(pcc_rule->name);
 
                 /* 5GC: PCC-Rule-Id */
                 ogs_assert(!pcc_rule->id);
-                pcc_rule->id = ogs_msprintf("%s-n%d", dnn, pcc_rule_index+1);
+                pcc_rule->id = ogs_msprintf("%s-n%d", dnn, session_data->num_of_pcc_rule);
                 ogs_assert(pcc_rule->id);
 
-                pcc_rule->precedence = pcc_rule_index+1;
-                pcc_rule_index++;
+                pcc_rule->precedence = session_data->num_of_pcc_rule;
             }
-            session_data->num_of_pcc_rule = pcc_rule_index;
         }
     }
 
