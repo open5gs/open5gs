@@ -2520,6 +2520,10 @@ void s1ap_handle_ue_context_release_action(enb_ue_t *enb_ue)
             ogs_error("No UE(mme-ue) context");
 
         enb_ue_remove(enb_ue);
+
+        /* The UE is ECM-IDLE: it can't confirm a deactivation any more */
+        if (mme_ue)
+            mme_deactivate_pending_bearers_locally(mme_ue);
         break;
     case S1AP_UE_CTX_REL_UE_CONTEXT_REMOVE:
         ogs_debug("    Action: UE context remove");

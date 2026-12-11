@@ -198,6 +198,77 @@ void mme_send_release_access_bearer_or_ue_context_release(enb_ue_t *enb_ue)
     }
 }
 
+/*
+ * Complete a network-initiated bearer deactivation that the UE cannot
+ * confirm: answer the SGW's Delete Bearer Request, then remove the bearer
+ * here, or the whole PDN connection if it is the default bearer.
+ *
+ * The SGW and PGW delete the bearer whatever the answer, and they give up
+ * waiting after their own retransmissions.  Keeping it in the MME leaves it
+ * out of step: the UE's next Service Request lists the bearer in the Modify
+ * Bearer Request, the SGW answers "Context not found", and the UE loses every
+ * PDN connection.  This happens, for instance, when an IMS PDN connection is
+ * handed over from E-UTRAN to WLAN and the UE, busy on WLAN, neither answers
+ * paging nor the Deactivate EPS Bearer Context Request.
+ *
+ * TS 23.401 5.4.4.1 lets the MME deactivate the bearer locally.  The UE drops
+ * it too, as no radio bearer is set up for it at its next Service Request
+ * (TS 24.301 5.6.1.4), or from the EPS bearer context status at its next TAU.
+ */
+void mme_deactivate_bearer_locally(mme_bearer_t *bearer, uint8_t cause_value)
+{
+    mme_sess_t *sess = NULL;
+    mme_bearer_t *default_bearer = NULL;
+
+    ogs_assert(bearer);
+
+    if (bearer->delete.xact_id >= OGS_MIN_POOL_ID &&
+            bearer->delete.xact_id <= OGS_MAX_POOL_ID &&
+            ogs_gtp_xact_find_by_id(bearer->delete.xact_id))
+        ogs_expect(OGS_OK ==
+            mme_gtp_send_delete_bearer_response(bearer, cause_value));
+
+    sess = mme_sess_find_by_id(bearer->sess_id);
+    if (sess)
+        default_bearer = mme_default_bearer_in_sess(sess);
+
+    if (sess && default_bearer && default_bearer->ebi == bearer->ebi)
+        MME_SESS_CLEAR(sess);
+    else
+        mme_bearer_remove(bearer);
+}
+
+/*
+ * The UE moved to ECM-IDLE: no Deactivate EPS Bearer Context Accept can come
+ * any more for a deactivation in progress (the MME does not retransmit the
+ * request, see TS 24.301 6.4.4.2 T3495), so complete it locally.
+ */
+void mme_deactivate_pending_bearers_locally(mme_ue_t *mme_ue)
+{
+    mme_sess_t *sess = NULL, *next_sess = NULL;
+    mme_bearer_t *bearer = NULL, *next_bearer = NULL;
+    bool is_default;
+
+    ogs_assert(mme_ue);
+
+    ogs_list_for_each_safe(&mme_ue->sess_list, next_sess, sess) {
+        ogs_list_for_each_safe(&sess->bearer_list, next_bearer, bearer) {
+            if (bearer->delete.xact_id < OGS_MIN_POOL_ID ||
+                    bearer->delete.xact_id > OGS_MAX_POOL_ID)
+                continue;
+
+            ogs_warn("[%s] UE went idle during deactivation: "
+                    "deactivate EBI[%d] locally", mme_ue->imsi_bcd,
+                    bearer->ebi);
+            is_default = mme_default_bearer_in_sess(sess) == bearer;
+            mme_deactivate_bearer_locally(
+                    bearer, OGS_GTP2_CAUSE_REQUEST_ACCEPTED);
+            if (is_default)
+                break; /* the session, with its other bearers, is gone */
+        }
+    }
+}
+
 void mme_send_after_paging(mme_ue_t *mme_ue, bool failed)
 {
     int r;
@@ -285,9 +356,10 @@ void mme_send_after_paging(mme_ue_t *mme_ue, bool failed)
         }
 
         if (failed == true) {
-            ogs_assert(OGS_OK ==
-                mme_gtp_send_delete_bearer_response(
-                    bearer, OGS_GTP2_CAUSE_UNABLE_TO_PAGE_UE));
+            ogs_warn("[%s] Unable to page UE: deactivate EBI[%d] locally",
+                    mme_ue->imsi_bcd, bearer->ebi);
+            mme_deactivate_bearer_locally(
+                    bearer, OGS_GTP2_CAUSE_UNABLE_TO_PAGE_UE);
         } else {
             /*
              * Use the NAS ESM cause carried across paging (stored when the
