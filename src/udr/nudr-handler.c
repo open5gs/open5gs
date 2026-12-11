@@ -852,9 +852,10 @@ bool udr_nudr_dr_handle_subscription_provisioned(
         int i, j;
 
         if (recvmsg->param.single_nssai_presence && !returnProvisionedData) {
-            slice_data = ogs_slice_find_by_s_nssai(
-                    subscription_data.slice, subscription_data.num_of_slice,
-                    &recvmsg->param.s_nssai);
+            slice_data = subscription_data.num_of_slice ?
+                    ogs_slice_find_by_s_nssai(subscription_data.slice,
+                            subscription_data.num_of_slice,
+                            &recvmsg->param.s_nssai) : NULL;
 
             if (!slice_data) {
                 strerror = ogs_msprintf("[%s] Cannot find S_NSSAI"
@@ -875,8 +876,7 @@ bool udr_nudr_dr_handle_subscription_provisioned(
         SessionManagementSubscriptionDataList = OpenAPI_list_create();
         ogs_assert(SessionManagementSubscriptionDataList);
 
-        ogs_assert(subscription_data.num_of_slice);
-
+        /* An unfiltered query can have no matching subscriptions. */
         for (j = 0; j < subscription_data.num_of_slice; j++) {
             slice_data = &subscription_data.slice[j];
 
@@ -1423,10 +1423,10 @@ bool udr_nudr_dr_handle_policy_data(
                     goto cleanup;
                 }
 
-                ogs_assert(subscription_data.num_of_slice);
-                slice_data = ogs_slice_find_by_s_nssai(
-                        subscription_data.slice, subscription_data.num_of_slice,
-                        &recvmsg->param.s_nssai);
+                slice_data = subscription_data.num_of_slice ?
+                        ogs_slice_find_by_s_nssai(subscription_data.slice,
+                                subscription_data.num_of_slice,
+                                &recvmsg->param.s_nssai) : NULL;
 
                 if (!slice_data) {
                     strerror = ogs_msprintf(
