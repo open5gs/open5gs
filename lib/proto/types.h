@@ -766,7 +766,9 @@ typedef struct ogs_session_s {
  *
  * The builder expects a prefix, not an already formatted wire value.
  * Both return an ogs_malloc()ed string on success; release with ogs_free().
- * The parser's caller decides whether to skip an invalid route or fail.
+ * The parser also returns NULL if the prefix cannot be allocated, which
+ * its caller cannot tell from an invalid route. The parser's caller
+ * decides whether to skip an invalid route or fail.
  */
 char *ogs_framed_route_build(const char *cidr);
 char *ogs_framed_route_parse(const char *value, int length);

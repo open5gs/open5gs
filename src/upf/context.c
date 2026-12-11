@@ -678,11 +678,15 @@ static int parse_framed_route(ogs_ipsubnet_t *subnet, const char *framed_route)
     char *addr = NULL;
     int rv;
 
-    if (!mask)
+    if (!mask) {
+        ogs_error("Cannot extract UPF framed route prefix [%s]", framed_route);
         return OGS_ERROR;
+    }
 
     addr = strsep(&mask, "/");
     rv = ogs_ipsubnet(subnet, addr, mask);
+    if (rv != OGS_OK)
+        ogs_error("Cannot decode framed route subnet [%s]", framed_route);
     ogs_free(addr);
     return rv;
 }

@@ -651,8 +651,15 @@ char *ogs_framed_route_parse(const char *value, int length)
         return NULL;
     }
 
+    /*
+     * The length is chosen by the peer, so the copy can fail. Return NULL
+     * as for the errors above; the caller decides what to do with the route.
+     */
     cidr = ogs_strndup(value, length);
-    ogs_assert(cidr);
+    if (!cidr) {
+        ogs_error("Cannot allocate framed route prefix [length:%d]", length);
+        return NULL;
+    }
 
     /*
      * RFC 2865 5.22 defines classful defaults for IPv4 prefixes without
@@ -687,7 +694,12 @@ char *ogs_framed_route_parse(const char *value, int length)
         }
 
         classful = ogs_msprintf("%s/%d", cidr, bits);
-        ogs_assert(classful);
+        if (!classful) {
+            ogs_error("Cannot allocate framed route prefix [%s/%d]",
+                    cidr, bits);
+            ogs_free(cidr);
+            return NULL;
+        }
         ogs_free(cidr);
         cidr = classful;
     }
