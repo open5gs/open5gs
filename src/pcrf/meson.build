@@ -21,6 +21,7 @@ libpcrf_sources = files('''
     pcrf-event.h
     pcrf-sm.h
     metrics.h
+    pcrf-policy.h
 
     pcrf-init.c
     pcrf-context.c
@@ -30,6 +31,7 @@ libpcrf_sources = files('''
     pcrf-fd-path.c
     pcrf-gx-path.c
     pcrf-rx-path.c
+    pcrf-policy.c
 
     metrics.c
 '''.split())
