@@ -40,122 +40,30 @@
 
 #include "ogs-core.h"
 
-#define NODE_LENGTH 6
-
-static int uuid_state_seqnum;
-static unsigned char uuid_state_node[NODE_LENGTH] = { 0 };
-
-static void get_random_info(unsigned char node[NODE_LENGTH])
-{
-    ogs_random(node, NODE_LENGTH);
-}
-
-/* This implementation generates a random node ID instead of a
-   system-dependent call to get IEEE node ID. This is also more secure:
-   we aren't passing out our MAC address. */
-static void get_pseudo_node_identifier(unsigned char *node)
-{
-    get_random_info(node);
-    node[0] |= 0x01; /* this designates a random multicast node ID */
-}
-
-/* true_random -- generate a crypto-quality random number. */
-static int true_random(void)
-{
-    unsigned char buf[2];
-
-    ogs_random(buf, 2);
-    return (buf[0] << 8) | buf[1];
-}
-
-static void init_state(void)
-{
-    uuid_state_seqnum = true_random();
-    get_pseudo_node_identifier(uuid_state_node);
-}
-
-static void get_system_time(uint64_t *uuid_time)
-{
-    struct timeval tv;
-
-    /* ### fix this call to be more portable? */
-    ogs_gettimeofday(&tv);
-    *uuid_time = ogs_time_from_sec(tv.tv_sec) + tv.tv_usec;
-
-    /* Offset between UUID formatted times and Unix formatted times.
-       UUID UTC base time is October 15, 1582.
-       Unix base time is January 1, 1970.      */
-    *uuid_time = (*uuid_time * 10) + 0x01B21DD213814000;
-}
-
-static void get_current_time(uint64_t *timestamp)
-{
-    /* ### this needs to be made thread-safe! */
-
-    uint64_t time_now;
-    static uint64_t time_last = 0;
-    static uint64_t fudge = 0;
-
-    get_system_time(&time_now);
-        
-    /* if clock reading changed since last UUID generated... */
-    if (time_last != time_now) {
-        /* The clock reading has changed since the last UUID was generated.
-           Reset the fudge factor. if we are generating them too fast, then
-           the fudge may need to be reset to something greater than zero. */
-        if (time_last + fudge > time_now)
-            fudge = time_last + fudge - time_now + 1;
-        else
-            fudge = 0;
-        time_last = time_now;
-    }
-    else {
-        /* We generated two really fast. Bump the fudge factor. */
-        ++fudge;
-    }
-
-    *timestamp = time_now + fudge;
-}
-
+/*
+ * RFC 9562 5.4
+ *
+ * Every bit of a version 4 UUID other than the version and variant fields
+ * is random. The identifiers built on this one are addressed by a peer that
+ * holds nothing but the identifier, so none of those bits may come from the
+ * clock or be shared between the UUIDs that one process hands out.
+ */
 void ogs_uuid_get(ogs_uuid_t *uuid)
 {
-    uint64_t timestamp;
     unsigned char *d = NULL;
-    int version = 4;
 
     ogs_assert(uuid);
     d = uuid->data;
 
-    if (!uuid_state_node[0])
-        init_state();
+    ogs_random(d, sizeof(uuid->data));
 
-    get_current_time(&timestamp);
+    /* Set the four most significant bits of octet 6 to the version number
+     * 4 from RFC 9562 4.2. */
+    d[6] = (d[6] & 0x0f) | 0x40;
 
-    /* time_low, uint32 */
-    d[3] = (unsigned char)timestamp;
-    d[2] = (unsigned char)(timestamp >> 8);
-    d[1] = (unsigned char)(timestamp >> 16);
-    d[0] = (unsigned char)(timestamp >> 24);
-
-    /* time_mid, uint16 */
-    d[5] = (unsigned char)(timestamp >> 32);
-    d[4] = (unsigned char)(timestamp >> 40);
-
-    /* Set the four most significant bits (bits 12 through 15) of the
-     * time_hi_and_version field to the 4-bit version number from
-     * Section 4.1.3. */
-    d[7] = (unsigned char)(timestamp >> 48);
-    d[6] = (unsigned char)(((timestamp >> 56) & 0x0F) | (version << 4));
-
-    /* Set the two most significant bits (bits 6 and 7) of the
-     * clock_seq_hi_and_reserved to zero and one, respectively. */
-    d[8] = (unsigned char)(((uuid_state_seqnum >> 8) & 0x3F) | 0x80);
-
-    /* clock_seq_low, uint8 */
-    d[9] = (unsigned char)uuid_state_seqnum;
-
-    /* node, byte[6] */
-    memcpy(&d[10], uuid_state_node, NODE_LENGTH);
+    /* Set the two most significant bits of octet 8 to one and zero,
+     * respectively, for the RFC 9562 4.1 variant. */
+    d[8] = (d[8] & 0x3f) | 0x80;
 }
 
 void ogs_uuid_format(char *buffer, const ogs_uuid_t *uuid)
