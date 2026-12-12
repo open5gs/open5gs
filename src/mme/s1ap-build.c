@@ -1648,6 +1648,9 @@ ogs_pkbuf_t *s1ap_build_e_rab_release_command(
 
     mme_ue_t *mme_ue = NULL;
     enb_ue_t *enb_ue = NULL;
+    mme_sess_t *sess = NULL;
+    mme_bearer_t *release = NULL;
+    bool pdn_release = false;
 
     ogs_assert(esmbuf);
     ogs_assert(bearer);
@@ -1760,27 +1763,49 @@ ogs_pkbuf_t *s1ap_build_e_rab_release_command(
                 mme_ue->ambr.downlink);
     }
 
-    item = CALLOC(1, sizeof(*item));
-    ogs_assert(item);
-    ASN_SEQUENCE_ADD(E_RABList, item);
+    /*
+     * Deactivating the default bearer releases the whole PDN connection
+     * (TS 24.301 6.4.4): list its dedicated bearers as well, or the eNB
+     * keeps their E-RABs and rejects the EBIs when they are set up again
+     * (multiple-E-RAB-ID-instances).
+     */
+    sess = mme_sess_find_by_id(bearer->sess_id);
+    ogs_assert(sess);
+    pdn_release = (mme_default_bearer_in_sess(sess) == bearer);
+    release = pdn_release ? ogs_list_first(&sess->bearer_list) : bearer;
 
-    item->id = S1AP_ProtocolIE_ID_id_E_RABItem;
-    item->criticality = S1AP_Criticality_ignore;
-    item->value.present = S1AP_E_RABItemIEs__value_PR_E_RABItem;
+    while (release) {
+        /* A dedicated bearer the eNB never set up has no E-RAB there */
+        if (release != bearer && !MME_HAVE_ENB_S1U_PATH(release) &&
+            !release->e_rab_setup_request_pending) {
+            release = pdn_release ? ogs_list_next(release) : NULL;
+            continue;
+        }
 
-    item->value.choice.E_RABItem =
-        CALLOC(1, sizeof(*e_rab));
-    e_rab = item->value.choice.E_RABItem;
-    ogs_assert(e_rab);
+        item = CALLOC(1, sizeof(*item));
+        ogs_assert(item);
+        ASN_SEQUENCE_ADD(E_RABList, item);
 
-    e_rab->e_RAB_ID = bearer->ebi;
-    e_rab->cause = CALLOC(1, sizeof(*e_rab->cause));
-    ogs_assert(e_rab->cause);
-    e_rab->cause->present = group;
-    e_rab->cause->choice.radioNetwork = cause;
+        item->id = S1AP_ProtocolIE_ID_id_E_RABItem;
+        item->criticality = S1AP_Criticality_ignore;
+        item->value.present = S1AP_E_RABItemIEs__value_PR_E_RABItem;
 
-    ogs_debug("    EBI[%d] Gruop[%d] Cause[%d]",
-            bearer->ebi, group, (int)cause);
+        item->value.choice.E_RABItem =
+            CALLOC(1, sizeof(*e_rab));
+        e_rab = item->value.choice.E_RABItem;
+        ogs_assert(e_rab);
+
+        e_rab->e_RAB_ID = release->ebi;
+        e_rab->cause = CALLOC(1, sizeof(*e_rab->cause));
+        ogs_assert(e_rab->cause);
+        e_rab->cause->present = group;
+        e_rab->cause->choice.radioNetwork = cause;
+
+        ogs_debug("    EBI[%d] Group[%d] Cause[%d]",
+                release->ebi, group, (int)cause);
+
+        release = pdn_release ? ogs_list_next(release) : NULL;
+    }
 
     nasPdu->size = esmbuf->len;
     nasPdu->buf = CALLOC(nasPdu->size, sizeof(uint8_t));

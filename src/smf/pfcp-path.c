@@ -1066,9 +1066,15 @@ int smf_epc_pfcp_send_deactivation(smf_sess_t *sess, uint8_t gtp_cause)
         /* Handover from Non-3GPP to 3GPP */
         wlan_sess = smf_sess_find_by_apn(
                 smf_ue, sess->session.name, OGS_GTP2_RAT_TYPE_WLAN);
-        if (!wlan_sess) {
-            ogs_error("smf_sess_find_by_apn() failed");
-            return OGS_ERROR;
+        if (!wlan_sess ||
+            !OGS_FSM_CHECK(&wlan_sess->sm, smf_gsm_state_operational)) {
+            /*
+             * The WLAN PDN connection is already gone or being released,
+             * e.g. the UE deleted its IKE SA before the handover to E-UTRAN.
+             */
+            ogs_debug("[%s:%s] No WLAN Session to deactivate",
+                    smf_ue->imsi_bcd, sess->session.name);
+            break;
         }
         if (ogs_list_first(&wlan_sess->bearer_list) == NULL) {
             ogs_error("No Bearer List in WLAN Session");
@@ -1092,6 +1098,12 @@ int smf_epc_pfcp_send_deactivation(smf_sess_t *sess, uint8_t gtp_cause)
         /* Handover from 3GPP to Non-3GPP */
         eutran_sess = smf_sess_find_by_apn(
                 smf_ue, sess->session.name, OGS_GTP2_RAT_TYPE_EUTRAN);
+        if (eutran_sess &&
+            !OGS_FSM_CHECK(&eutran_sess->sm, smf_gsm_state_operational)) {
+            ogs_debug("[%s:%s] E-UTRAN Session is being released",
+                    smf_ue->imsi_bcd, sess->session.name);
+            eutran_sess = NULL;
+        }
         if (eutran_sess) {
             if (ogs_list_first(&eutran_sess->bearer_list) == NULL) {
                 ogs_error("No Bearer List in E-URAN Session");

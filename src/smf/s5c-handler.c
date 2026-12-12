@@ -123,6 +123,8 @@ uint8_t smf_s5c_handle_create_session_request(
     ogs_paa_t paa;
     uint8_t paa_session_type = 0;
     uint16_t paa_len = 0;
+    smf_sess_t *handover_from = NULL;
+    ogs_gtp2_indication_t *indication = NULL;
     smf_bearer_t *bearer = NULL;
     ogs_gtp2_bearer_qos_t bearer_qos;
     ogs_gtp2_ambr_t *ambr = NULL;
@@ -336,6 +338,63 @@ uint8_t smf_s5c_handle_create_session_request(
     rv = ogs_paa_to_ip(&paa, &sess->session.ue_ip);
     ogs_assert(rv == OGS_OK);
 
+    /*
+     * IP address preservation (TS 23.402): a PDN connection handed over
+     * between E-UTRAN and WLAN (Handover Indication set) keeps the UE IP
+     * of the same APN on the other access.
+     */
+    if (req->indication_flags.presence &&
+        req->indication_flags.data && req->indication_flags.len)
+        indication = req->indication_flags.data;
+
+    if (indication && indication->handover_indication &&
+        (sess->gtp_rat_type == OGS_GTP2_RAT_TYPE_EUTRAN ||
+         sess->gtp_rat_type == OGS_GTP2_RAT_TYPE_WLAN)) {
+        handover_from = smf_sess_find_by_apn(smf_ue, sess->session.name,
+                sess->gtp_rat_type == OGS_GTP2_RAT_TYPE_EUTRAN ?
+                    OGS_GTP2_RAT_TYPE_WLAN : OGS_GTP2_RAT_TYPE_EUTRAN);
+        if (handover_from &&
+            !OGS_FSM_CHECK(&handover_from->sm, smf_gsm_state_operational))
+            handover_from = NULL;
+    }
+
+    if (handover_from) {
+        /* Keep the PDN type of the other access */
+        if (sess->session.session_type == OGS_PDU_SESSION_TYPE_IPV4V6) {
+            if (handover_from->ipv4 && !handover_from->ipv6)
+                sess->session.session_type = OGS_PDU_SESSION_TYPE_IPV4;
+            else if (!handover_from->ipv4 && handover_from->ipv6)
+                sess->session.session_type = OGS_PDU_SESSION_TYPE_IPV6;
+        }
+
+        if ((sess->session.session_type == OGS_PDU_SESSION_TYPE_IPV4 &&
+                !handover_from->ipv4) ||
+            (sess->session.session_type == OGS_PDU_SESSION_TYPE_IPV6 &&
+                !handover_from->ipv6)) {
+            ogs_warn("[%s:%s] Handover: PDN type [%d] does not match "
+                    "the other access, UE IP is not preserved",
+                    smf_ue->imsi_bcd, sess->session.name,
+                    sess->session.session_type);
+            handover_from = NULL;
+        }
+    }
+
+    if (handover_from) {
+        if (handover_from->ipv4 &&
+            sess->session.session_type != OGS_PDU_SESSION_TYPE_IPV6) {
+            if (sess->session.ue_ip.addr &&
+                sess->session.ue_ip.addr != handover_from->ipv4->addr[0])
+                ogs_warn("[%s:%s] Handover: requested IPv4 differs from "
+                        "the other access", smf_ue->imsi_bcd,
+                        sess->session.name);
+            sess->session.ue_ip.addr = handover_from->ipv4->addr[0];
+        }
+        if (handover_from->ipv6 &&
+            sess->session.session_type != OGS_PDU_SESSION_TYPE_IPV4)
+            memcpy(sess->session.ue_ip.addr6,
+                    handover_from->ipv6->addr, OGS_IPV6_LEN);
+    }
+
     /* Set UE IP Address */
     rv = smf_sess_set_ue_ip(sess);
     if (rv != OGS_PFCP_CAUSE_REQUEST_ACCEPTED) {
@@ -357,6 +416,10 @@ uint8_t smf_s5c_handle_create_session_request(
         }
         return cause_value;
     }
+
+    if (handover_from)
+        ogs_info("[%s:%s] Handover: UE IP of the other access is preserved",
+                smf_ue->imsi_bcd, sess->session.name);
 
     ogs_info("UE IMSI[%s] APN[%s] IPv4[%s] IPv6[%s]",
         smf_ue->imsi_bcd,

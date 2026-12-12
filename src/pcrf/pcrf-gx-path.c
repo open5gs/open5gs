@@ -226,10 +226,17 @@ static void state_cleanup(struct sess_state *sess_data, os0_t sid, void *opaque)
     if (sess_data->apn)
         ogs_free(sess_data->apn);
 
-    if (sess_data->ipv4)
-        pcrf_sess_set_ipv4(&sess_data->addr, NULL);
-    if (sess_data->ipv6)
-        pcrf_sess_set_ipv6(sess_data->addr6, NULL);
+    /*
+     * The UE IP may already be bound to another Gx session of the UE
+     * (handover between E-UTRAN and WLAN keeps the IP): unbind it only if
+     * it still belongs to this one.
+     */
+    if (sess_data->sid) {
+        if (sess_data->ipv4)
+            pcrf_sess_unset_ipv4(&sess_data->addr, (uint8_t *)sess_data->sid);
+        if (sess_data->ipv6)
+            pcrf_sess_unset_ipv6(sess_data->addr6, (uint8_t *)sess_data->sid);
+    }
 
     if (sess_data->sid)
         ogs_free(sess_data->sid);
@@ -482,18 +489,24 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
         if (ret == 0 && hdr &&
             hdr->avp_value->os.len == sizeof(sess_data->addr)) {
             /*
-             * This runs for every CC-Request, so retire the previous
-             * binding before the address is overwritten. Otherwise the
-             * old address keeps an entry that nothing ever removes.
+             * This runs for every CC-Request. Bind only a new or changed
+             * address, retiring the previous binding: re-binding an
+             * unchanged address (e.g. in a CCR-Update) would take it
+             * back from another Gx session that now owns it (handover
+             * between E-UTRAN and WLAN keeps the IP).
              */
-            if (sess_data->ipv4) {
-                pcrf_sess_set_ipv4(&sess_data->addr, NULL);
-                sess_data->ipv4 = 0;
+            if (!sess_data->ipv4 || memcmp(&sess_data->addr,
+                        hdr->avp_value->os.data, hdr->avp_value->os.len)) {
+                if (sess_data->ipv4) {
+                    pcrf_sess_unset_ipv4(&sess_data->addr,
+                            (uint8_t *)sess_data->sid);
+                    sess_data->ipv4 = 0;
+                }
+                memcpy(&sess_data->addr,
+                        hdr->avp_value->os.data, hdr->avp_value->os.len);
+                pcrf_sess_set_ipv4(&sess_data->addr, sess_data->sid);
+                sess_data->ipv4 = 1;
             }
-            memcpy(&sess_data->addr,
-                    hdr->avp_value->os.data, hdr->avp_value->os.len);
-            pcrf_sess_set_ipv4(&sess_data->addr, sess_data->sid);
-            sess_data->ipv4 = 1;
         } else if (ret != 0) {
             ogs_warn("Failed to get Framed-IP-Address AVP header");
         }
@@ -517,9 +530,13 @@ static int pcrf_gx_ccr_cb(struct msg **msg, struct avp *avp,
             }
 
             paa = (ogs_paa_t *)hdr->avp_value->os.data;
-            if (paa && paa->len == OGS_IPV6_DEFAULT_PREFIX_LEN) {
+            if (paa && paa->len == OGS_IPV6_DEFAULT_PREFIX_LEN &&
+                (!sess_data->ipv6 ||
+                 memcmp(sess_data->addr6, paa->addr6, paa->len >> 3))) {
+                /* Bind only a new or changed prefix, see above */
                 if (sess_data->ipv6) {
-                    pcrf_sess_set_ipv6(sess_data->addr6, NULL);
+                    pcrf_sess_unset_ipv6(sess_data->addr6,
+                            (uint8_t *)sess_data->sid);
                     sess_data->ipv6 = 0;
                 }
                 memcpy(sess_data->addr6, paa->addr6, paa->len >> 3);
