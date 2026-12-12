@@ -28,6 +28,20 @@
 extern "C" {
 #endif
 
+/*
+ * Draws up to buflen octets into buf. Returns the number written, which
+ * may be fewer than asked for, or a negative value on a hard failure.
+ */
+typedef ssize_t (*ogs_random_read_f)(void *buf, size_t buflen);
+
+/*
+ * Draws exactly buflen octets with read_f, calling it again for whatever
+ * a short read left behind. Terminates the process if read_f fails, so a
+ * caller never sees a partially filled buffer. ogs_random() passes the
+ * system random source; the unit test passes a short-reading stub.
+ */
+void ogs_random_fill(void *buf, size_t buflen, ogs_random_read_f read_f);
+
 void ogs_random(void *buf, size_t buflen);
 uint32_t ogs_random32(void);
 
