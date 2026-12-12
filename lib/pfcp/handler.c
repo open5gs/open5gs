@@ -508,6 +508,46 @@ bool ogs_pfcp_validate_create_rules(ogs_pfcp_sess_t *sess,
     return true;
 }
 
+static void free_route_list(char **routes)
+{
+    int i;
+
+    if (!routes)
+        return;
+    for (i = 0; i < OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI && routes[i]; i++)
+        ogs_free(routes[i]);
+    ogs_free(routes);
+}
+
+static bool copy_route_list(ogs_tlv_octet_t *entries, char ***out)
+{
+    int i;
+    char **routes;
+
+    if (!entries[0].presence)
+        return true;
+
+    routes = ogs_calloc(OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI, sizeof(*routes));
+    if (!routes) {
+        ogs_error("Cannot allocate framed route list with %d slots",
+                OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI);
+        return false;
+    }
+    for (i = 0; i < OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI && entries[i].presence; i++) {
+        routes[i] = ogs_malloc(entries[i].len + 1);
+        if (!routes[i]) {
+            ogs_error("Cannot allocate framed route [%d] of length [%u]",
+                    i, (unsigned)entries[i].len);
+            free_route_list(routes);
+            return false;
+        }
+        memcpy(routes[i], entries[i].data, entries[i].len);
+        routes[i][entries[i].len] = '\0';
+    }
+    *out = routes;
+    return true;
+}
+
 ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
         ogs_pfcp_tlv_create_pdr_t *message,
         ogs_pfcp_sereq_flags_t *sereq_flags,
@@ -517,6 +557,7 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
     ogs_pfcp_far_t *far = NULL;
     ogs_pfcp_urr_t *urr = NULL;
     ogs_pfcp_qer_t *qer = NULL;
+    char **ipv4_routes = NULL, **ipv6_routes = NULL;
     int i, len;
     int rv;
 
@@ -594,11 +635,28 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
         }
     }
 
+    /* Prepare replacement routes before changing a PDR that may already exist. */
+    if (!copy_route_list(message->pdi.framed_route, &ipv4_routes)) {
+        ogs_error("Cannot prepare IPv4 routes for Create PDR");
+        *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
+        *offending_ie_value = OGS_PFCP_FRAMED_ROUTE_TYPE;
+        return NULL;
+    }
+    if (!copy_route_list(message->pdi.framed_ipv6_route, &ipv6_routes)) {
+        ogs_error("Cannot prepare IPv6 routes for Create PDR");
+        free_route_list(ipv4_routes);
+        *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
+        *offending_ie_value = OGS_PFCP_FRAMED_IPV6_ROUTE_TYPE;
+        return NULL;
+    }
+
     pdr = ogs_pfcp_pdr_find_or_add(sess, message->pdr_id.u16);
     if (!pdr) {
         ogs_error("ogs_pfcp_pdr_find_or_add() failed");
         *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
         *offending_ie_value = OGS_PFCP_PDR_ID_TYPE;
+        free_route_list(ipv4_routes);
+        free_route_list(ipv6_routes);
         return NULL;
     }
 
@@ -755,6 +813,8 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
             ogs_error("No F-TEID LEN");
             *cause_value = OGS_PFCP_CAUSE_INVALID_LENGTH;
             *offending_ie_value = OGS_PFCP_F_TEID_TYPE;
+            free_route_list(ipv4_routes);
+            free_route_list(ipv6_routes);
             return NULL;
         }
         pdr->f_teid_len =
@@ -765,6 +825,8 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
             ogs_error("Invalid F-TEID ");
             *cause_value = OGS_PFCP_CAUSE_INVALID_F_TEID_ALLOCATION_OPTION;
             *offending_ie_value = OGS_PFCP_F_TEID_TYPE;
+            free_route_list(ipv4_routes);
+            free_route_list(ipv6_routes);
             return NULL;
         }
 
@@ -787,57 +849,11 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
                 pdr->ue_ip_addr_len);
     }
 
-    for (i = 0; i < OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI; i++) {
-        if (!pdr->ipv4_framed_routes || !pdr->ipv4_framed_routes[i])
-            break;
-        ogs_free(pdr->ipv4_framed_routes[i]);
-        pdr->ipv4_framed_routes[i] = NULL;
-    }
-
-    for (i = 0; i < OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI; i++) {
-        if (!pdr->ipv6_framed_routes || !pdr->ipv6_framed_routes[i])
-            break;
-        ogs_free(pdr->ipv6_framed_routes[i]);
-        pdr->ipv6_framed_routes[i] = NULL;
-    }
-
-    for (i = 0; i < OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI; i++) {
-        char *route;
-
-        if (!message->pdi.framed_route[i].presence)
-            break;
-
-        if (!pdr->ipv4_framed_routes) {
-            pdr->ipv4_framed_routes = ogs_calloc(
-                    OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI, sizeof(pdr->ipv4_framed_routes[0]));
-            ogs_assert(pdr->ipv4_framed_routes);
-        }
-        route = ogs_malloc(message->pdi.framed_route[i].len + 1);
-        ogs_assert(route);
-        memcpy(route, message->pdi.framed_route[i].data,
-               message->pdi.framed_route[i].len);
-        route[message->pdi.framed_route[i].len] = '\0';
-        pdr->ipv4_framed_routes[i] = route;
-    }
-
-    for (i = 0; i < OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI; i++) {
-        char *route;
-
-        if (!message->pdi.framed_ipv6_route[i].presence)
-            break;
-
-        if (!pdr->ipv6_framed_routes) {
-            pdr->ipv6_framed_routes = ogs_calloc(
-                    OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI, sizeof(pdr->ipv6_framed_routes[0]));
-            ogs_assert(pdr->ipv6_framed_routes);
-        }
-        route = ogs_malloc(message->pdi.framed_ipv6_route[i].len + 1);
-        ogs_assert(route);
-        memcpy(route, message->pdi.framed_ipv6_route[i].data,
-               message->pdi.framed_ipv6_route[i].len);
-        route[message->pdi.framed_ipv6_route[i].len] = '\0';
-        pdr->ipv6_framed_routes[i] = route;
-    }
+    /* Commit both families together so a copy failure preserves existing routes. */
+    free_route_list(pdr->ipv4_framed_routes);
+    free_route_list(pdr->ipv6_framed_routes);
+    pdr->ipv4_framed_routes = ipv4_routes;
+    pdr->ipv6_framed_routes = ipv6_routes;
 
     memset(&pdr->outer_header_removal, 0, sizeof(pdr->outer_header_removal));
     pdr->outer_header_removal_len = 0;
