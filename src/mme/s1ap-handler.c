@@ -343,6 +343,8 @@ respond:
         }
 
         mme_enb_set_enb_id(enb, enb_id);
+        /* Numeric IDs alone cannot distinguish macro and home eNB IDs. */
+        enb->enb_id_type = Global_ENB_ID->eNB_ID->present;
         mme_enb_mark_setup_complete(enb);
         r = s1ap_send_s1_setup_response(enb);
     } else {
@@ -3613,6 +3615,36 @@ void s1ap_handle_enb_configuration_transfer(
                     S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
+            return;
+        }
+
+        /* TS 36.413 8.15.2.1: preserve the origin of the relayed SON
+         * information by binding its source ID to the sending association. */
+        if (!enb->enb_id_presence || source_enb_id != enb->enb_id ||
+                sourceeNB_ID->global_ENB_ID->eNB_ID->present !=
+                    enb->enb_id_type ||
+                !sourceeNB_ID->global_ENB_ID->pLMNidentity.buf ||
+                sourceeNB_ID->global_ENB_ID->pLMNidentity.size !=
+                    sizeof(enb->plmn_id) ||
+                memcmp(sourceeNB_ID->global_ENB_ID->pLMNidentity.buf,
+                    &enb->plmn_id, sizeof(enb->plmn_id)) != 0) {
+            ogs_error("Source Global eNB ID mismatch: "
+                    "received ENB_ID[%d:0x%x] PLMN[0x%06x] "
+                    "registered ENB_ID[%d:0x%x] PLMN[0x%06x]",
+                    sourceeNB_ID->global_ENB_ID->eNB_ID->present,
+                    source_enb_id,
+                    sourceeNB_ID->global_ENB_ID->pLMNidentity.buf &&
+                    sourceeNB_ID->global_ENB_ID->pLMNidentity.size ==
+                        sizeof(enb->plmn_id) ?
+                        ogs_plmn_id_hexdump(
+                            sourceeNB_ID->global_ENB_ID->pLMNidentity.buf) :
+                        0,
+                    enb->enb_id_type, enb->enb_id,
+                    ogs_plmn_id_hexdump(&enb->plmn_id));
+            r = s1ap_send_error_indication(enb, NULL, NULL,
+                    S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
+            if (r != OGS_OK)
+                ogs_error("s1ap_send_error_indication() failed [%d]", r);
             return;
         }
 

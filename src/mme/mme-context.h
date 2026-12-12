@@ -276,6 +276,7 @@ typedef struct mme_enb_s {
     bool            setup_complete;
     bool            enb_id_presence;
     uint32_t        enb_id;     /* eNB_ID received from eNB */
+    S1AP_ENB_ID_PR  enb_id_type; /* eNB-ID CHOICE received at S1 Setup */
     /* Optional human-readable eNB name from the S1SetupRequest eNBname
      * IE (S1AP id_eNBname).  Empty string when the eNB doesn't include
      * the IE.  Capped at 64 octets; the spec PrintableString upper

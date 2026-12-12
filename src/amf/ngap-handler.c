@@ -2726,6 +2726,7 @@ void ngap_handle_uplink_ran_configuration_transfer(
 
         amf_gnb_t *target_gnb = NULL;
         uint32_t target_gnb_id, source_gnb_id;
+        uint8_t source_gnb_id_length;
         ogs_5gs_tai_t target_tai, source_tai;
 
         targetRANNodeID = SONConfigurationTransfer->targetRANNodeID_SON;
@@ -2788,16 +2789,44 @@ void ngap_handle_uplink_ran_configuration_transfer(
         }
 
         sourceGlobalGNB_ID = sourceGlobalRANNodeID->choice.globalGNB_ID;
-        if (!sourceGlobalGNB_ID || !sourceGlobalGNB_ID->gNB_ID) {
-            ogs_error("No sourceGlobalGNB_ID");
+        if (!sourceGlobalGNB_ID || !sourceGlobalGNB_ID->gNB_ID ||
+                !gnb_id_length_from_global_gnb_id(
+                    sourceGlobalGNB_ID, &source_gnb_id_length)) {
+            ogs_error("Invalid sourceGlobalGNB_ID");
             r = ngap_send_error_indication(gnb, NULL, NULL,
                     NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK)
+                ogs_error("ngap_send_error_indication() failed [%d]", r);
             return;
         }
 
         ogs_ngap_GNB_ID_to_uint32(sourceGlobalGNB_ID->gNB_ID, &source_gnb_id);
+
+        /* TS 38.413 8.8.1.2: preserve the origin of the relayed SON
+         * information by binding its source ID to the sending association. */
+        if (!gnb->gnb_id_presence || source_gnb_id != gnb->gnb_id ||
+                source_gnb_id_length != gnb->gnb_id_length ||
+                !sourceGlobalGNB_ID->pLMNIdentity.buf ||
+                sourceGlobalGNB_ID->pLMNIdentity.size != sizeof(gnb->plmn_id) ||
+                memcmp(sourceGlobalGNB_ID->pLMNIdentity.buf,
+                    &gnb->plmn_id, sizeof(gnb->plmn_id)) != 0) {
+            ogs_error("Source Global gNB ID mismatch: "
+                    "received GNB_ID[0x%x:%d] PLMN[0x%06x] "
+                    "registered GNB_ID[0x%x:%d] PLMN[0x%06x]",
+                    source_gnb_id, source_gnb_id_length,
+                    sourceGlobalGNB_ID->pLMNIdentity.buf &&
+                    sourceGlobalGNB_ID->pLMNIdentity.size ==
+                        sizeof(gnb->plmn_id) ?
+                        ogs_plmn_id_hexdump(
+                            sourceGlobalGNB_ID->pLMNIdentity.buf) : 0,
+                    gnb->gnb_id, gnb->gnb_id_length,
+                    ogs_plmn_id_hexdump(&gnb->plmn_id));
+            r = ngap_send_error_indication(gnb, NULL, NULL,
+                    NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
+            if (r != OGS_OK)
+                ogs_error("ngap_send_error_indication() failed [%d]", r);
+            return;
+        }
         ogs_ngap_ASN_to_5gs_tai(sourceRANNodeID->selectedTAI, &source_tai);
 
         ogs_debug("    Target : GNB_ID[0x%x], TAC[%d]",
@@ -4915,6 +4944,12 @@ void ngap_handle_ran_configuration_update(
         if (!gnb_id_length_from_global_gnb_id(globalGNB_ID, &gnb_id_length))
             goto reject;
 
+        if (!globalGNB_ID->pLMNIdentity.buf ||
+                globalGNB_ID->pLMNIdentity.size != sizeof(gnb->plmn_id)) {
+            ogs_error("Invalid Global gNB ID PLMN Identity");
+            goto reject;
+        }
+
         ogs_ngap_GNB_ID_to_uint32(globalGNB_ID->gNB_ID, &gnb_id);
         ogs_debug("    IP[%s] GNB_ID[0x%x] GNB_ID_LENGTH[%d]",
                 OGS_ADDR(gnb->sctp.addr, buf), gnb_id, gnb_id_length);
@@ -4962,8 +4997,12 @@ void ngap_handle_ran_configuration_update(
         ogs_free(ta_list);
     }
 
-    if (GlobalRANNodeID)
+    if (GlobalRANNodeID) {
         ogs_assert(OGS_OK == amf_gnb_set_gnb_id(gnb, gnb_id, gnb_id_length));
+        /* Keep the complete Global gNB ID consistent after an update. */
+        memcpy(&gnb->plmn_id,
+                globalGNB_ID->pLMNIdentity.buf, sizeof(gnb->plmn_id));
+    }
 
     if (PagingDRX)
         ogs_debug("    PagingDRX[%ld]", *PagingDRX);
