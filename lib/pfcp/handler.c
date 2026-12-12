@@ -548,6 +548,35 @@ static bool copy_route_list(ogs_tlv_octet_t *entries, char ***out)
     return true;
 }
 
+/*
+ * Create and Update PDR remove the old rules before compiling new ones.
+ * Rejecting a modification cannot restore rules removed from an existing
+ * PDR. Reserve the tokenization buffer first so a failed allocation leaves
+ * those rules intact.
+ *
+ * Each SDF IE contains its Flow Description. The largest IE size plus one
+ * byte for the NUL covers every filter without parsing any of them twice.
+ * The caller frees the shared buffer after processing the last filter.
+ */
+static bool prepare_sdf_buffer(const ogs_pfcp_tlv_pdi_t *pdi, char **buf)
+{
+    int i;
+    size_t max_len = 0;
+
+    for (i = 0; i < ogs_min(OGS_ARRAY_SIZE(pdi->sdf_filter),
+                OGS_MAX_NUM_OF_FLOW_IN_PDR); i++) {
+        if (!pdi->sdf_filter[i].presence)
+            break;
+        max_len = ogs_max(max_len, pdi->sdf_filter[i].len);
+    }
+
+    if (!max_len)
+        return true;
+
+    *buf = ogs_malloc(max_len + 1);
+    return *buf != NULL;
+}
+
 ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
         ogs_pfcp_tlv_create_pdr_t *message,
         ogs_pfcp_sereq_flags_t *sereq_flags,
@@ -558,6 +587,7 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
     ogs_pfcp_urr_t *urr = NULL;
     ogs_pfcp_qer_t *qer = NULL;
     char **ipv4_routes = NULL, **ipv6_routes = NULL;
+    char *buf = NULL;
     int i, len;
     int rv;
 
@@ -650,11 +680,24 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
         return NULL;
     }
 
+    /* Reserve space before find_or_add can create or reuse a PDR. */
+    if (!prepare_sdf_buffer(&message->pdi, &buf)) {
+        ogs_error("Cannot allocate SDF buffer for PDR-ID[%u]",
+                message->pdr_id.u16);
+        *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
+        *offending_ie_value = OGS_PFCP_SDF_FILTER_TYPE;
+        free_route_list(ipv4_routes);
+        free_route_list(ipv6_routes);
+        return NULL;
+    }
+
     pdr = ogs_pfcp_pdr_find_or_add(sess, message->pdr_id.u16);
     if (!pdr) {
         ogs_error("ogs_pfcp_pdr_find_or_add() failed");
         *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
         *offending_ie_value = OGS_PFCP_PDR_ID_TYPE;
+        if (buf)
+            ogs_free(buf);
         free_route_list(ipv4_routes);
         free_route_list(ipv6_routes);
         return NULL;
@@ -724,26 +767,16 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
 
         /* If FD, Apply Flow-Description to the RULE */
         if (rule->fd) {
-            char *flow_description = NULL;
-
-            flow_description = ogs_calloc(
-                    1, sdf_filter.flow_description_len+1);
-            ogs_assert(flow_description);
-            ogs_cpystrn(flow_description,
+            rv = ogs_ipfw_compile_rule_buf(&rule->ipfw,
                     sdf_filter.flow_description,
-                    sdf_filter.flow_description_len+1);
-
-            rv = ogs_ipfw_compile_rule(&rule->ipfw, flow_description);
-
+                    sdf_filter.flow_description_len, buf);
             if (rv != OGS_OK) {
-                ogs_error("ogs_ipfw_compile_rule() failed [%s]",
-                        flow_description);
-                ogs_free(flow_description);
+                ogs_error("Cannot compile SDF filter [%.*s]",
+                        (int)sdf_filter.flow_description_len,
+                        sdf_filter.flow_description);
                 ogs_pfcp_rule_remove(rule);
                 continue;
             }
-
-            ogs_free(flow_description);
 /*
  *
  * TS29.244 Ch 5.2.1A.2A
@@ -780,6 +813,8 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
                 ogs_ipfw_rule_swap(&rule->ipfw);
         }
     }
+    if (buf)
+        ogs_free(buf);
 
     if (pdr->dnn) {
         ogs_free(pdr->dnn);
@@ -1054,6 +1089,8 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
     }
 
     if (message->pdi.presence) {
+        char *buf = NULL;
+
         if (message->pdi.source_interface.presence == 0) {
             ogs_error("No Source Interface in PDI");
             *cause_value = OGS_PFCP_CAUSE_MANDATORY_IE_MISSING;
@@ -1073,6 +1110,15 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
                 *offending_ie_value = OGS_PFCP_F_TEID_TYPE;
                 return NULL;
             }
+        }
+
+        /* On allocation failure, keep the current interface and rules. */
+        if (!prepare_sdf_buffer(&message->pdi, &buf)) {
+            ogs_error("Cannot allocate SDF buffer for PDR-ID[%u]",
+                    message->pdr_id.u16);
+            *cause_value = OGS_PFCP_CAUSE_NO_RESOURCES_AVAILABLE;
+            *offending_ie_value = OGS_PFCP_SDF_FILTER_TYPE;
+            return NULL;
         }
 
         pdr->src_if = message->pdi.source_interface.u8;
@@ -1135,25 +1181,16 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
 
             /* If FD, Apply Flow-Description to the RULE */
             if (rule->fd) {
-                char *flow_description = NULL;
-
-                flow_description = ogs_calloc(
-                        1, sdf_filter.flow_description_len+1);
-                ogs_assert(flow_description);
-                ogs_cpystrn(flow_description,
+                rv = ogs_ipfw_compile_rule_buf(&rule->ipfw,
                         sdf_filter.flow_description,
-                        sdf_filter.flow_description_len+1);
-
-                rv = ogs_ipfw_compile_rule(&rule->ipfw, flow_description);
+                        sdf_filter.flow_description_len, buf);
                 if (rv != OGS_OK) {
-                    ogs_error("ogs_ipfw_compile_rule() failed [%s]",
-                            flow_description);
-                    ogs_free(flow_description);
+                    ogs_error("Cannot compile SDF filter [%.*s]",
+                            (int)sdf_filter.flow_description_len,
+                            sdf_filter.flow_description);
                     ogs_pfcp_rule_remove(rule);
                     continue;
                 }
-
-                ogs_free(flow_description);
     /*
      *
      * TS29.244 Ch 5.2.1A.2A
@@ -1190,6 +1227,8 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
                     ogs_ipfw_rule_swap(&rule->ipfw);
             }
         }
+        if (buf)
+            ogs_free(buf);
 
         if (message->pdi.network_instance.presence) {
             char dnn[OGS_MAX_DNN_LEN+1];

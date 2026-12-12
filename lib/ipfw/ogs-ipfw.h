@@ -62,6 +62,14 @@ typedef struct ogs_ipfw_rule_s {
 } ogs_ipfw_rule_t;
 
 int ogs_ipfw_compile_rule(ogs_ipfw_rule_t *ipfw_rule, char *flow_description);
+/*
+ * PFCP reserves scratch space before replacing PDR rules. Using the
+ * string API would allocate another buffer after the old rules are gone.
+ * Supply len + 1 writable bytes separate from the input.
+ * The caller owns this buffer and can reuse it after each call.
+ */
+int ogs_ipfw_compile_rule_buf(ogs_ipfw_rule_t *ipfw_rule,
+        const char *flow_description, size_t len, char *description);
 char *ogs_ipfw_encode_flow_description(ogs_ipfw_rule_t *ipfw_rule);
 
 /*

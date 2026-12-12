@@ -256,7 +256,7 @@ static bool ipfw_is_ports(const char *s)
  */
 static int ipfw_check_tokens(
         char *av[], int last, char *proto_buf, int proto_buf_size,
-        char *flow_description)
+        const char *flow_description, size_t len)
 {
     int x = 2;
     int proto = IPPROTO_IP;
@@ -264,8 +264,8 @@ static int ipfw_check_tokens(
 
 #define REJECT(reason) \
     do { \
-        ogs_error("Invalid Flow-Description [%s] : %s", \
-                flow_description, reason); \
+        ogs_error("Invalid Flow-Description [%.*s] : %s", \
+                (int)len, flow_description, reason); \
         return OGS_ERROR; \
     } while (0)
 #define REQUIRE(cond, reason) \
@@ -344,6 +344,27 @@ static int ipfw_check_tokens(
 
 int ogs_ipfw_compile_rule(ogs_ipfw_rule_t *ipfw_rule, char *flow_description)
 {
+    int rv;
+    size_t len;
+    char *buf;
+
+    ogs_assert(flow_description);
+
+    /* Keep buffer ownership here for callers that pass a C string. */
+    len = strlen(flow_description);
+    buf = ogs_malloc(len + 1);
+    if (!buf) {
+        ogs_error("Cannot allocate Flow-Description buffer [%zu]", len + 1);
+        return OGS_ERROR;
+    }
+    rv = ogs_ipfw_compile_rule_buf(ipfw_rule, flow_description, len, buf);
+    ogs_free(buf);
+    return rv;
+}
+
+int ogs_ipfw_compile_rule_buf(ogs_ipfw_rule_t *ipfw_rule,
+        const char *flow_description, size_t len, char *description)
+{
     char *token, *dir;
     char *saveptr;
     int i;
@@ -357,24 +378,26 @@ int ogs_ipfw_compile_rule(ogs_ipfw_rule_t *ipfw_rule, char *flow_description)
 	int x, l;
 	ipfw_insn *cmd;
 
-    char *description = NULL;
-
     ogs_assert(ipfw_rule);
     ogs_assert(flow_description);
+    ogs_assert(description);
 
 	rbufsize = sizeof(rulebuf);
 	memset(rulebuf, 0, rbufsize);
 
     av[0] = NULL;
 
-    /* ACTION */
-    description = ogs_strdup(flow_description);
-    ogs_assert(description);
+    /*
+     * PFCP supplies a byte span that may lack a terminating NUL.
+     * strtok_r modifies its input, so tokenize the caller's scratch copy
+     * and keep the original bytes intact for length-bounded diagnostics.
+     */
+    ogs_cpystrn(description, flow_description, len + 1);
 
+    /* ACTION */
     token = ogs_strtok_r(description, " ", &saveptr);
     if (!token || strcmp(token, "permit") != 0) {
         ogs_error("Not begins with reserved keyword : 'permit'");
-        ogs_free(description);
         return OGS_ERROR;
     }
     av[1] = token;
@@ -383,7 +406,6 @@ int ogs_ipfw_compile_rule(ogs_ipfw_rule_t *ipfw_rule, char *flow_description)
     dir = token = ogs_strtok_r(NULL, " ", &saveptr);
     if (!token || strcmp(token, "out") != 0) {
         ogs_error("Not begins with reserved keyword : 'permit out'");
-        ogs_free(description);
         return OGS_ERROR;
     }
 
@@ -401,10 +423,8 @@ int ogs_ipfw_compile_rule(ogs_ipfw_rule_t *ipfw_rule, char *flow_description)
     av[i] = NULL;
 
     if (ipfw_check_tokens(av, i-1, proto_buf, sizeof(proto_buf),
-                flow_description) != OGS_OK) {
-        ogs_free(description);
+                flow_description, len) != OGS_OK)
         return OGS_ERROR;
-    }
 
     /* "to assigned" --> "to any" */
     for (x = 2; av[x] != NULL; x++) {
@@ -420,8 +440,8 @@ int ogs_ipfw_compile_rule(ogs_ipfw_rule_t *ipfw_rule, char *flow_description)
     memset(ipfw_rule, 0, sizeof(ogs_ipfw_rule_t));
 
     if (ogs_ipfw_parse_error) {
-        ogs_error("Cannot compile Flow-Description [%s]", flow_description);
-        ogs_free(description);
+        ogs_error("Cannot compile Flow-Description [%.*s]",
+                (int)len, flow_description);
         return OGS_ERROR;
     }
 	for (l = rule->act_ofs, cmd = rule->cmd;
@@ -485,7 +505,6 @@ int ogs_ipfw_compile_rule(ogs_ipfw_rule_t *ipfw_rule, char *flow_description)
         }
 	}
 
-    ogs_free(description);
     return OGS_OK;
 }
 
