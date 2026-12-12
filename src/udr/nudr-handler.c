@@ -681,6 +681,29 @@ bool udr_nudr_dr_handle_subscription_provisioned(
             goto cleanup;
         }
 
+        /*
+         * Issues #5295
+         *
+         * Subscriber data with non-default S-NSSAIs but no default
+         * S-NSSAI cannot be encoded as NSSAI and reaches the
+         * ogs_assert_if_reached() below, aborting the whole UDR for a
+         * single bad record. Reject only this request here, before any
+         * response list is allocated, so that cleanup has nothing more
+         * to free.
+         */
+        if (processNssai && subscription_data.num_of_slice) {
+            for (i = 0; i < subscription_data.num_of_slice; i++) {
+                if (subscription_data.slice[i].default_indicator == true)
+                    break;
+            }
+            if (i == subscription_data.num_of_slice) {
+                strerror = ogs_msprintf("[%s] No Default S-NSSAI in %d slices",
+                        supi, subscription_data.num_of_slice);
+                status = OGS_SBI_HTTP_STATUS_INTERNAL_SERVER_ERROR;
+                goto cleanup;
+            }
+        }
+
         if (processGpsi) {
             GpsiList = OpenAPI_list_create();
             for (i = 0; i < subscription_data.num_of_msisdn; i++) {
