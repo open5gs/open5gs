@@ -1153,6 +1153,15 @@ typedef enum {
     REJECT_UNVERIFIABLE_DEREGISTRATION,
 } ng_binding_action_e;
 
+/* NAS decode can succeed without checking a MAC. */
+static bool can_verify_nas(const amf_ue_t *amf_ue,
+        ogs_nas_security_header_type_t h, uint8_t tsc, uint8_t ksi)
+{
+    return h.integrity_protected && SECURITY_CONTEXT_IS_VALID(amf_ue) &&
+        amf_ue->selected_int_algorithm != OGS_NAS_SECURITY_ALGORITHMS_NIA0 &&
+        gmm_check_ngksi(amf_ue, tsc, ksi);
+}
+
 static bool can_verify_registration(const amf_ue_t *amf_ue,
         ogs_nas_security_header_type_t h,
         const ogs_nas_5gs_message_t *message)
@@ -1160,9 +1169,13 @@ static bool can_verify_registration(const amf_ue_t *amf_ue,
     const ogs_nas_5gs_registration_type_t *type =
         &message->gmm.registration_request.registration_type;
 
-    return h.integrity_protected && SECURITY_CONTEXT_IS_VALID(amf_ue) &&
-        amf_ue->selected_int_algorithm != OGS_NAS_SECURITY_ALGORITHMS_NIA0 &&
-        gmm_check_ngksi(amf_ue, type->tsc, type->ksi);
+    return can_verify_nas(amf_ue, h, type->tsc, type->ksi);
+}
+
+static bool has_serving_ng_context(const amf_ue_t *amf_ue)
+{
+    return AMF_UE_HAVE_SUPI(amf_ue) && CM_CONNECTED(amf_ue) &&
+        !OGS_FSM_CHECK(&amf_ue->sm, gmm_state_de_registered);
 }
 
 static ng_binding_action_e select_ng_binding_action(const amf_ue_t *amf_ue,
@@ -1172,7 +1185,11 @@ static ng_binding_action_e select_ng_binding_action(const amf_ue_t *amf_ue,
     if (!amf_ue)
         return CREATE_UE_CONTEXT;
 
-    /* A pending GUTI can identify its owner only with the matching NAS keys. */
+    /*
+     * A pending GUTI is the next identity awaiting confirmation.
+     * A pending GUTI can identify its owner only with the matching NAS keys.
+     * Otherwise start fresh before considering the old UE's sessions.
+     */
     if (match == AMF_UE_MATCH_PENDING_GUTI &&
         !can_verify_registration(amf_ue, h, message))
         return CREATE_UE_CONTEXT;
@@ -1193,25 +1210,93 @@ static ng_binding_action_e select_ng_binding_action(const amf_ue_t *amf_ue,
         const ogs_nas_de_registration_type_t *type =
             &message->gmm.deregistration_request_from_ue.de_registration_type;
 
-        /* NAS decode can succeed without checking a MAC. */
-        if (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(amf_ue) ||
-            amf_ue->selected_int_algorithm == OGS_NAS_SECURITY_ALGORITHMS_NIA0 ||
-            !gmm_check_ngksi(amf_ue, type->tsc, type->ksi))
+        if (!can_verify_nas(amf_ue, h, type->tsc, type->ksi))
             return REJECT_UNVERIFIABLE_DEREGISTRATION;
 
         return VERIFY_BEFORE_REUSE;
     }
 
-    /* A SUCI alone cannot authorize moving a serving UE to this connection. */
-    if (match == AMF_UE_MATCH_SUCI && AMF_UE_HAVE_SUPI(amf_ue) &&
-        CM_CONNECTED(amf_ue) &&
-        !OGS_FSM_CHECK(&amf_ue->sm, gmm_state_de_registered)) {
+    /*
+     * A SUCI alone cannot authorize moving a serving UE to this connection.
+     * The same applies to a GUTI in a Registration Request. Service Requests
+     * also match by GUTI and retain their own handling.
+     */
+    if (message->gmm.h.message_type == OGS_NAS_5GS_REGISTRATION_REQUEST &&
+        (match == AMF_UE_MATCH_SUCI || match == AMF_UE_MATCH_GUTI) &&
+        has_serving_ng_context(amf_ue)) {
         if (can_verify_registration(amf_ue, h, message))
             return VERIFY_BEFORE_REUSE;
         return CREATE_UE_CONTEXT;
     }
 
     return REUSE_UE_CONTEXT;
+}
+
+static bool verify_before_ng_reuse(amf_ue_t *amf_ue,
+        ogs_nas_security_header_type_t h, ogs_pkbuf_t *pkbuf)
+{
+    if (nas_5gs_security_decode(amf_ue, h, pkbuf) == OGS_OK &&
+        !amf_ue->mac_failed)
+        return true;
+
+    ogs_warn("[%s] nas_security_decode() failed", amf_ue->suci);
+    amf_ue->mac_failed = 0;
+    return false;
+}
+
+static void activate_ng_connection(amf_ue_t *amf_ue, ran_ue_t *ran_ue)
+{
+    /*
+     * TS23.502
+     * 4.2.3.2 UE Triggered Service Request
+     *
+     * 4. [Conditional]
+     * AMF to SMF: Nsmf_PDUSession_UpdateSMContext Request
+     *
+     * The AMF may receive a Service Request to establish another
+     * NAS signalling connection via a NG-RAN while it has
+     * maintained an old NAS signalling connection for UE still
+     * via NG-RAN. In this case, AMF shall trigger the AN release
+     * procedure toward the old NG-RAN to release the old NAS
+     * signalling connection as defined in clause 4.2.6
+     * with following logic:
+     */
+
+    /* If NAS(amf_ue_t) has already been associated with
+     * older NG(ran_ue_t) context */
+    if (CM_CONNECTED(amf_ue)) {
+        /*
+         * Issue #2786
+         *
+         * In cases where the UE sends an Integrity Un-Protected Registration
+         * Request or Service Request, there is an issue of sending
+         * a UEContextReleaseCommand for the OLD RAN Context.
+         *
+         * For example, if the UE switchs off and power-on after
+         * the first connection, the 5G Core sends a UEContextReleaseCommand.
+         *
+         * However, since there is no RAN context for this on the gNB,
+         * the gNB does not send a UEContextReleaseComplete,
+         * so the deletion of the RAN Context does not function properly.
+         *
+         * To solve this problem, the 5G Core has been modified to implicitly
+         * delete the RAN Context instead of sending a UEContextReleaseCommand.
+         */
+        HOLDING_NG_CONTEXT(amf_ue);
+    }
+    amf_ue_associate_ran_ue(amf_ue, ran_ue);
+
+    /*
+     * TS 24.501
+     * 5.3.7 Handling of the periodic registration update timer
+     *
+     * The mobile reachable timer shall be stopped
+     * when a NAS signalling connection is established for the UE.
+     * The implicit de-registration timer shall be stopped
+     * when a NAS signalling connection is established for the UE.
+     */
+    CLEAR_AMF_UE_TIMER(amf_ue->mobile_reachable);
+    CLEAR_AMF_UE_TIMER(amf_ue->implicit_deregistration);
 }
 
 /*
@@ -1277,18 +1362,15 @@ static amf_ue_t *bind_ue_to_new_ng_connection(ran_ue_t *ran_ue,
         return NULL;
 
     case VERIFY_BEFORE_REUSE:
-        if (nas_5gs_security_decode(amf_ue, h, pkbuf) != OGS_OK ||
-            amf_ue->mac_failed) {
-            ogs_warn("[%s] nas_security_decode() failed", amf_ue->suci);
-            amf_ue->mac_failed = 0;
-            r = ngap_send_ran_ue_context_release_command(ran_ue,
-                    NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
-                    NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-            if (r != OGS_OK)
-                ran_ue_remove(ran_ue);
-            return NULL;
-        }
-        break;
+        if (verify_before_ng_reuse(amf_ue, h, pkbuf))
+            break;
+
+        r = ngap_send_ran_ue_context_release_command(ran_ue,
+                NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
+                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
+        if (r != OGS_OK)
+            ran_ue_remove(ran_ue);
+        return NULL;
 
     case REUSE_UE_CONTEXT:
         /* GMM handles a recoverable MAC failure for ordinary NAS procedures. */
@@ -1301,56 +1383,6 @@ static amf_ue_t *bind_ue_to_new_ng_connection(ran_ue_t *ran_ue,
         break;
     }
 
-    /*
-     * TS23.502
-     * 4.2.3.2 UE Triggered Service Request
-     *
-     * 4. [Conditional]
-     * AMF to SMF: Nsmf_PDUSession_UpdateSMContext Request
-     *
-     * The AMF may receive a Service Request to establish another
-     * NAS signalling connection via a NG-RAN while it has
-     * maintained an old NAS signalling connection for UE still
-     * via NG-RAN. In this case, AMF shall trigger the AN release
-     * procedure toward the old NG-RAN to release the old NAS
-     * signalling connection as defined in clause 4.2.6
-     * with following logic:
-     */
-
-    /* If NAS(amf_ue_t) has already been associated with
-     * older NG(ran_ue_t) context */
-    if (CM_CONNECTED(amf_ue)) {
-        /*
-         * Issue #2786
-         *
-         * In cases where the UE sends an Integrity Un-Protected Registration
-         * Request or Service Request, there is an issue of sending
-         * a UEContextReleaseCommand for the OLD RAN Context.
-         *
-         * For example, if the UE switchs off and power-on after
-         * the first connection, the 5G Core sends a UEContextReleaseCommand.
-         *
-         * However, since there is no RAN context for this on the gNB,
-         * the gNB does not send a UEContextReleaseComplete,
-         * so the deletion of the RAN Context does not function properly.
-         *
-         * To solve this problem, the 5G Core has been modified to implicitly
-         * delete the RAN Context instead of sending a UEContextReleaseCommand.
-         */
-        HOLDING_NG_CONTEXT(amf_ue);
-    }
-    amf_ue_associate_ran_ue(amf_ue, ran_ue);
-
-    /*
-     * TS 24.501
-     * 5.3.7 Handling of the periodic registration update timer
-     *
-     * The mobile reachable timer shall be stopped
-     * when a NAS signalling connection is established for the UE.
-     * The implicit de-registration timer shall be stopped
-     * when a NAS signalling connection is established for the UE.
-     */
-    CLEAR_AMF_UE_TIMER(amf_ue->mobile_reachable);
-    CLEAR_AMF_UE_TIMER(amf_ue->implicit_deregistration);
+    activate_ng_connection(amf_ue, ran_ue);
     return amf_ue;
 }

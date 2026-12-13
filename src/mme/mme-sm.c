@@ -1145,6 +1145,15 @@ typedef enum {
     REJECT_UNVERIFIABLE_DETACH,
 } s1_binding_action_e;
 
+/* NAS decode can succeed without checking a MAC. */
+static bool can_verify_nas(const mme_ue_t *mme_ue,
+        ogs_nas_security_header_type_t h, uint8_t tsc, uint8_t ksi)
+{
+    return h.integrity_protected && SECURITY_CONTEXT_IS_VALID(mme_ue) &&
+        mme_ue->selected_int_algorithm != OGS_NAS_SECURITY_ALGORITHMS_EIA0 &&
+        emm_check_ksi(mme_ue, tsc, ksi);
+}
+
 static bool can_verify_attach(const mme_ue_t *mme_ue,
         ogs_nas_security_header_type_t h,
         const ogs_nas_eps_message_t *message)
@@ -1152,9 +1161,7 @@ static bool can_verify_attach(const mme_ue_t *mme_ue,
     const ogs_nas_eps_attach_type_t *type =
         &message->emm.attach_request.eps_attach_type;
 
-    return h.integrity_protected && SECURITY_CONTEXT_IS_VALID(mme_ue) &&
-        mme_ue->selected_int_algorithm != OGS_NAS_SECURITY_ALGORITHMS_EIA0 &&
-        emm_check_ksi(mme_ue, type->tsc, type->nas_key_set_identifier);
+    return can_verify_nas(mme_ue, h, type->tsc, type->nas_key_set_identifier);
 }
 
 static bool has_serving_s1_context(const mme_ue_t *mme_ue)
@@ -1179,7 +1186,11 @@ static s1_binding_action_e select_s1_binding_action(const mme_ue_t *mme_ue,
     if (!mme_ue)
         return CREATE_UE_CONTEXT;
 
-    /* A pending GUTI can identify its owner only with the matching NAS keys. */
+    /*
+     * A pending GUTI is the next identity awaiting confirmation.
+     * A pending GUTI can identify its owner only with the matching NAS keys.
+     * Otherwise start fresh before considering the old UE's sessions.
+     */
     if (match == MME_UE_MATCH_PENDING_GUTI &&
         !can_verify_attach(mme_ue, h, message))
         return CREATE_UE_CONTEXT;
@@ -1203,10 +1214,8 @@ static s1_binding_action_e select_s1_binding_action(const mme_ue_t *mme_ue,
         const ogs_nas_detach_type_t *type =
             &message->emm.detach_request_from_ue.detach_type;
 
-        /* NAS decode can succeed without checking a MAC. */
-        if (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(mme_ue) ||
-            mme_ue->selected_int_algorithm == OGS_NAS_SECURITY_ALGORITHMS_EIA0 ||
-            !emm_check_ksi(mme_ue, type->tsc, type->nas_key_set_identifier))
+        if (!can_verify_nas(mme_ue, h,
+                    type->tsc, type->nas_key_set_identifier))
             return REJECT_UNVERIFIABLE_DETACH;
 
         return VERIFY_BEFORE_REUSE;
@@ -1219,6 +1228,75 @@ static s1_binding_action_e select_s1_binding_action(const mme_ue_t *mme_ue,
     }
 
     return REUSE_UE_CONTEXT;
+}
+
+static bool verify_before_s1_reuse(mme_ue_t *mme_ue, enb_ue_t *enb_ue,
+        ogs_nas_security_header_type_t h, ogs_pkbuf_t *pkbuf)
+{
+    int r;
+    bool send_service_reject;
+
+    /* A cleared EPS security context can still contain the old NAS key. */
+    if (h.service_request && !SECURITY_CONTEXT_IS_VALID(mme_ue)) {
+        ogs_error("[%s] No valid security context for Service Request",
+                mme_ue->imsi_bcd);
+        send_service_reject = true;
+    } else {
+        r = nas_eps_security_decode(mme_ue, h, pkbuf);
+        if (r == OGS_OK && !mme_ue->mac_failed)
+            return true;
+
+        ogs_warn("[%s] NAS verification failed on new S1 context "
+                "[MME_UE_S1AP_ID:%d, rv:%d, mac_failed:%d]",
+                mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id,
+                r, mme_ue->mac_failed);
+        /* A MAC mismatch sets mac_failed. Replay returns OGS_ERROR. */
+        send_service_reject = h.service_request &&
+            r == OGS_OK && mme_ue->mac_failed;
+        mme_ue->mac_failed = 0;
+    }
+
+    if (send_service_reject) {
+        /* TS 24.301 4.4.4.3: UE identity cannot be derived (#9). */
+        r = nas_eps_send_service_reject(enb_ue, mme_ue,
+                OGS_NAS_EMM_CAUSE_UE_IDENTITY_CANNOT_BE_DERIVED_BY_THE_NETWORK);
+        if (r != OGS_OK)
+            ogs_error("[%s] Cannot send Service Reject "
+                    "[MME_UE_S1AP_ID:%d, rv:%d]",
+                    mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id, r);
+    }
+
+    return false;
+}
+
+static void activate_s1_connection(mme_ue_t *mme_ue, enb_ue_t *enb_ue)
+{
+    /* If NAS(mme_ue_t) has already been associated with
+     * older S1(enb_ue_t) context */
+    if (ECM_CONNECTED(mme_ue)) {
+        /*
+         * Issue #2786
+         *
+         * In cases where the UE sends an Integrity Un-Protected Attach
+         * Request or Service Request, there is an issue of sending
+         * a UEContextReleaseCommand for the OLD ENB Context.
+         *
+         * For example, if the UE switchs off and power-on after
+         * the first connection, the EPC sends a UEContextReleaseCommand.
+         *
+         * However, since there is no ENB context for this on the eNB,
+         * the eNB does not send a UEContextReleaseComplete,
+         * so the deletion of the ENB Context does not function properly.
+         *
+         * To solve this problem, the EPC has been modified to implicitly
+         * delete the ENB Context instead of sending a UEContextReleaseCommand.
+         */
+        HOLDING_S1_CONTEXT(mme_ue);
+    }
+    enb_ue_associate_mme_ue(enb_ue, mme_ue);
+
+    ogs_debug("Mobile Reachable timer stopped for IMSI[%s]", mme_ue->imsi_bcd);
+    CLEAR_MME_UE_TIMER(mme_ue->t_mobile_reachable);
 }
 
 /*
@@ -1285,38 +1363,9 @@ static mme_ue_t *bind_ue_to_new_s1_connection(enb_ue_t *enb_ue,
                     "[MME_UE_S1AP_ID:%d, rv:%d]", enb_ue->mme_ue_s1ap_id, r);
         return NULL;
 
-    case VERIFY_BEFORE_REUSE: {
-        bool send_service_reject;
-
-        /* A cleared EPS security context can still contain the old NAS key. */
-        if (h.service_request && !SECURITY_CONTEXT_IS_VALID(mme_ue)) {
-            ogs_error("[%s] No valid security context for Service Request",
-                    mme_ue->imsi_bcd);
-            send_service_reject = true;
-        } else {
-            r = nas_eps_security_decode(mme_ue, h, pkbuf);
-            if (r == OGS_OK && !mme_ue->mac_failed)
-                break;
-
-            ogs_warn("[%s] NAS verification failed on new S1 context "
-                    "[MME_UE_S1AP_ID:%d, rv:%d, mac_failed:%d]",
-                    mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id,
-                    r, mme_ue->mac_failed);
-            /* A MAC mismatch sets mac_failed. Replay returns OGS_ERROR. */
-            send_service_reject = h.service_request &&
-                r == OGS_OK && mme_ue->mac_failed;
-            mme_ue->mac_failed = 0;
-        }
-
-        if (send_service_reject) {
-            /* TS 24.301 4.4.4.3: UE identity cannot be derived (#9). */
-            r = nas_eps_send_service_reject(enb_ue, mme_ue,
-                    OGS_NAS_EMM_CAUSE_UE_IDENTITY_CANNOT_BE_DERIVED_BY_THE_NETWORK);
-            if (r != OGS_OK)
-                ogs_error("[%s] Cannot send Service Reject "
-                        "[MME_UE_S1AP_ID:%d, rv:%d]",
-                        mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id, r);
-        }
+    case VERIFY_BEFORE_REUSE:
+        if (verify_before_s1_reuse(mme_ue, enb_ue, h, pkbuf))
+            break;
 
         /* Verification failed before binding. Release only the new S1
          * connection, even if the Service Reject could not be sent. */
@@ -1329,7 +1378,6 @@ static mme_ue_t *bind_ue_to_new_s1_connection(enb_ue_t *enb_ue,
                     mme_ue->imsi_bcd, enb_ue->enb_ue_s1ap_id,
                     enb_ue->mme_ue_s1ap_id, r);
         return NULL;
-    }
 
     case REUSE_UE_CONTEXT:
         /* EMM handles a recoverable MAC failure for ordinary NAS procedures. */
@@ -1342,31 +1390,6 @@ static mme_ue_t *bind_ue_to_new_s1_connection(enb_ue_t *enb_ue,
         break;
     }
 
-    /* If NAS(mme_ue_t) has already been associated with
-     * older S1(enb_ue_t) context */
-    if (ECM_CONNECTED(mme_ue)) {
-        /*
-         * Issue #2786
-         *
-         * In cases where the UE sends an Integrity Un-Protected Attach
-         * Request or Service Request, there is an issue of sending
-         * a UEContextReleaseCommand for the OLD ENB Context.
-         *
-         * For example, if the UE switchs off and power-on after
-         * the first connection, the EPC sends a UEContextReleaseCommand.
-         *
-         * However, since there is no ENB context for this on the eNB,
-         * the eNB does not send a UEContextReleaseComplete,
-         * so the deletion of the ENB Context does not function properly.
-         *
-         * To solve this problem, the EPC has been modified to implicitly
-         * delete the ENB Context instead of sending a UEContextReleaseCommand.
-         */
-        HOLDING_S1_CONTEXT(mme_ue);
-    }
-    enb_ue_associate_mme_ue(enb_ue, mme_ue);
-
-    ogs_debug("Mobile Reachable timer stopped for IMSI[%s]", mme_ue->imsi_bcd);
-    CLEAR_MME_UE_TIMER(mme_ue->t_mobile_reachable);
+    activate_s1_connection(mme_ue, enb_ue);
     return mme_ue;
 }
