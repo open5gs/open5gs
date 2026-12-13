@@ -52,22 +52,30 @@ int nas_5gs_send_to_downlink_nas_transport(
 {
     int rv;
     ogs_pkbuf_t *ngapbuf = NULL;
-    ogs_nas_5gs_security_header_t *sh = NULL;
+    const ogs_nas_5gmm_header_t *h = NULL;
+    bool protect;
 
     ogs_assert(ran_ue);
     ogs_assert(amf_ue);
     ogs_assert(pkbuf);
 
     /*
-     * TS 24.501 4.4.4.1: integrity protection is mandatory for the network
-     * once the secure exchange of NAS messages is established. Protect a
-     * plain 5GMM message for a UE whose connection has it established.
+     * TS 24.501 4.4.4.1: protect plain 5GMM messages once secure NAS
+     * exchange has been established on this connection.
      */
-    sh = (ogs_nas_5gs_security_header_t *)pkbuf->data;
-    if (amf_ue->integrity_verified &&
-        sh->extended_protocol_discriminator ==
+    h = (const ogs_nas_5gmm_header_t *)pkbuf->data;
+    protect = amf_ue->integrity_verified &&
+        h->extended_protocol_discriminator ==
             OGS_NAS_EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM &&
-        sh->security_header_type == OGS_NAS_SECURITY_HEADER_PLAIN_NAS_MESSAGE) {
+        h->security_header_type == OGS_NAS_SECURITY_HEADER_PLAIN_NAS_MESSAGE;
+
+    /* A Service Reject before NG binding belongs to the new connection. */
+    if (protect && ran_ue->amf_ue_id == OGS_INVALID_POOL_ID &&
+        pkbuf->len >= sizeof(*h) &&
+        h->message_type == OGS_NAS_5GS_SERVICE_REJECT)
+        protect = false;
+
+    if (protect) {
         pkbuf = nas_5gs_security_protect(amf_ue,
             OGS_NAS_SECURITY_HEADER_INTEGRITY_PROTECTED_AND_CIPHERED, pkbuf);
         if (!pkbuf) {
@@ -340,6 +348,7 @@ int nas_5gs_send_service_reject(
         ran_ue_t *ran_ue, amf_ue_t *amf_ue, ogs_nas_5gmm_cause_t gmm_cause)
 {
     int rv;
+    bool unbound;
     ogs_pkbuf_t *gmmbuf = NULL;
 
     ogs_assert(ran_ue);
@@ -347,9 +356,14 @@ int nas_5gs_send_service_reject(
 
     ogs_debug("[%s] Service reject", amf_ue->supi);
 
-    gmmbuf = gmm_build_service_reject(amf_ue, gmm_cause);
+    /*
+     * Before NG binding, the serving connection owns the PDU session
+     * status and NAS downlink COUNT. Send only the cause on the new one.
+     */
+    unbound = ran_ue->amf_ue_id == OGS_INVALID_POOL_ID;
+    gmmbuf = gmm_build_service_reject(unbound ? NULL : amf_ue, gmm_cause);
     if (!gmmbuf) {
-        ogs_error("gmm_build_registration_reject() failed");
+        ogs_error("gmm_build_service_reject() failed");
         return OGS_ERROR;
     }
 

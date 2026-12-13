@@ -8,7 +8,8 @@
 typedef enum {
     BAD_RES,
     AUTH_FAILURE,
-    SMC_REJECT,
+    GUTI_SMC_REJECT,
+    IMSI_SMC_REJECT,
     DETACH_DURING_AUTH,
     DETACH_DURING_SMC,
     REATTACH,
@@ -21,7 +22,8 @@ static const struct {
 } cases[] = {
     { BAD_RES, 1 },
     { AUTH_FAILURE, 1 },
-    { SMC_REJECT, 1 },
+    { GUTI_SMC_REJECT, 1 },
+    { IMSI_SMC_REJECT, 1 },
     { DETACH_DURING_AUTH, 1 },
     { DETACH_DURING_SMC, 1 },
     { REATTACH, 1 },
@@ -405,6 +407,7 @@ static void test_epc_case(abts_case *tc, void *data)
 {
     const unsigned int index = *(const unsigned int *)data;
     scenario_t scenario = cases[index].scenario;
+    const bool use_guti = scenario != IMSI_SMC_REJECT;
     const unsigned int pdns = cases[index].pdns;
     unsigned int i;
     bool subscriber = false, equipment = false;
@@ -469,20 +472,26 @@ static void test_epc_case(abts_case *tc, void *data)
     if (!check_bearers(tc, gtpu, old_bearers, pdns, true))
         goto cleanup;
 
-    /* Separate UE state: only the assigned GUTI is copied. The victim's NAS
-     * keys/counts and original GTP-U bearer must survive the failed attempt.
-     * This does not assert restoration of the pre-authentication S1 association. */
+    /* Until Security Mode Complete, neither GUTI nor IMSI attach may
+     * replace the original S1 association, NAS keys or GTP-U bearers. */
     peer = new_ue(imsi);
-    peer->nas_eps_guti = victim->nas_eps_guti;
+    if (use_guti)
+        peer->nas_eps_guti = victim->nas_eps_guti;
     /* InitialUEMessage increments this ID. Use a fresh UE on this eNB. */
     peer->enb_ue_s1ap_id = victim->enb_ue_s1ap_id;
     if (scenario == EIR_REJECT &&
         !equipment_record(tc, &equipment_id, "BLACKLISTED"))
         goto cleanup;
     if (!send_s1ap(tc, s1ap, test_s1ap_build_initial_ue_message(peer,
-                    plain_attach(peer, true),
-                    S1AP_RRC_Establishment_Cause_mo_Signalling, false)) ||
-        !receive_s1ap(tc, s1ap, peer, S1AP_ProcedureCode_id_downlinkNASTransport,
+                    plain_attach(peer, use_guti),
+                    S1AP_RRC_Establishment_Cause_mo_Signalling, false)))
+        goto cleanup;
+    if (use_guti &&
+        (!receive_s1ap(tc, s1ap, peer, S1AP_ProcedureCode_id_downlinkNASTransport,
+                    OGS_NAS_EPS_IDENTITY_REQUEST, 0) ||
+         !send_nas(tc, s1ap, peer, testemm_build_identity_response(peer))))
+        goto cleanup;
+    if (!receive_s1ap(tc, s1ap, peer, S1AP_ProcedureCode_id_downlinkNASTransport,
                     OGS_NAS_EPS_AUTHENTICATION_REQUEST, 0) ||
         !check_bearers(tc, gtpu, old_bearers, pdns, true))
         goto cleanup;
@@ -510,7 +519,8 @@ static void test_epc_case(abts_case *tc, void *data)
         if (scenario == DETACH_DURING_SMC &&
             !send_plain_detach(tc, s1ap, peer))
             goto cleanup;
-        if (scenario == SMC_REJECT || scenario == DETACH_DURING_SMC) {
+        if (scenario == GUTI_SMC_REJECT || scenario == IMSI_SMC_REJECT ||
+            scenario == DETACH_DURING_SMC) {
             memset(&message, 0, sizeof(message));
             message.emm.h.protocol_discriminator = OGS_NAS_PROTOCOL_DISCRIMINATOR_EMM;
             message.emm.h.message_type = OGS_NAS_EPS_SECURITY_MODE_REJECT;
@@ -551,15 +561,11 @@ static void test_epc_case(abts_case *tc, void *data)
     }
     if (scenario != REATTACH && !check_bearers(tc, gtpu, old_bearers, pdns, true))
         goto cleanup;
-    /* A protected Detach with the original keys also checks security rollback.
-     * It follows SMC Reject on the same SCTP stream, since SMC Reject has no reply.
-     * Stage 1 leaves the S1 association on the peer after failure. Use those
-     * current IDs; adjust this check when S1 association restoration is added. */
+    /* After a failed attempt the original UE must still be able to
+     * use its own connection and NAS keys. */
     cleanup_ue = scenario == REATTACH ? peer : victim;
     nas = testemm_build_detach_request(cleanup_ue, false, true, false);
-    cleanup_ue->enb_ue_s1ap_id = peer->enb_ue_s1ap_id;
-    cleanup_ue->mme_ue_s1ap_id = peer->mme_ue_s1ap_id;
-    if (!send_nas(tc, s1ap, peer, nas) ||
+    if (!send_nas(tc, s1ap, cleanup_ue, nas) ||
         !receive_s1ap(tc, s1ap, cleanup_ue, S1AP_ProcedureCode_id_downlinkNASTransport,
                     OGS_NAS_EPS_DETACH_ACCEPT, 0))
         goto cleanup;

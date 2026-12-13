@@ -4422,7 +4422,8 @@ void mme_ue_remove(mme_ue_t *mme_ue)
     sgw_ue = sgw_ue_find_by_id(mme_ue->sgw_ue_id);
     if (sgw_ue) sgw_ue_remove(sgw_ue);
 
-    if (mme_ue->imsi_len != 0)
+    if (MME_UE_HAVE_IMSI(mme_ue) &&
+        mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len) == mme_ue)
         ogs_hash_unset_if_owner(mme_self()->imsi_ue_hash,
                 mme_ue->imsi, mme_ue->imsi_len, mme_ue);
 
@@ -4768,8 +4769,8 @@ static const char *mme_ue_imsi_source_name(mme_ue_imsi_source_e source)
         return "IDENTITY_RESPONSE";
     case MME_UE_IMSI_FROM_SGSN_CONTEXT_RESPONSE:
         return "SGSN_CONTEXT_RESPONSE";
-    case MME_UE_IMSI_FROM_AUTHENTICATION_RESPONSE:
-        return "AUTHENTICATION_RESPONSE";
+    case MME_UE_IMSI_FROM_SECURITY_MODE_COMPLETE:
+        return "SECURITY_MODE_COMPLETE";
     }
     return "UNKNOWN";
 }
@@ -4831,7 +4832,8 @@ int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
      * a context with an invalid FSM state, leading to ogs_assert_if_reached()
      * in mme_state_operational().
      */
-    if (mme_ue->imsi_len != 0)
+    if (MME_UE_HAVE_IMSI(mme_ue) &&
+        mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len) == mme_ue)
         ogs_hash_unset_if_owner(mme_self()->imsi_ue_hash,
                 mme_ue->imsi, mme_ue->imsi_len, mme_ue);
 
@@ -4843,11 +4845,9 @@ int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
     if (old_mme_ue && (source == MME_UE_IMSI_FROM_ATTACH_REQUEST ||
                 source == MME_UE_IMSI_FROM_IDENTITY_RESPONSE)) {
         /*
-         * The IMSI is not authenticated yet: the context that has it keeps
-         * it, and its sessions, until this one is. The security context of
-         * this one was not set up for that IMSI, so the request is
-         * authenticated, and the Authentication Response calls this
-         * function again (TS 24.301 5.5.1.2.7 f)).
+         * An Attach Request or Identity Response supplies an IMSI, not
+         * proof of ownership (TS 24.301 5.5.1.2.7 f)). Keep the old UE
+         * indexed until Security Mode Complete on the new connection.
          */
         CLEAR_SECURITY_CONTEXT(mme_ue);
         old_mme_ue = NULL;
@@ -4856,13 +4856,14 @@ int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
         /* Check if OLD mme_ue_t is different with NEW mme_ue_t */
         if (ogs_pool_index(&mme_ue_pool, mme_ue) !=
             ogs_pool_index(&mme_ue_pool, old_mme_ue)) {
-            ogs_warn("[%s] OLD UE Context Release", mme_ue->imsi_bcd);
+            ogs_warn("[%s] Release old UE context and move sessions "
+                    "[old_ue_id:%d, new_ue_id:%d]",
+                    mme_ue->imsi_bcd, old_mme_ue->id, mme_ue->id);
 
             /*
              * Who reached the OLD UE context migration?
              *
-             *   AUTHENTICATION_RESPONSE  identity of an ATTACH_REQUEST or
-             *                            IDENTITY_RESPONSE, authenticated
+             *   SECURITY_MODE_COMPLETE   verified Attach
              *   SGSN_CONTEXT_RESPONSE    identity arrives mid-procedure
              *
              * The migration hands session, bearer, EBI and SGW-S11-TEID
@@ -4892,13 +4893,9 @@ int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
                     ECM_CONNECTED(old_mme_ue) ? 1 : 0);
             if (ECM_CONNECTED(old_mme_ue)) {
                 /*
-                 * Keep the old S1 context until the new attach/TAU procedure
-                 * is authenticated. CLEAR_S1_CONTEXT(mme_ue) will then send
-                 * UEContextReleaseCommand to the old E-UTRAN context.
-                 *
-                 * The hold is recorded in mme_ue rather than old_mme_ue,
-                 * which is removed below once its sessions have been moved
-                 * across.
+                 * CLEAR_S1_CONTEXT on the new UE will release the old
+                 * connection. Record the hold there because the old UE
+                 * is removed below.
                  */
                 ogs_warn("[%s] Holding old S1 context", mme_ue->imsi_bcd);
                 HOLDING_S1_CONTEXT_FOR(mme_ue, old_mme_ue);

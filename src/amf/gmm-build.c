@@ -255,8 +255,6 @@ ogs_pkbuf_t *gmm_build_service_reject(
     ogs_nas_5gs_service_reject_t *service_reject = &message.gmm.service_reject;
     ogs_nas_pdu_session_status_t *pdu_session_status = NULL;
 
-    ogs_assert(amf_ue);
-
     pdu_session_status = &service_reject->pdu_session_status;
 
     memset(&message, 0, sizeof(message));
@@ -266,7 +264,7 @@ ogs_pkbuf_t *gmm_build_service_reject(
 
     service_reject->gmm_cause = gmm_cause;
 
-    if (amf_ue->nas.present.pdu_session_status) {
+    if (amf_ue && amf_ue->nas.present.pdu_session_status) {
         service_reject->presencemask |=
             OGS_NAS_5GS_SERVICE_REJECT_PDU_SESSION_STATUS_PRESENT;
         pdu_session_status->length = 2;

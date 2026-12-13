@@ -20,6 +20,13 @@
 #include "nausf-handler.h"
 #include "nas-path.h"
 
+static void clear_reused_confirmation(amf_ue_t *amf_ue, const char *uri)
+{
+    if (CHECK_5G_AKA_CONFIRMATION(amf_ue) &&
+        !strcmp(amf_ue->confirmation_for_5g_aka.resource_uri, uri))
+        CLEAR_5G_AKA_CONFIRMATION(amf_ue);
+}
+
 int amf_nausf_auth_handle_authenticate(
         amf_ue_t *amf_ue, ogs_sbi_message_t *message)
 {
@@ -163,12 +170,19 @@ int amf_nausf_auth_handle_authenticate(
     ogs_freeaddrinfo(addr);
     ogs_freeaddrinfo(addr6);
 
-    /* AUSF may reuse the confirmed resource for this challenge. A failed
-     * confirmation then invalidates it for subsequent deregistration. */
-    if (CHECK_5G_AKA_CONFIRMATION(amf_ue) &&
-        !strcmp(amf_ue->confirmation_for_5g_aka.resource_uri,
-                LinksValueSchemeValue->href))
-        CLEAR_5G_AKA_CONFIRMATION(amf_ue);
+    /*
+     * A new challenge can reuse a confirmed AUSF resource. The serving
+     * UE may still own the SUCI while a separate UE authenticates.
+     * Neither UE should DELETE the superseded result on deregistration.
+     * Clear only an exact URI match, leaving NAS keys and sessions intact.
+     */
+    clear_reused_confirmation(amf_ue, LinksValueSchemeValue->href);
+    if (amf_ue->suci) {
+        amf_ue_t *old_amf_ue = amf_ue_find_by_suci(amf_ue->suci);
+
+        if (old_amf_ue && old_amf_ue != amf_ue)
+            clear_reused_confirmation(old_amf_ue, LinksValueSchemeValue->href);
+    }
 
     CLEAR_5G_AKA_PENDING(amf_ue);
     amf_ue->confirmation_for_5g_aka.pending_uri =
@@ -249,9 +263,11 @@ int amf_nausf_auth_handle_authenticate_confirmation(
             amf_ue->confirmation_for_5g_aka.client;
         amf_ue->confirmation_for_5g_aka.client = NULL;
 
-        amf_ue_set_supi(amf_ue, ConfirmationDataResponse->supi);
-
-        ogs_kdf_kamf(amf_ue->supi, amf_ue->abba, amf_ue->abba_len,
+        /* KAMF needs the SUPI now. The serving UE keeps its sessions
+         * until Security Mode Complete, even if its SUCI was different. */
+        amf_ue_store_supi(amf_ue, ConfirmationDataResponse->supi);
+        ogs_kdf_kamf(amf_ue->supi,
+                amf_ue->abba, amf_ue->abba_len,
                 kseaf, amf_ue->kamf);
 
         return OGS_OK;

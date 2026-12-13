@@ -942,6 +942,7 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
         ran_ue = ran_ue_find_by_id(e->ran_ue_id);
         if (!ran_ue) {
             ogs_error("NG Context has already been removed");
+            ogs_pkbuf_free(pkbuf);
             break;
         }
 
@@ -952,6 +953,7 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
         }
 
         amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
+        h.type = e->nas.type;
 
         /* The integrity verdict of this message, checked when queued */
         if (amf_ue) {
@@ -967,10 +969,26 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
         }
 
         /*
+         * TS 24.501 4.4.4.3: on an established secure connection, discard
+         * a Service Request if the regular NAS integrity header is absent
+         * or verification failed.
+         */
+        if (amf_ue && amf_ue->integrity_verified &&
+            e->ngap.code == NGAP_ProcedureCode_id_UplinkNASTransport &&
+            nas_message.gmm.h.message_type == OGS_NAS_5GS_SERVICE_REQUEST &&
+            (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(amf_ue))) {
+            ogs_warn("[%s] Discard unverified Service request",
+                    amf_ue->supi ? amf_ue->supi : "Unknown");
+            ogs_pkbuf_free(pkbuf);
+            break;
+        }
+
+        /*
          * REGISTRATION REQUEST on an NG context that already belongs to
          * someone else. The 5GS counterpart of the same defect in the
          * MME, see mme-sm.c.
          *
+         * Before moving verification ahead of binding:
          *   InitialUEMessage(5G-S-TMSI of A) -> ran_ue bound to A
          *   Registration Request(SUCI of B) on the same connection
          *     -> dispatched to A's context, not to B's
@@ -1007,12 +1025,11 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
                 OGS_NAS_5GS_REGISTRATION_REQUEST) {
             amf_ue_t *registering_ue = NULL;
 
-            /* TS 24.501 4.4.4.3: ignore it, as gmm-sm.c, before its identity */
-            h.type = e->nas.type;
+            /* TS 24.501 4.4.4.3: discard it before checking its identity */
             if (e->ngap.code == NGAP_ProcedureCode_id_UplinkNASTransport &&
                 amf_ue->integrity_verified &&
                 (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(amf_ue))) {
-                ogs_warn("[%s] Ignore unverified Registration request",
+                ogs_warn("[%s] Discard unverified Registration request",
                         amf_ue->supi);
                 ogs_pkbuf_free(pkbuf);
                 break;
@@ -1093,7 +1110,6 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
         }
 
         if (!amf_ue) {
-            h.type = e->nas.type;
             amf_ue = bind_ue_to_new_ng_connection(
                     ran_ue, &nas_message, h, pkbuf);
             if (!amf_ue) {
@@ -1108,8 +1124,12 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
         e->amf_ue_id = amf_ue->id;
         e->nas.message = &nas_message;
 
-        /* A discarded message leaves the secure exchange established */
-        h.type = e->nas.type;
+        /*
+         * TS 24.501 8.2.16: a protected 5GS Service Request uses the
+         * regular NAS security header, so h.integrity_protected also
+         * covers Service Requests.
+         * A discarded message leaves the secure exchange established.
+         */
         if (h.integrity_protected && SECURITY_CONTEXT_IS_VALID(amf_ue))
             amf_ue->integrity_verified = true;
         else if (e->ngap.code == NGAP_ProcedureCode_id_InitialUEMessage)
@@ -1148,9 +1168,8 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
 typedef enum {
     CREATE_UE_CONTEXT,
     REUSE_UE_CONTEXT,
-    VERIFY_BEFORE_REUSE,
-    REJECT_DURING_SESSION_RELEASE,
-    REJECT_UNVERIFIABLE_DEREGISTRATION,
+    REJECT_SERVICE_REQUEST,
+    RELEASE_NEW_CONNECTION,
 } ng_binding_action_e;
 
 /* NAS decode can succeed without checking a MAC. */
@@ -1174,31 +1193,103 @@ static bool can_verify_registration(const amf_ue_t *amf_ue,
 
 static bool has_serving_ng_context(const amf_ue_t *amf_ue)
 {
-    return AMF_UE_HAVE_SUPI(amf_ue) && CM_CONNECTED(amf_ue) &&
-        !OGS_FSM_CHECK(&amf_ue->sm, gmm_state_de_registered);
+    if (!CM_CONNECTED(amf_ue) ||
+        OGS_FSM_CHECK(&amf_ue->sm, gmm_state_de_registered))
+        return false;
+
+    /*
+     * A SUPI alone does not establish a serving connection. AKA can supply
+     * it before Security Mode Complete transfers the old UE's sessions.
+     * A new AUSF challenge clears security_context_available, but a verified
+     * connection still needs protection before the first PDU session exists.
+     */
+    return amf_ue->security_context_available || amf_ue->integrity_verified ||
+        amf_ue->can_restore_context || !ogs_list_empty(&amf_ue->sess_list);
 }
 
-static ng_binding_action_e select_ng_binding_action(const amf_ue_t *amf_ue,
+static ng_binding_action_e verify_before_ng_reuse(
+        amf_ue_t *amf_ue, const ran_ue_t *ran_ue,
         amf_ue_match_e match, ogs_nas_security_header_type_t h,
-        const ogs_nas_5gs_message_t *message)
+        ogs_pkbuf_t *pkbuf, const ogs_nas_5gs_message_t *message)
+{
+    int r;
+    const bool ciphered = h.ciphered;
+    const bool service_request =
+        message->gmm.h.message_type == OGS_NAS_5GS_SERVICE_REQUEST;
+
+    if (service_request) {
+        const ogs_nas_key_set_identifier_t *ngksi =
+            &message->gmm.service_request.ngksi;
+
+        if (!can_verify_nas(amf_ue, h, ngksi->tsc, ngksi->value))
+            return REJECT_SERVICE_REQUEST;
+    }
+
+    /* Check only the MAC here. Keep the original ciphering indication
+     * for the failure decision, including when null ciphering is used. */
+    h.ciphered = 0;
+    r = nas_5gs_security_decode(amf_ue, h, pkbuf);
+    if (r == OGS_OK && !amf_ue->mac_failed)
+        return REUSE_UE_CONTEXT;
+
+    ogs_warn("[%s] NAS verification failed on new NG context "
+            "[AMF_UE_NGAP_ID:%lld, rv:%d, mac_failed:%d]",
+            amf_ue->suci ? amf_ue->suci : "Unknown",
+            (long long)ran_ue->amf_ue_ngap_id, r, amf_ue->mac_failed);
+    amf_ue->mac_failed = 0;
+
+    /* Never retry a replay, decode error or failed ciphered message. */
+    if (r != OGS_OK || ciphered)
+        return RELEASE_NEW_CONNECTION;
+    if (service_request)
+        return REJECT_SERVICE_REQUEST;
+
+    /*
+     * TS 24.501 4.4.4.3: authenticate before continuing Registration
+     * after a recoverable MAC failure. Security Mode Command requests
+     * retransmission of the initial NAS message via RINMR.
+     * Leave a pending GUTI exchange intact if its MAC fails.
+     */
+    if (match != AMF_UE_MATCH_PENDING_GUTI &&
+        message->gmm.h.message_type == OGS_NAS_5GS_REGISTRATION_REQUEST)
+        return CREATE_UE_CONTEXT;
+
+    return RELEASE_NEW_CONNECTION;
+}
+
+/*
+ * NAS verification can advance the uplink COUNT. Prepare the binding once
+ * and leave the Service Reject and connection release to the caller.
+ */
+static ng_binding_action_e prepare_ng_binding(
+        amf_ue_t *amf_ue, const ran_ue_t *ran_ue,
+        amf_ue_match_e match, ogs_nas_security_header_type_t h,
+        ogs_pkbuf_t *pkbuf, const ogs_nas_5gs_message_t *message)
 {
     if (!amf_ue)
         return CREATE_UE_CONTEXT;
 
-    /*
-     * A pending GUTI is the next identity awaiting confirmation.
-     * A pending GUTI can identify its owner only with the matching NAS keys.
-     * Otherwise start fresh before considering the old UE's sessions.
-     */
+    /* Without matching keys, leave a pending GUTI exchange alone. */
     if (match == AMF_UE_MATCH_PENDING_GUTI &&
         !can_verify_registration(amf_ue, h, message))
         return CREATE_UE_CONTEXT;
 
-    if (amf_ue->registration_session_release_pending)
-        return REJECT_DURING_SESSION_RELEASE;
+    if (amf_ue->registration_session_release_pending) {
+        ogs_error("[%s] Ignore new NG context while registration "
+                "session release is pending", amf_ue->supi);
+        return RELEASE_NEW_CONNECTION;
+    }
 
     if (match == AMF_UE_MATCH_PENDING_GUTI)
-        return VERIFY_BEFORE_REUSE;
+        goto verify;
+
+    /*
+     * TS 24.501 8.2.16: unlike the short EPS request, the 5GS Service
+     * Request carries both the 5G-S-TMSI and ngKSI (including TSC).
+     * Verify it before replacing the NG connection or stopping timers.
+     */
+    if (message->gmm.h.message_type == OGS_NAS_5GS_SERVICE_REQUEST)
+        goto verify;
 
     /*
      * The 5G-GUTI identifies the UE but does not authenticate the sender.
@@ -1210,38 +1301,45 @@ static ng_binding_action_e select_ng_binding_action(const amf_ue_t *amf_ue,
         const ogs_nas_de_registration_type_t *type =
             &message->gmm.deregistration_request_from_ue.de_registration_type;
 
-        if (!can_verify_nas(amf_ue, h, type->tsc, type->ksi))
-            return REJECT_UNVERIFIABLE_DEREGISTRATION;
+        if (!can_verify_nas(amf_ue, h, type->tsc, type->ksi)) {
+            ogs_error("[%s] Cannot verify Deregistration Request "
+                    "on new NG context [AMF_UE_NGAP_ID:%lld]",
+                    amf_ue->suci ? amf_ue->suci : "Unknown",
+                    (long long)ran_ue->amf_ue_ngap_id);
+            return RELEASE_NEW_CONNECTION;
+        }
 
-        return VERIFY_BEFORE_REUSE;
+        goto verify;
     }
 
     /*
      * A SUCI alone cannot authorize moving a serving UE to this connection.
      * The same applies to a GUTI in a Registration Request. Service Requests
-     * also match by GUTI and retain their own handling.
+     * are handled above.
      */
     if (message->gmm.h.message_type == OGS_NAS_5GS_REGISTRATION_REQUEST &&
         (match == AMF_UE_MATCH_SUCI || match == AMF_UE_MATCH_GUTI) &&
         has_serving_ng_context(amf_ue)) {
-        if (can_verify_registration(amf_ue, h, message))
-            return VERIFY_BEFORE_REUSE;
-        return CREATE_UE_CONTEXT;
+        if (!can_verify_registration(amf_ue, h, message))
+            return CREATE_UE_CONTEXT;
+
+        goto verify;
+    }
+
+    /* GMM handles a recoverable MAC failure for ordinary NAS procedures. */
+    h.ciphered = 0;
+    if (h.integrity_protected &&
+        nas_5gs_security_decode(amf_ue, h, pkbuf) != OGS_OK) {
+        ogs_warn("[%s] nas_security_decode() failed", amf_ue->suci);
+        amf_ue->mac_failed = 0;
+        return RELEASE_NEW_CONNECTION;
     }
 
     return REUSE_UE_CONTEXT;
-}
 
-static bool verify_before_ng_reuse(amf_ue_t *amf_ue,
-        ogs_nas_security_header_type_t h, ogs_pkbuf_t *pkbuf)
-{
-    if (nas_5gs_security_decode(amf_ue, h, pkbuf) == OGS_OK &&
-        !amf_ue->mac_failed)
-        return true;
-
-    ogs_warn("[%s] nas_security_decode() failed", amf_ue->suci);
-    amf_ue->mac_failed = 0;
-    return false;
+verify:
+    return verify_before_ng_reuse(
+            amf_ue, ran_ue, match, h, pkbuf, message);
 }
 
 static void activate_ng_connection(amf_ue_t *amf_ue, ran_ue_t *ran_ue)
@@ -1309,18 +1407,33 @@ static amf_ue_t *bind_ue_to_new_ng_connection(ran_ue_t *ran_ue,
 {
     amf_ue_match_e match;
     amf_ue_t *amf_ue;
+    ng_binding_action_e action;
     int r;
 
     amf_ue = amf_ue_find_by_message(message, &match);
-    /* The NGAP handler already decrypted the message. */
-    h.ciphered = 0;
 
-    switch (select_ng_binding_action(amf_ue, match, h, message)) {
-    case CREATE_UE_CONTEXT:
-        if (match == AMF_UE_MATCH_SUCI) {
-            /* amf_ue_set_supi() moves the sessions after successful AKA. */
-            ogs_info("[%s] Start fresh authentication for SUCI registration",
-                    amf_ue->supi);
+    action = prepare_ng_binding(
+            amf_ue, ran_ue, match, h, pkbuf, message);
+    if (action == REJECT_SERVICE_REQUEST) {
+        /* TS 24.501 4.4.4.3: reject on the new connection only (#9). */
+        r = nas_5gs_send_service_reject(ran_ue, amf_ue,
+                OGS_5GMM_CAUSE_UE_IDENTITY_CANNOT_BE_DERIVED_BY_THE_NETWORK);
+        if (r != OGS_OK)
+            ogs_error("[%s] Cannot send Service Reject "
+                    "[AMF_UE_NGAP_ID:%lld, rv:%d]",
+                    amf_ue->suci ? amf_ue->suci : "Unknown",
+                    (long long)ran_ue->amf_ue_ngap_id, r);
+        goto release;
+    }
+
+    if (action == RELEASE_NEW_CONNECTION)
+        goto release;
+
+    if (action == CREATE_UE_CONTEXT) {
+        if (amf_ue) {
+            ogs_info("[UE:%d] Keep existing UE context and authenticate "
+                    "Registration separately [AMF_UE_NGAP_ID:%lld]",
+                    amf_ue->id, (long long)ran_ue->amf_ue_ngap_id);
         }
         amf_ue = amf_ue_add(ran_ue);
         if (!amf_ue) {
@@ -1328,61 +1441,31 @@ static amf_ue_t *bind_ue_to_new_ng_connection(ran_ue_t *ran_ue,
                     NGAP_Cause_PR_misc,
                     NGAP_CauseMisc_control_processing_overload,
                     NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK) {
+                ogs_error("Cannot release NG context after UE allocation "
+                        "failure [AMF_UE_NGAP_ID:%lld, rv:%d]",
+                        (long long)ran_ue->amf_ue_ngap_id, r);
+                ran_ue_remove(ran_ue);
+            }
             return NULL;
         }
         ogs_assert(CM_IDLE(amf_ue));
-        break;
-
-    case REJECT_DURING_SESSION_RELEASE:
-        ogs_error("[%s] Ignore new NG context while registration "
-                "session release is pending", amf_ue->supi);
-        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return NULL;
-
-    case REJECT_UNVERIFIABLE_DEREGISTRATION:
-        ogs_error("[%s] Cannot verify Deregistration Request on new NG context "
-                "[AMF_UE_NGAP_ID:%lld]",
-                amf_ue->suci ? amf_ue->suci : "Unknown",
-                (long long)ran_ue->amf_ue_ngap_id);
-        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-        if (r != OGS_OK) {
-            ogs_error("Cannot send UE Context Release Command "
-                    "[AMF_UE_NGAP_ID:%lld, rv:%d]",
-                    (long long)ran_ue->amf_ue_ngap_id, r);
-            ran_ue_remove(ran_ue);
-        }
-        return NULL;
-
-    case VERIFY_BEFORE_REUSE:
-        if (verify_before_ng_reuse(amf_ue, h, pkbuf))
-            break;
-
-        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-        if (r != OGS_OK)
-            ran_ue_remove(ran_ue);
-        return NULL;
-
-    case REUSE_UE_CONTEXT:
-        /* GMM handles a recoverable MAC failure for ordinary NAS procedures. */
-        if (h.integrity_protected &&
-            nas_5gs_security_decode(amf_ue, h, pkbuf) != OGS_OK) {
-            ogs_warn("[%s] nas_security_decode() failed", amf_ue->suci);
-            amf_ue->mac_failed = 0;
-            return NULL;
-        }
-        break;
     }
 
     activate_ng_connection(amf_ue, ran_ue);
     return amf_ue;
+
+release:
+    /* Only the new NG connection is released. A failed command may
+     * not have started the holding timer, so remove it locally. */
+    r = ngap_send_ran_ue_context_release_command(ran_ue,
+            NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
+            NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
+    if (r != OGS_OK) {
+        ogs_error("Cannot send UE Context Release Command "
+                "[AMF_UE_NGAP_ID:%lld, rv:%d]",
+                (long long)ran_ue->amf_ue_ngap_id, r);
+        ran_ue_remove(ran_ue);
+    }
+    return NULL;
 }

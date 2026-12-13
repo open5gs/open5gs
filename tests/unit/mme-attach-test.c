@@ -624,6 +624,26 @@ static void unverified_detach_during_attach(abts_case *tc, void *data)
             assert_sessions(tc);
             fixture_final();
         }
+
+        fixture_init(true);
+        f->ue.nas_eps.type = MME_EPS_TYPE_ATTACH_REQUEST;
+        OGS_FSM_TRAN(&f->ue.sm, (security_mode ?
+                    emm_state_security_mode : emm_state_authentication));
+
+        /* A failed MAC is not a plain cancellation on a first Attach. */
+        dispatch(OGS_NAS_EPS_DETACH_REQUEST, 1, true);
+        ABTS_INT_EQUAL(tc, MME_EPS_TYPE_ATTACH_REQUEST, f->ue.nas_eps.type);
+        ABTS_INT_EQUAL(tc, 0, f->rejects);
+        assert_sessions(tc);
+
+        /* A new challenge does not undo an established secure exchange. */
+        CLEAR_SECURITY_CONTEXT(&f->ue);
+        f->ue.integrity_verified = true;
+        dispatch(OGS_NAS_EPS_DETACH_REQUEST, 0, false);
+        ABTS_INT_EQUAL(tc, MME_EPS_TYPE_ATTACH_REQUEST, f->ue.nas_eps.type);
+        ABTS_INT_EQUAL(tc, 0, f->rejects);
+        assert_sessions(tc);
+        fixture_final();
     }
 }
 
@@ -650,6 +670,14 @@ static void last_delete_continues_attach(abts_case *tc, void *data)
         ABTS_INT_EQUAL(tc, eir, f->eir);
         ABTS_INT_EQUAL(tc, 0, f->continuation);
         if (eir) {
+            assert_sessions(tc);
+
+            /* A matching KSI cannot replace integrity during the S13 check. */
+            dispatch_ksi(OGS_NAS_EPS_DETACH_REQUEST, 0, false,
+                    f->ue.nas_eps.mme.tsc, f->ue.nas_eps.mme.ksi);
+            ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm,
+                        emm_state_initial_context_setup));
+            ABTS_INT_EQUAL(tc, 0, f->rejects);
             assert_sessions(tc);
             mme_s13_complete_check(&f->enb, &f->ue,
                     OGS_NAS_EMM_CAUSE_REQUEST_ACCEPTED);

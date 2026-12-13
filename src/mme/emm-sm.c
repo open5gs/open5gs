@@ -1150,6 +1150,46 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
     }
 }
 
+/*
+ * TS 24.301 4.4.4.3, NOTE 2: a plain Detach can cancel a first
+ * Attach before secure NAS exchange. Protect a verified connection
+ * even if a new challenge has cleared the NAS security context.
+ */
+static bool detach_requires_integrity(const mme_ue_t *mme_ue)
+{
+    mme_ue_t *owner;
+
+    if (mme_ue->integrity_verified || mme_ue->can_restore_context)
+        return true;
+
+    /* EMM waits for S13 in initial context setup, after security mode. */
+    if (mme_ue->eir_check_pending ||
+        OGS_FSM_CHECK(&mme_ue->sm, emm_state_initial_context_setup))
+        return true;
+
+    if (!MME_UE_HAVE_IMSI(mme_ue))
+        return false;
+
+    owner = mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len);
+    return owner && owner != mme_ue;
+}
+
+static bool check_detach_request(const mme_ue_t *mme_ue,
+        ogs_nas_security_header_type_t h, const ogs_nas_eps_message_t *message)
+{
+    const ogs_nas_detach_type_t *type =
+        &message->emm.detach_request_from_ue.detach_type;
+
+    if (!h.integrity_protected && detach_requires_integrity(mme_ue))
+        return false;
+
+    /* Without a valid security context, only a plain cancellation is possible. */
+    if (!SECURITY_CONTEXT_IS_VALID(mme_ue))
+        return !h.integrity_protected;
+
+    return emm_check_ksi(mme_ue, type->tsc, type->nas_key_set_identifier);
+}
+
 void emm_state_authentication(ogs_fsm_t *s, mme_event_t *e)
 {
     int r, rv;
@@ -1202,20 +1242,6 @@ void emm_state_authentication(ogs_fsm_t *s, mme_event_t *e)
                 ogs_assert(r != OGS_ERROR);
                 MME_RESTORE_CONTEXT_ON_FAILURE(mme_ue, s);
                 break;
-            }
-
-            /*
-             * Another context with this IMSI, which mme_ue_set_imsi() left
-             * alone, is released into this one now that the UE is
-             * authenticated.
-             */
-            if (mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len) !=
-                    mme_ue) {
-                char imsi_bcd[OGS_MAX_IMSI_BCD_LEN+1];
-
-                ogs_cpystrn(imsi_bcd, mme_ue->imsi_bcd, sizeof(imsi_bcd));
-                mme_ue_set_imsi(mme_ue, imsi_bcd,
-                        MME_UE_IMSI_FROM_AUTHENTICATION_RESPONSE);
             }
 
             OGS_FSM_TRAN(&mme_ue->sm, &emm_state_security_mode);
@@ -1289,20 +1315,14 @@ void emm_state_authentication(ogs_fsm_t *s, mme_event_t *e)
             break;
         case OGS_NAS_EPS_DETACH_REQUEST:
             h.type = e->nas_type;
-            if (mme_ue->can_restore_context &&
-                (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(mme_ue))) {
-                ogs_warn("[%s] Discard unverified Detach during authentication",
-                        mme_ue->imsi_bcd);
+            if (!check_detach_request(mme_ue, h, message)) {
+                ogs_warn("[UE:%d] Discard unverified Detach request "
+                        "during authentication", mme_ue->id);
                 break;
             }
-            if (SECURITY_CONTEXT_IS_VALID(mme_ue) &&
-                !emm_check_ksi(mme_ue,
-                    message->emm.detach_request_from_ue.detach_type.tsc,
-                    message->emm.detach_request_from_ue.detach_type.
-                        nas_key_set_identifier))
-                break;
 
-            ogs_warn("[%s] Detach request", mme_ue->imsi_bcd);
+            ogs_info("[UE:%d] Detach request during authentication",
+                    mme_ue->id);
             rv = emm_handle_detach_request(
                     enb_ue, mme_ue, &message->emm.detach_request_from_ue);
             if (rv != OGS_OK) {
@@ -1378,6 +1398,20 @@ void emm_state_authentication(ogs_fsm_t *s, mme_event_t *e)
         ogs_error("Unknown event[%s]", mme_event_get_name(e));
         break;
     }
+}
+
+static void mme_ue_claim_imsi(mme_ue_t *mme_ue)
+{
+    char imsi_bcd[OGS_MAX_IMSI_BCD_LEN+1];
+
+    if (!MME_UE_HAVE_IMSI(mme_ue) ||
+        mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len) == mme_ue)
+        return;
+
+    /* The setter rewrites mme_ue->imsi_bcd, so pass a separate source. */
+    ogs_cpystrn(imsi_bcd, mme_ue->imsi_bcd, sizeof(imsi_bcd));
+    mme_ue_set_imsi(mme_ue, imsi_bcd,
+            MME_UE_IMSI_FROM_SECURITY_MODE_COMPLETE);
 }
 
 void emm_state_security_mode(ogs_fsm_t *s, mme_event_t *e)
@@ -1473,17 +1507,24 @@ void emm_state_security_mode(ogs_fsm_t *s, mme_event_t *e)
             }
 
             CLEAR_MME_UE_TIMER(mme_ue->t3460);
-            mme_ue->can_restore_context = false;
+
+            rv = emm_handle_security_mode_complete(
+                    enb_ue, mme_ue, &message->emm.security_mode_complete);
+            if (rv != OGS_OK) {
+                ogs_error("[UE:%d] Cannot process Security Mode Complete [%d]",
+                        mme_ue->id, rv);
+                MME_RESTORE_CONTEXT_ON_FAILURE(mme_ue, s);
+                break;
+            }
 
             /*
-             * If the OLD ENB_UE is being maintained in MME-UE Context,
-             * it deletes the S1 Context after exchanging
-             * the UEContextReleaseCommand/Complete with the eNB
+             * AKA alone is too early. A Security Mode Reject must leave the
+             * serving UE intact. Claim the IMSI and its sessions only now,
+             * before CLEAR_S1_CONTEXT releases the old connection.
              */
+            mme_ue_claim_imsi(mme_ue);
+            mme_ue->can_restore_context = false;
             CLEAR_S1_CONTEXT(mme_ue);
-
-            emm_handle_security_mode_complete(
-                    enb_ue, mme_ue, &message->emm.security_mode_complete);
 
             ogs_kdf_kenb(mme_ue->kasme, mme_ue->ul_count.i32,
                     mme_ue->kenb);
@@ -1577,20 +1618,14 @@ void emm_state_security_mode(ogs_fsm_t *s, mme_event_t *e)
             break;
         case OGS_NAS_EPS_DETACH_REQUEST:
             h.type = e->nas_type;
-            if (mme_ue->can_restore_context &&
-                (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(mme_ue))) {
-                ogs_warn("[%s] Discard unverified Detach "
-                        "during security mode control", mme_ue->imsi_bcd);
+            if (!check_detach_request(mme_ue, h, message)) {
+                ogs_warn("[UE:%d] Discard unverified Detach request "
+                        "during security mode", mme_ue->id);
                 break;
             }
-            if (SECURITY_CONTEXT_IS_VALID(mme_ue) &&
-                !emm_check_ksi(mme_ue,
-                    message->emm.detach_request_from_ue.detach_type.tsc,
-                    message->emm.detach_request_from_ue.detach_type.
-                        nas_key_set_identifier))
-                break;
 
-            ogs_warn("[%s] Detach request", mme_ue->imsi_bcd);
+            ogs_info("[UE:%d] Detach request during security mode",
+                    mme_ue->id);
             rv = emm_handle_detach_request(
                     enb_ue, mme_ue, &message->emm.detach_request_from_ue);
             if (rv != OGS_OK) {
@@ -1882,20 +1917,15 @@ void emm_state_initial_context_setup(ogs_fsm_t *s, mme_event_t *e)
                     mme_ue->imsi_bcd, message->emm.emm_status.emm_cause);
             break;
         case OGS_NAS_EPS_DETACH_REQUEST:
-            /* TS 24.301 4.4.4.3: discard it, as ATTACH COMPLETE above */
             h.type = e->nas_type;
-            if (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(mme_ue)) {
-                ogs_warn("[%s] Discard unverified Detach", mme_ue->imsi_bcd);
+            if (!check_detach_request(mme_ue, h, message)) {
+                ogs_warn("[UE:%d] Discard unverified Detach request "
+                        "during initial context setup", mme_ue->id);
                 break;
             }
-            if (SECURITY_CONTEXT_IS_VALID(mme_ue) &&
-                !emm_check_ksi(mme_ue,
-                    message->emm.detach_request_from_ue.detach_type.tsc,
-                    message->emm.detach_request_from_ue.detach_type.
-                        nas_key_set_identifier))
-                break;
 
-            ogs_warn("[%s] Detach request", mme_ue->imsi_bcd);
+            ogs_info("[UE:%d] Detach request during initial context setup",
+                    mme_ue->id);
             rv = emm_handle_detach_request(
                     enb_ue, mme_ue, &message->emm.detach_request_from_ue);
             if (rv != OGS_OK) {

@@ -1791,7 +1791,7 @@ static void common_register_state(ogs_fsm_t *s, amf_event_t *e,
             if (amf_ue->integrity_verified &&
                 e->ngap.code == NGAP_ProcedureCode_id_UplinkNASTransport &&
                 (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(amf_ue))) {
-                ogs_warn("[%s] Ignore unverified Registration request",
+                ogs_warn("[%s] Discard unverified Registration request",
                         amf_ue->supi);
                 break;
             }
@@ -1967,7 +1967,7 @@ static void common_register_state(ogs_fsm_t *s, amf_event_t *e,
             /* TS 24.501 4.4.4.3: discard it, as REGISTRATION REQUEST above */
             if (e->ngap.code == NGAP_ProcedureCode_id_UplinkNASTransport &&
                 (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(amf_ue))) {
-                ogs_warn("[%s] Ignore unverified Service request",
+                ogs_warn("[%s] Discard unverified Service request",
                         amf_ue->supi);
                 break;
             }
@@ -2096,18 +2096,8 @@ static void common_register_state(ogs_fsm_t *s, amf_event_t *e,
             param.ue_location = true;
             param.ue_timezone = true;
 
-            /*
-             * Identity handling may have adopted the old UE's sessions and
-             * their pending SBI transactions after xact_count was saved.
-             * For example, a saved count of 0 can become 2 through adoption.
-             * If no SM context remains, release-all sends no new request,
-             * yet comparing 2 against 0 would skip the AUSF request and
-             * enter gmm_state_authentication without starting authentication.
-             *
-             * Refresh the baseline after adoption and before release-all.
-             * The comparison then detects newly sent requests, while
-             * AMF_SESSION_RELEASE_PENDING() covers already pending releases.
-             */
+            /* Count only releases sent for this UE. A different SUPI
+             * owner keeps its sessions throughout authentication. */
             xact_count = amf_sess_xact_count(amf_ue);
             r = amf_sbi_send_release_all_sessions(
                     ran_ue, amf_ue, AMF_RELEASE_SM_CONTEXT_NO_STATE, &param);
@@ -2128,11 +2118,8 @@ static void common_register_state(ogs_fsm_t *s, amf_event_t *e,
                 }
             }
 
-            /*
-             * Another context with this SUCI moves its sessions here once
-             * the SUPI is confirmed (amf_ue_set_supi()); release them after
-             * the authentication.
-             */
+            /* Sessions inherited at Security Mode Complete are released
+             * during registration, after the optional equipment check. */
             amf_ue->registration_session_release_after_authentication = true;
 
             OGS_FSM_TRAN(s, &gmm_state_authentication);
@@ -2304,6 +2291,53 @@ static void report_authentication_failure(ogs_fsm_t *s, amf_ue_t *amf_ue,
     }
 }
 
+/*
+ * TS 24.501 4.4.4.3, NOTE 2: a plain Deregistration can cancel a first
+ * Registration before secure NAS exchange. Protect a verified connection
+ * even if a new challenge has cleared the NAS security context.
+ */
+static bool deregistration_requires_integrity(const amf_ue_t *amf_ue)
+{
+    amf_ue_t *owner;
+
+    if (amf_ue->integrity_verified || amf_ue->can_restore_context)
+        return true;
+
+    /* GMM waits for 5G-EIR in security mode, before initial context setup. */
+    if (amf_ue->eir_check_pending ||
+        OGS_FSM_CHECK(&amf_ue->sm, gmm_state_initial_context_setup))
+        return true;
+
+    /* Before AKA we may only know the SUCI. Afterwards, a different
+     * SUCI can still resolve to the serving UE's SUPI. */
+    if (AMF_UE_HAVE_SUPI(amf_ue)) {
+        owner = amf_ue_find_by_supi(amf_ue->supi);
+        if (owner && owner != amf_ue)
+            return true;
+    }
+    if (!AMF_UE_HAVE_SUCI(amf_ue))
+        return false;
+
+    owner = amf_ue_find_by_suci(amf_ue->suci);
+    return owner && owner != amf_ue;
+}
+
+static bool check_deregistration_request(const amf_ue_t *amf_ue,
+        ogs_nas_security_header_type_t h, const ogs_nas_5gs_message_t *message)
+{
+    const ogs_nas_de_registration_type_t *type =
+        &message->gmm.deregistration_request_from_ue.de_registration_type;
+
+    if (!h.integrity_protected && deregistration_requires_integrity(amf_ue))
+        return false;
+
+    /* Without a valid security context, only a plain cancellation is possible. */
+    if (!SECURITY_CONTEXT_IS_VALID(amf_ue))
+        return !h.integrity_protected;
+
+    return gmm_check_ngksi(amf_ue, type->tsc, type->ksi);
+}
+
 void gmm_state_authentication(ogs_fsm_t *s, amf_event_t *e)
 {
     int r, rv, failure_state;
@@ -2315,7 +2349,6 @@ void gmm_state_authentication(ogs_fsm_t *s, amf_event_t *e)
 
     ogs_nas_5gs_message_t *nas_message = NULL;
     ogs_nas_security_header_type_t h;
-    ogs_nas_de_registration_type_t *de_registration_type = NULL;
 
     ogs_nas_5gs_authentication_failure_t *authentication_failure = NULL;
     ogs_nas_authentication_failure_parameter_t
@@ -2518,19 +2551,14 @@ void gmm_state_authentication(ogs_fsm_t *s, amf_event_t *e)
             break;
 
         case OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE:
-            de_registration_type = &nas_message->gmm.
-                deregistration_request_from_ue.de_registration_type;
-            if (amf_ue->can_restore_context &&
-                    (!h.integrity_protected ||
-                     !SECURITY_CONTEXT_IS_VALID(amf_ue) ||
-                     !gmm_check_ngksi(amf_ue, de_registration_type->tsc,
-                         de_registration_type->ksi))) {
-                ogs_warn("[%s] Ignore unverified Deregistration request "
-                        "during authentication", amf_ue->supi);
+            if (!check_deregistration_request(amf_ue, h, nas_message)) {
+                ogs_warn("[UE:%d] Discard unverified Deregistration request "
+                        "during authentication", amf_ue->id);
                 break;
             }
-            ogs_error("[%s] Deregistration request", amf_ue->supi);
 
+            ogs_info("[UE:%d] Deregistration request during authentication",
+                    amf_ue->id);
             gmm_handle_deregistration_request(
                     amf_ue, &nas_message->gmm.deregistration_request_from_ue);
             OGS_FSM_TRAN(s, &gmm_state_de_registered);
@@ -3007,7 +3035,6 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
     ran_ue_t *ran_ue = NULL;
     ogs_nas_5gs_message_t *nas_message = NULL;
     ogs_nas_security_header_type_t h;
-    ogs_nas_de_registration_type_t *de_registration_type = NULL;
     ogs_sbi_message_t *sbi_message = NULL;
     ogs_sbi_xact_t *xact = NULL, *next_xact = NULL;
     int service_name_id = OpenAPI_service_name_NULL;
@@ -3125,12 +3152,13 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
                 break;
             }
 
-            amf_ue->can_restore_context = false;
             /*
-             * If the OLD RAN_UE is being maintained in AMF-UE Context,
-             * it deletes the NG Context after exchanging
-             * the UEContextReleaseCommand/Complete with the gNB
+             * AKA alone is too early. A Security Mode Reject must leave the
+             * serving UE intact. Claim the SUPI and its sessions only now,
+             * before CLEAR_NG_CONTEXT releases the old connection.
              */
+            amf_ue_claim_supi(amf_ue);
+            amf_ue->can_restore_context = false;
             CLEAR_NG_CONTEXT(amf_ue);
 
             if (amf_ue->amf_ue_context_transfer_state ==
@@ -3227,19 +3255,14 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
             break;
 
         case OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE:
-            de_registration_type = &nas_message->gmm.
-                deregistration_request_from_ue.de_registration_type;
-            if ((amf_ue->can_restore_context || amf_ue->eir_check_pending) &&
-                    (!h.integrity_protected ||
-                     !SECURITY_CONTEXT_IS_VALID(amf_ue) ||
-                     !gmm_check_ngksi(amf_ue, de_registration_type->tsc,
-                         de_registration_type->ksi))) {
-                ogs_warn("[%s] Ignore unverified Deregistration request "
-                        "during security mode", amf_ue->supi);
+            if (!check_deregistration_request(amf_ue, h, nas_message)) {
+                ogs_warn("[UE:%d] Discard unverified Deregistration request "
+                        "during security mode", amf_ue->id);
                 break;
             }
-            ogs_error("[%s] Deregistration request", amf_ue->supi);
 
+            ogs_info("[UE:%d] Deregistration request during security mode",
+                    amf_ue->id);
             gmm_handle_deregistration_request(
                     amf_ue, &nas_message->gmm.deregistration_request_from_ue);
             OGS_FSM_TRAN(s, &gmm_state_de_registered);
@@ -3939,7 +3962,7 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
             if (amf_ue->integrity_verified &&
                 e->ngap.code == NGAP_ProcedureCode_id_UplinkNASTransport &&
                 (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(amf_ue))) {
-                ogs_warn("[%s] Ignore unverified Registration request",
+                ogs_warn("[%s] Discard unverified Registration request",
                         amf_ue->supi);
                 break;
             }
@@ -3976,7 +3999,7 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
             /* TS 24.501 4.4.4.3: discard it, as REGISTRATION COMPLETE above */
             if (e->ngap.code == NGAP_ProcedureCode_id_UplinkNASTransport &&
                 (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(amf_ue))) {
-                ogs_warn("[%s] Ignore unverified Service request",
+                ogs_warn("[%s] Discard unverified Service request",
                         amf_ue->supi);
                 break;
             }
@@ -3995,15 +4018,14 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
             break;
 
         case OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE:
-            /* TS 24.501 4.4.4.3: discard it, as REGISTRATION COMPLETE above */
-            if (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(amf_ue)) {
-                ogs_warn("[%s] Ignore unverified Deregistration request",
-                        amf_ue->supi);
+            if (!check_deregistration_request(amf_ue, h, nas_message)) {
+                ogs_warn("[UE:%d] Discard unverified Deregistration request "
+                        "during initial context setup", amf_ue->id);
                 break;
             }
 
-            ogs_warn("[%s] Deregistration request", amf_ue->supi);
-
+            ogs_info("[UE:%d] Deregistration request during initial context setup",
+                    amf_ue->id);
             gmm_handle_deregistration_request(
                     amf_ue, &nas_message->gmm.deregistration_request_from_ue);
             OGS_FSM_TRAN(s, &gmm_state_de_registered);

@@ -260,16 +260,18 @@ void mme_state_operational(ogs_fsm_t *s, mme_event_t *e)
         enb_ue = enb_ue_find_by_id(e->enb_ue_id);
         if (!enb_ue) {
             ogs_error("S1 Context has already been removed");
+            ogs_pkbuf_free(pkbuf);
             break;
         }
 
         if (ogs_nas_emm_decode(&nas_message, pkbuf) != OGS_OK) {
             ogs_error("ogs_nas_emm_decode() failed");
             ogs_pkbuf_free(pkbuf);
-            return;
+            break;
         }
 
         mme_ue = mme_ue_find_by_id(enb_ue->mme_ue_id);
+        h.type = e->nas_type;
 
         /* The integrity verdict of this message, checked when queued */
         if (mme_ue) {
@@ -285,9 +287,26 @@ void mme_state_operational(ogs_fsm_t *s, mme_event_t *e)
         }
 
         /*
+         * TS 24.301 8.2.25: the second octet of a short Service Request
+         * is KSI and sequence number, not an Attach message type.
+         * h.service_request selects short MAC verification even though
+         * h.integrity_protected is clear. On a secure connection, discard
+         * a failed short MAC (TS 24.301 4.4.4.3).
+         */
+        if (mme_ue && h.service_request && mme_ue->integrity_verified &&
+            e->s1ap_code == S1AP_ProcedureCode_id_uplinkNASTransport &&
+            !SECURITY_CONTEXT_IS_VALID(mme_ue)) {
+            ogs_warn("[%s] Discard unverified Service request",
+                    mme_ue->imsi_bcd);
+            ogs_pkbuf_free(pkbuf);
+            break;
+        }
+
+        /*
          * ATTACH REQUEST on an S1 context that already belongs to
          * someone else.
          *
+         * Before moving verification ahead of binding:
          *   InitialUEMessage(S-TMSI of IMSI-A) -> enb_ue bound to A
          *   NAS MAC failed -> Service Reject #9 -> binding kept
          *   Attach Request(IMSI-B) on the same connection
@@ -315,21 +334,18 @@ void mme_state_operational(ogs_fsm_t *s, mme_event_t *e)
          * context. Handing the S1 context over instead would leave A's
          * bearers pointing at a connection that now serves B.
          */
-        if (mme_ue && MME_UE_HAVE_IMSI(mme_ue) &&
+        if (mme_ue && MME_UE_HAVE_IMSI(mme_ue) && !h.service_request &&
             nas_message.emm.h.message_type == OGS_NAS_EPS_ATTACH_REQUEST) {
             mme_ue_t *attaching_ue = NULL;
 
-            /* TS 24.301 4.4.4.3: discard it, as emm-sm.c, before its identity */
-            h.type = e->nas_type;
+            /* TS 24.301 4.4.4.3: discard it before checking its identity */
             if (e->s1ap_code == S1AP_ProcedureCode_id_uplinkNASTransport &&
                 mme_ue->integrity_verified &&
                 (!h.integrity_protected || !SECURITY_CONTEXT_IS_VALID(mme_ue))) {
                 ogs_warn("[%s] Discard unverified Attach request",
                         mme_ue->imsi_bcd);
-                /* The verdict was this message's only */
-                mme_ue->mac_failed = 0;
                 ogs_pkbuf_free(pkbuf);
-                return;
+                break;
             }
 
             attaching_ue = mme_ue_find_by_message(&nas_message, NULL);
@@ -365,7 +381,6 @@ void mme_state_operational(ogs_fsm_t *s, mme_event_t *e)
         }
 
         if (!mme_ue) {
-            h.type = e->nas_type;
             mme_ue = bind_ue_to_new_s1_connection(
                     enb_ue, &nas_message, h, pkbuf, e->mme_ue_id_from_stmsi);
             if (!mme_ue) {
@@ -389,8 +404,12 @@ void mme_state_operational(ogs_fsm_t *s, mme_event_t *e)
         e->mme_ue_id = mme_ue->id;
         e->nas_message = &nas_message;
 
-        /* A discarded message leaves the secure exchange established */
-        h.type = e->nas_type;
+        /*
+         * TS 24.301 8.2.25: a short Service Request uses a dedicated
+         * header. S1AP sets h.service_request for its short MAC and
+         * leaves h.integrity_protected clear.
+         * A discarded message leaves the secure exchange established.
+         */
         if ((h.integrity_protected || h.service_request) &&
             SECURITY_CONTEXT_IS_VALID(mme_ue))
             mme_ue->integrity_verified = true;
@@ -1140,16 +1159,17 @@ cleanup:
 typedef enum {
     CREATE_UE_CONTEXT,
     REUSE_UE_CONTEXT,
-    VERIFY_BEFORE_REUSE,
-    REJECT_DURING_SESSION_RELEASE,
-    REJECT_UNVERIFIABLE_DETACH,
+    REJECT_SERVICE_REQUEST,
+    RELEASE_NEW_CONNECTION,
 } s1_binding_action_e;
 
 /* NAS decode can succeed without checking a MAC. */
 static bool can_verify_nas(const mme_ue_t *mme_ue,
         ogs_nas_security_header_type_t h, uint8_t tsc, uint8_t ksi)
 {
-    return h.integrity_protected && SECURITY_CONTEXT_IS_VALID(mme_ue) &&
+    /* TS 24.301 8.2.25: the short MAC has its own header type. */
+    return (h.integrity_protected || h.service_request) &&
+        SECURITY_CONTEXT_IS_VALID(mme_ue) &&
         mme_ue->selected_int_algorithm != OGS_NAS_SECURITY_ALGORITHMS_EIA0 &&
         emm_check_ksi(mme_ue, tsc, ksi);
 }
@@ -1171,39 +1191,111 @@ static bool has_serving_s1_context(const mme_ue_t *mme_ue)
         return false;
 
     /*
-     * The IMSI is indexed before the first AKA. During reauthentication
-     * AIR clears the NAS keys, but a saved registration or live PDNs
-     * still belong to this UE.
+     * An IMSI alone does not establish a serving connection. An Attach
+     * Request can supply it before the first AKA.
+     * A new AIR clears security_context_available, but a verified connection
+     * still needs protection before the first PDN session exists.
      */
-    return mme_ue->security_context_available || mme_ue->can_restore_context ||
-        !ogs_list_empty(&mme_ue->sess_list);
+    return mme_ue->security_context_available || mme_ue->integrity_verified ||
+        mme_ue->can_restore_context || !ogs_list_empty(&mme_ue->sess_list);
 }
 
-static s1_binding_action_e select_s1_binding_action(const mme_ue_t *mme_ue,
+static s1_binding_action_e verify_before_s1_reuse(
+        mme_ue_t *mme_ue, const enb_ue_t *enb_ue,
         mme_ue_match_e match, ogs_nas_security_header_type_t h,
-        const ogs_nas_eps_message_t *message)
+        ogs_pkbuf_t *pkbuf, const ogs_nas_eps_message_t *message)
+{
+    int r;
+    const bool ciphered = h.ciphered;
+    /* Only the extended form has an EMM message type. */
+    const bool extended_service_request = !h.service_request &&
+        message->emm.h.message_type == OGS_NAS_EPS_EXTENDED_SERVICE_REQUEST;
+
+    if (h.service_request) {
+        const uint8_t ksi =
+            message->emm.service_request.ksi_and_sequence_number.ksi;
+
+        /*
+         * TS 24.301 9.9.3.19: the short header carries KSI but no TSC.
+         * Use the current context's type as in emm_handle_service_request().
+         * Check before short MAC verification can advance the uplink COUNT.
+         */
+        if (!can_verify_nas(mme_ue, h, mme_ue->nas_eps.mme.tsc, ksi))
+            return REJECT_SERVICE_REQUEST;
+    } else if (extended_service_request) {
+        const ogs_nas_service_type_t *type =
+            &message->emm.extended_service_request.service_type;
+
+        if (!can_verify_nas(mme_ue, h,
+                    type->tsc, type->nas_key_set_identifier))
+            return REJECT_SERVICE_REQUEST;
+    }
+
+    /* Check only the MAC here. Keep the original ciphering indication
+     * for the failure decision, including when null ciphering is used. */
+    h.ciphered = 0;
+    r = nas_eps_security_decode(mme_ue, h, pkbuf);
+    if (r == OGS_OK && !mme_ue->mac_failed)
+        return REUSE_UE_CONTEXT;
+
+    ogs_warn("[%s] NAS verification failed on new S1 context "
+            "[MME_UE_S1AP_ID:%d, rv:%d, mac_failed:%d]",
+            mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id, r, mme_ue->mac_failed);
+    mme_ue->mac_failed = 0;
+
+    /* Never retry a replay, decode error or failed ciphered message. */
+    if (r != OGS_OK || ciphered)
+        return RELEASE_NEW_CONNECTION;
+    if (h.service_request || extended_service_request)
+        return REJECT_SERVICE_REQUEST;
+
+    /*
+     * TS 24.301 4.4.4.3: authenticate before continuing Attach
+     * after a recoverable MAC failure. The existing EPS security mode
+     * procedure handles HASHMME (5.4.3.2).
+     * Leave a pending GUTI exchange intact if its MAC fails.
+     */
+    if (match != MME_UE_MATCH_PENDING_GUTI &&
+        message->emm.h.message_type == OGS_NAS_EPS_ATTACH_REQUEST)
+        return CREATE_UE_CONTEXT;
+
+    return RELEASE_NEW_CONNECTION;
+}
+
+/*
+ * NAS verification can advance the uplink COUNT. Prepare the binding once
+ * and leave the Service Reject and connection release to the caller.
+ */
+static s1_binding_action_e prepare_s1_binding(
+        mme_ue_t *mme_ue, const enb_ue_t *enb_ue,
+        mme_ue_match_e match, ogs_nas_security_header_type_t h,
+        ogs_pkbuf_t *pkbuf, const ogs_nas_eps_message_t *message)
 {
     if (!mme_ue)
         return CREATE_UE_CONTEXT;
 
-    /*
-     * A pending GUTI is the next identity awaiting confirmation.
-     * A pending GUTI can identify its owner only with the matching NAS keys.
-     * Otherwise start fresh before considering the old UE's sessions.
-     */
+    /* Without matching keys, leave a pending GUTI exchange alone. */
     if (match == MME_UE_MATCH_PENDING_GUTI &&
         !can_verify_attach(mme_ue, h, message))
         return CREATE_UE_CONTEXT;
 
-    if (mme_ue->attach_session_delete_pending)
-        return REJECT_DURING_SESSION_RELEASE;
+    if (mme_ue->attach_session_delete_pending) {
+        ogs_error("[%s] NAS message while deleting old Attach sessions",
+                mme_ue->imsi_bcd);
+        return RELEASE_NEW_CONNECTION;
+    }
 
     if (match == MME_UE_MATCH_PENDING_GUTI)
-        return VERIFY_BEFORE_REUSE;
+        goto verify;
 
-    /* The UE was found by the unprotected S1AP S-TMSI. */
-    if (h.service_request)
-        return VERIFY_BEFORE_REUSE;
+    /*
+     * TS 24.301 8.2.25 and 8.2.15: the short request relies on the
+     * S1AP S-TMSI, while the extended request carries an M-TMSI.
+     * Neither identifies the sender without a valid MAC.
+     */
+    if (h.service_request ||
+        message->emm.h.message_type == OGS_NAS_EPS_EXTENDED_SERVICE_REQUEST)
+        goto verify;
 
     /*
      * The GUTI identifies the UE but does not authenticate the sender.
@@ -1215,58 +1307,46 @@ static s1_binding_action_e select_s1_binding_action(const mme_ue_t *mme_ue,
             &message->emm.detach_request_from_ue.detach_type;
 
         if (!can_verify_nas(mme_ue, h,
-                    type->tsc, type->nas_key_set_identifier))
-            return REJECT_UNVERIFIABLE_DETACH;
+                    type->tsc, type->nas_key_set_identifier)) {
+            ogs_error("[%s] Cannot verify Detach Request on new S1 context "
+                    "[MME_UE_S1AP_ID:%d]",
+                    mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id);
+            return RELEASE_NEW_CONNECTION;
+        }
 
-        return VERIFY_BEFORE_REUSE;
+        goto verify;
     }
 
-    if (match == MME_UE_MATCH_IMSI && has_serving_s1_context(mme_ue)) {
-        if (can_verify_attach(mme_ue, h, message))
-            return VERIFY_BEFORE_REUSE;
-        return CREATE_UE_CONTEXT;
+    /*
+     * Neither an IMSI nor a current GUTI in an Attach Request proves
+     * ownership of the serving S1 connection. Verify before moving it,
+     * or start a separate Attach if the old keys cannot be used.
+     * TAU (TS 24.301 5.5.3) needs the existing bearer context or
+     * an SGSN context transfer. A fresh Attach is not a TAU fallback.
+     */
+    if (message->emm.h.message_type == OGS_NAS_EPS_ATTACH_REQUEST &&
+        (match == MME_UE_MATCH_IMSI || match == MME_UE_MATCH_GUTI) &&
+        has_serving_s1_context(mme_ue)) {
+        if (!can_verify_attach(mme_ue, h, message))
+            return CREATE_UE_CONTEXT;
+
+        goto verify;
+    }
+
+    /* EMM handles a recoverable MAC failure for ordinary NAS procedures. */
+    h.ciphered = 0;
+    if (h.integrity_protected &&
+        nas_eps_security_decode(mme_ue, h, pkbuf) != OGS_OK) {
+        ogs_warn("nas_security_decode() failed");
+        mme_ue->mac_failed = 0;
+        return RELEASE_NEW_CONNECTION;
     }
 
     return REUSE_UE_CONTEXT;
-}
 
-static bool verify_before_s1_reuse(mme_ue_t *mme_ue, enb_ue_t *enb_ue,
-        ogs_nas_security_header_type_t h, ogs_pkbuf_t *pkbuf)
-{
-    int r;
-    bool send_service_reject;
-
-    /* A cleared EPS security context can still contain the old NAS key. */
-    if (h.service_request && !SECURITY_CONTEXT_IS_VALID(mme_ue)) {
-        ogs_error("[%s] No valid security context for Service Request",
-                mme_ue->imsi_bcd);
-        send_service_reject = true;
-    } else {
-        r = nas_eps_security_decode(mme_ue, h, pkbuf);
-        if (r == OGS_OK && !mme_ue->mac_failed)
-            return true;
-
-        ogs_warn("[%s] NAS verification failed on new S1 context "
-                "[MME_UE_S1AP_ID:%d, rv:%d, mac_failed:%d]",
-                mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id,
-                r, mme_ue->mac_failed);
-        /* A MAC mismatch sets mac_failed. Replay returns OGS_ERROR. */
-        send_service_reject = h.service_request &&
-            r == OGS_OK && mme_ue->mac_failed;
-        mme_ue->mac_failed = 0;
-    }
-
-    if (send_service_reject) {
-        /* TS 24.301 4.4.4.3: UE identity cannot be derived (#9). */
-        r = nas_eps_send_service_reject(enb_ue, mme_ue,
-                OGS_NAS_EMM_CAUSE_UE_IDENTITY_CANNOT_BE_DERIVED_BY_THE_NETWORK);
-        if (r != OGS_OK)
-            ogs_error("[%s] Cannot send Service Reject "
-                    "[MME_UE_S1AP_ID:%d, rv:%d]",
-                    mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id, r);
-    }
-
-    return false;
+verify:
+    return verify_before_s1_reuse(
+            mme_ue, enb_ue, match, h, pkbuf, message);
 }
 
 static void activate_s1_connection(mme_ue_t *mme_ue, enb_ue_t *enb_ue)
@@ -1296,7 +1376,9 @@ static void activate_s1_connection(mme_ue_t *mme_ue, enb_ue_t *enb_ue)
     enb_ue_associate_mme_ue(enb_ue, mme_ue);
 
     ogs_debug("Mobile Reachable timer stopped for IMSI[%s]", mme_ue->imsi_bcd);
+    /* TS 24.301 5.3.5: stop both timers on NAS connection establishment. */
     CLEAR_MME_UE_TIMER(mme_ue->t_mobile_reachable);
+    CLEAR_MME_UE_TIMER(mme_ue->t_implicit_detach);
 }
 
 /*
@@ -1309,6 +1391,7 @@ static mme_ue_t *bind_ue_to_new_s1_connection(enb_ue_t *enb_ue,
 {
     mme_ue_match_e match;
     mme_ue_t *mme_ue;
+    s1_binding_action_e action;
     int r;
 
     if (h.service_request) {
@@ -1318,15 +1401,28 @@ static mme_ue_t *bind_ue_to_new_s1_connection(enb_ue_t *enb_ue,
     } else {
         mme_ue = mme_ue_find_by_message(message, &match);
     }
-    /* The S1AP handler already decrypted the message. */
-    h.ciphered = 0;
 
-    switch (select_s1_binding_action(mme_ue, match, h, message)) {
-    case CREATE_UE_CONTEXT:
-        if (match == MME_UE_MATCH_IMSI) {
-            /* mme_ue_set_imsi() moves the sessions after successful AKA. */
-            ogs_info("[%s] Start fresh authentication for IMSI attach",
-                    mme_ue->imsi_bcd);
+    action = prepare_s1_binding(
+            mme_ue, enb_ue, match, h, pkbuf, message);
+    if (action == REJECT_SERVICE_REQUEST) {
+        /* TS 24.301 4.4.4.3: reject on the new connection only (#9). */
+        r = nas_eps_send_service_reject(enb_ue, mme_ue,
+                OGS_NAS_EMM_CAUSE_UE_IDENTITY_CANNOT_BE_DERIVED_BY_THE_NETWORK);
+        if (r != OGS_OK)
+            ogs_error("[%s] Cannot send Service Reject "
+                    "[MME_UE_S1AP_ID:%d, rv:%d]",
+                    mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id, r);
+        goto release;
+    }
+
+    if (action == RELEASE_NEW_CONNECTION)
+        goto release;
+
+    if (action == CREATE_UE_CONTEXT) {
+        if (mme_ue) {
+            ogs_info("[UE:%d] Keep existing UE context and authenticate "
+                    "Attach separately [MME_UE_S1AP_ID:%d]",
+                    mme_ue->id, enb_ue->mme_ue_s1ap_id);
         }
         mme_ue = mme_ue_add(enb_ue);
         if (!mme_ue) {
@@ -1334,62 +1430,30 @@ static mme_ue_t *bind_ue_to_new_s1_connection(enb_ue_t *enb_ue,
                     S1AP_Cause_PR_misc,
                     S1AP_CauseMisc_control_processing_overload,
                     S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            if (r != OGS_OK) {
+                ogs_error("Cannot release S1 context after UE allocation "
+                        "failure [MME_UE_S1AP_ID:%d, rv:%d]",
+                        enb_ue->mme_ue_s1ap_id, r);
+                enb_ue_remove(enb_ue);
+            }
             return NULL;
         }
         ogs_assert(ECM_IDLE(mme_ue));
-        break;
-
-    case REJECT_DURING_SESSION_RELEASE:
-        ogs_error("[%s] NAS message while deleting old Attach sessions",
-                mme_ue->imsi_bcd);
-        r = s1ap_send_ue_context_release_command(enb_ue,
-                S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return NULL;
-
-    case REJECT_UNVERIFIABLE_DETACH:
-        ogs_error("[%s] Cannot verify Detach Request on new S1 context "
-                "[MME_UE_S1AP_ID:%d]",
-                mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id);
-        r = s1ap_send_ue_context_release_command(enb_ue,
-                S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        if (r != OGS_OK)
-            ogs_error("Cannot send UE Context Release Command "
-                    "[MME_UE_S1AP_ID:%d, rv:%d]", enb_ue->mme_ue_s1ap_id, r);
-        return NULL;
-
-    case VERIFY_BEFORE_REUSE:
-        if (verify_before_s1_reuse(mme_ue, enb_ue, h, pkbuf))
-            break;
-
-        /* Verification failed before binding. Release only the new S1
-         * connection, even if the Service Reject could not be sent. */
-        r = s1ap_send_ue_context_release_command(enb_ue,
-                S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        if (r != OGS_OK)
-            ogs_error("[%s] Cannot send UE Context Release Command "
-                    "[ENB_UE_S1AP_ID:%d, MME_UE_S1AP_ID:%d, rv:%d]",
-                    mme_ue->imsi_bcd, enb_ue->enb_ue_s1ap_id,
-                    enb_ue->mme_ue_s1ap_id, r);
-        return NULL;
-
-    case REUSE_UE_CONTEXT:
-        /* EMM handles a recoverable MAC failure for ordinary NAS procedures. */
-        if (h.integrity_protected &&
-            nas_eps_security_decode(mme_ue, h, pkbuf) != OGS_OK) {
-            ogs_warn("nas_security_decode() failed");
-            mme_ue->mac_failed = 0;
-            return NULL;
-        }
-        break;
     }
 
     activate_s1_connection(mme_ue, enb_ue);
     return mme_ue;
+
+release:
+    /* Only the new S1 connection is released. A failed command may
+     * not have started the holding timer, so remove it locally. */
+    r = s1ap_send_ue_context_release_command(enb_ue,
+            S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release,
+            S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
+    if (r != OGS_OK) {
+        ogs_error("Cannot send UE Context Release Command "
+                "[MME_UE_S1AP_ID:%d, rv:%d]", enb_ue->mme_ue_s1ap_id, r);
+        enb_ue_remove(enb_ue);
+    }
+    return NULL;
 }

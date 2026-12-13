@@ -372,6 +372,8 @@ pcf:
       qos_index: 1
     - reference: "test-video"
       qos_index: 2
+    - reference: "test-data"
+      qos_index: 9
   policy:
     - supi_range:
         - 001010000000001-001019999999999

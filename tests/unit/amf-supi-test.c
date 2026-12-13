@@ -75,11 +75,46 @@ static void reassignment_func(abts_case *tc, void *data)
     ogs_free(ue);
 }
 
+/* A different SUCI can resolve to the same SUPI. Model the interval
+ * between AKA and Security Mode Complete without allocating real UEs. */
+static void claim_after_aka(abts_case *tc, void *data)
+{
+    ogs_hash_t *saved_hash = amf_self()->supi_hash;
+    amf_ue_t *ue = ogs_calloc(2, sizeof(*ue));
+
+    ogs_assert(ue);
+    amf_self()->supi_hash = ogs_hash_make();
+    ogs_assert(amf_self()->supi_hash);
+
+    amf_ue_set_supi(&ue[0], (char *)SUPI_1);
+    amf_ue_store_supi(&ue[1], (char *)SUPI_1);
+    ABTS_STR_EQUAL(tc, SUPI_1, ue[1].supi);
+    ABTS_PTR_EQUAL(tc, &ue[0], amf_ue_find_by_supi(ue[1].supi));
+
+    /* Repeating AKA must not turn the local copy into a reassignment. */
+    amf_ue_store_supi(&ue[1], (char *)SUPI_1);
+    ABTS_PTR_EQUAL(tc, &ue[0], amf_ue_find_by_supi(ue[1].supi));
+
+    /* The old UE deregisters before the new connection is confirmed. */
+    ogs_hash_unset_if_owner(amf_self()->supi_hash,
+            ue[0].supi, strlen(ue[0].supi), &ue[0]);
+    amf_ue_claim_supi(&ue[1]);
+    ABTS_PTR_EQUAL(tc, &ue[1], amf_ue_find_by_supi(ue[1].supi));
+    ABTS_INT_EQUAL(tc, 1, ogs_hash_count(amf_self()->supi_hash));
+
+    ogs_free(ue[0].supi);
+    ogs_free(ue[1].supi);
+    ogs_hash_destroy(amf_self()->supi_hash);
+    amf_self()->supi_hash = saved_hash;
+    ogs_free(ue);
+}
+
 abts_suite *test_amf_supi(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
 
     abts_run_test(suite, reassignment_func, NULL);
+    abts_run_test(suite, claim_after_aka, NULL);
 
     return suite;
 }

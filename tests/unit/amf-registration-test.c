@@ -28,6 +28,7 @@
 
 static struct {
     amf_ue_t ue;
+    ogs_hash_t *saved_suci_hash, *saved_supi_hash;
     ran_ue_t ran;
     amf_sess_t sess[2];
     ogs_sbi_xact_t xact[2];
@@ -398,6 +399,16 @@ static void fixture_init(int sessions)
     f->ran.ue_ctx_rel_action = NGAP_UE_CTX_REL_INVALID_ACTION;
     f->ue.suci = "suci-0-001-01-0-0-0-0000000001";
     f->ue.supi = "imsi-001010000000001";
+
+    /* GMM consults both identities before accepting a new connection. */
+    f->saved_suci_hash = amf_self()->suci_hash;
+    f->saved_supi_hash = amf_self()->supi_hash;
+    amf_self()->suci_hash = ogs_hash_make();
+    amf_self()->supi_hash = ogs_hash_make();
+    ogs_assert(amf_self()->suci_hash && amf_self()->supi_hash);
+    ogs_hash_set(amf_self()->suci_hash, f->ue.suci, strlen(f->ue.suci), &f->ue);
+    ogs_hash_set(amf_self()->supi_hash, f->ue.supi, strlen(f->ue.supi), &f->ue);
+
     f->ue.pei = "imeisv-4901542032375186";
     f->ue.nas.access_type = OGS_ACCESS_TYPE_3GPP;
     f->ue.nas.message_type = OGS_NAS_5GS_REGISTRATION_REQUEST;
@@ -444,6 +455,10 @@ static void fixture_final(void)
     TIMER(implicit_deregistration);
 #undef TIMER
     ogs_timer_mgr_destroy(f->timers);
+    ogs_hash_destroy(amf_self()->suci_hash);
+    ogs_hash_destroy(amf_self()->supi_hash);
+    amf_self()->suci_hash = f->saved_suci_hash;
+    amf_self()->supi_hash = f->saved_supi_hash;
     amf_self()->num_of_integrity_order = f->num_of_integrity_order;
     amf_self()->integrity_order[0] = f->integrity_order;
     amf_self()->eir.enabled = f->eir_enabled;
@@ -1077,6 +1092,13 @@ static void eir_and_last_release(abts_case *tc, void *data)
             assert_preserved(tc, sessions);
             ABTS_INT_EQUAL(tc, 1, f->eir);
             ABTS_TRUE(tc, f->ue.eir_check_pending);
+
+            /* A matching ngKSI cannot replace integrity during the 5G-EIR check. */
+            dispatch_ngksi(OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE,
+                    false, false, f->ue.nas.amf.tsc, f->ue.nas.amf.ksi);
+            ABTS_TRUE(tc, f->ue.eir_check_pending);
+            ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, gmm_state_security_mode));
+            assert_preserved(tc, sessions);
             equipment_status(OpenAPI_equipment_status_WHITELISTED);
         }
         ABTS_INT_EQUAL(tc, 1, f->releases);
@@ -1443,9 +1465,20 @@ static void deregistration_checks_current_message(abts_case *tc, void *data)
         { 0, 5, true }, { 0, 4, false },
         { 1, 5, false }, { 0, 7, false },
     };
+    const struct {
+        void (*handler)(ogs_fsm_t *, amf_event_t *);
+        bool restore;
+    } states[] = {
+        { gmm_state_registered, true },
+        { gmm_state_authentication, true },
+        { gmm_state_authentication, false },
+        { gmm_state_security_mode, true },
+        { gmm_state_security_mode, false },
+        { gmm_state_initial_context_setup, false },
+    };
     int state, i, sessions = *(int *)data;
     ogs_log_level_e level = ogs_log_get_domain_level(__gmm_log_domain);
-    for (state = 0; state < 3; state++) {
+    for (state = 0; state < OGS_ARRAY_SIZE(states); state++) {
         for (i = 0; i < OGS_ARRAY_SIZE(cases); i++) {
             fixture_init(sessions);
             f->ue.nas.amf.tsc = 0;
@@ -1453,10 +1486,8 @@ static void deregistration_checks_current_message(abts_case *tc, void *data)
             /* Check the current message, not a matching/stale previous one. */
             f->ue.nas.ue.tsc = cases[i].accepted ? 1 : 0;
             f->ue.nas.ue.ksi = cases[i].accepted ? 7 : 5;
-            f->ue.can_restore_context = true;
-            if (state)
-                OGS_FSM_TRAN(&f->ue.sm, (state == 1 ?
-                            gmm_state_authentication : gmm_state_security_mode));
+            f->ue.can_restore_context = states[state].restore;
+            OGS_FSM_TRAN(&f->ue.sm, states[state].handler);
             if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
                 ogs_log_set_domain_level(__gmm_log_domain, OGS_LOG_FATAL);
             dispatch_ngksi(OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE,
@@ -1467,19 +1498,34 @@ static void deregistration_checks_current_message(abts_case *tc, void *data)
             ABTS_INT_EQUAL(tc, 0, f->ue.nas.amf.tsc);
             ABTS_INT_EQUAL(tc, 5, f->ue.nas.amf.ksi);
             ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, (cases[i].accepted ?
-                        gmm_state_de_registered : (state == 0 ?
-                        gmm_state_registered : (state == 1 ?
-                        gmm_state_authentication : gmm_state_security_mode)))));
+                        gmm_state_de_registered : states[state].handler)));
             fixture_final();
         }
     }
-    /* Preserve cancellation before a protected transaction exists. */
-    for (state = 1; state < 3; state++) {
+
+    for (state = 0; state < OGS_ARRAY_SIZE(states); state++) {
+        if (states[state].restore ||
+            states[state].handler == gmm_state_initial_context_setup)
+            continue;
+
         fixture_init(sessions);
+        OGS_FSM_TRAN(&f->ue.sm, states[state].handler);
+
+        /* A failed MAC is not a plain cancellation on a first registration. */
+        f->ue.mac_failed = 1;
+        dispatch(OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE, true, false);
+        ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, states[state].handler));
+        assert_preserved(tc, sessions);
+
+        /* A new challenge does not undo an established secure exchange. */
         CLEAR_SECURITY_CONTEXT(&f->ue);
-        f->ue.can_restore_context = false;
-        OGS_FSM_TRAN(&f->ue.sm, (state == 1 ?
-                    gmm_state_authentication : gmm_state_security_mode));
+        f->ue.integrity_verified = true;
+        dispatch(OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE, false, false);
+        ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, states[state].handler));
+        assert_preserved(tc, sessions);
+
+        /* Preserve cancellation before a protected transaction exists. */
+        f->ue.integrity_verified = false;
         if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
             ogs_log_set_domain_level(__gmm_log_domain, OGS_LOG_FATAL);
         dispatch_ngksi(OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE,
@@ -1515,6 +1561,11 @@ static void aka_allocates_native_ngksi(abts_case *tc, void *data)
     };
     ogs_sbi_message_t response = { .ConfirmationDataResponse = &failure };
     ogs_log_level_e level = ogs_log_get_domain_level(__gmm_log_domain);
+    amf_ue_t serving = {0};
+    const struct { bool separate_ue, reused_uri; } resources[] = {
+        { false, false }, { false, true },
+        { true, false }, { true, true },
+    };
     int i, attempt;
 
     message.http.location = "http://127.0.0.1:7777/nausf-auth/v1/ue-authentications/test";
@@ -1557,12 +1608,18 @@ static void aka_allocates_native_ngksi(abts_case *tc, void *data)
     }
     /* A failed challenge retires a reused resource. A distinct previously
      * confirmed resource must remain available for deregistration. */
-    for (i = 0; i < 2; i++) {
-        const char *confirmed = i ? link.href : "http://127.0.0.1/previous";
+    for (i = 0; i < OGS_ARRAY_SIZE(resources); i++) {
+        amf_ue_t *owner;
+        const char *confirmed = resources[i].reused_uri ?
+            link.href : "http://127.0.0.1/previous";
         int rv;
 
         fixture_init(0);
-        f->ue.confirmation_for_5g_aka.resource_uri = ogs_strdup(confirmed);
+        /* The SUCI may belong to the same UE or a separate serving UE. */
+        owner = resources[i].separate_ue ? &serving : &f->ue;
+        ogs_hash_set(amf_self()->suci_hash,
+                f->ue.suci, strlen(f->ue.suci), owner);
+        owner->confirmation_for_5g_aka.resource_uri = ogs_strdup(confirmed);
         ABTS_INT_EQUAL(tc, OGS_OK,
                 registration_ausf_authenticate(&f->ue, &message));
         ABTS_STR_EQUAL(tc, link.href, f->ue.confirmation_for_5g_aka.pending_uri);
@@ -1572,12 +1629,14 @@ static void aka_allocates_native_ngksi(abts_case *tc, void *data)
         ogs_log_set_domain_level(__gmm_log_domain, level);
         ABTS_INT_EQUAL(tc, OGS_ERROR, rv);
         ABTS_TRUE(tc, !f->ue.confirmation_for_5g_aka.pending_uri);
-        if (i) {
-            ABTS_TRUE(tc, !CHECK_5G_AKA_CONFIRMATION(&f->ue));
+        if (resources[i].reused_uri) {
+            ABTS_TRUE(tc, !CHECK_5G_AKA_CONFIRMATION(owner));
         } else {
             ABTS_STR_EQUAL(tc, confirmed,
-                    f->ue.confirmation_for_5g_aka.resource_uri);
+                    owner->confirmation_for_5g_aka.resource_uri);
         }
+        if (owner == &serving)
+            CLEAR_5G_AKA_CONFIRMATION(owner);
         fixture_final();
     }
 }

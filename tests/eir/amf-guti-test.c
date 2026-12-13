@@ -10,7 +10,8 @@
 typedef enum {
     BAD_RES,
     AUTH_FAILURE,
-    SMC_REJECT,
+    GUTI_SMC_REJECT,
+    SUCI_SMC_REJECT,
     DEREG_DURING_AUTH,
     DEREG_DURING_SMC,
     REREGISTER,
@@ -24,7 +25,8 @@ static const struct {
 } cases[] = {
     { BAD_RES, 1 },
     { AUTH_FAILURE, 1 },
-    { SMC_REJECT, 1 },
+    { GUTI_SMC_REJECT, 1 },
+    { SUCI_SMC_REJECT, 1 },
     { DEREG_DURING_AUTH, 1 },
     { DEREG_DURING_SMC, 1 },
     { REREGISTER, 1 },
@@ -533,6 +535,7 @@ static void test_amf_case(abts_case *tc, void *data)
 {
     const unsigned int index = *(const unsigned int *)data;
     scenario_t scenario = cases[index].scenario;
+    const bool use_guti = scenario != SUCI_SMC_REJECT && scenario != AMF_RESTART;
     unsigned int sessions = cases[index].sessions, i;
     bool subscriber = false, equipment = false;
     test_ue_t *victim = NULL, *peer = NULL, *cleanup_ue;
@@ -615,18 +618,26 @@ static void test_amf_case(abts_case *tc, void *data)
             goto cleanup;
     }
 
-    /* Copy only the assigned GUTI. The victim keeps the original NAS keys,
-     * counters, PDU sessions and N3 tunnels for preservation probes. */
+    /* Until Security Mode Complete, neither GUTI nor SUCI registration
+     * may replace the original NG association, NAS keys or N3 tunnels. */
     peer = new_ue(msin);
-    peer->nas_5gs_guti = victim->nas_5gs_guti;
+    if (use_guti)
+        peer->nas_5gs_guti = victim->nas_5gs_guti;
     peer->ran_ue_ngap_id = victim->ran_ue_ngap_id;
     if (scenario == EIR_REJECT &&
         !equipment_record(tc, &equipment_id, "BLACKLISTED"))
         goto cleanup;
     if (!send_ngap(tc, ngap, testngap_build_initial_ue_message(peer,
-                    registration_request(peer, scenario != AMF_RESTART, false),
-                    NGAP_RRCEstablishmentCause_mo_Signalling, false, true)) ||
-        !receive_ngap(tc, ngap, peer, NGAP_ProcedureCode_id_DownlinkNASTransport,
+                    registration_request(peer, use_guti, false),
+                    NGAP_RRCEstablishmentCause_mo_Signalling, false, true)))
+        goto cleanup;
+
+    if (use_guti &&
+        (!receive_ngap(tc, ngap, peer, NGAP_ProcedureCode_id_DownlinkNASTransport,
+                    OGS_NAS_5GS_IDENTITY_REQUEST, 0) ||
+         !send_nas(tc, ngap, peer, testgmm_build_identity_response(peer))))
+        goto cleanup;
+    if (!receive_ngap(tc, ngap, peer, NGAP_ProcedureCode_id_DownlinkNASTransport,
                     OGS_NAS_5GS_AUTHENTICATION_REQUEST, 0) ||
         !check_bearers(tc, gtpu, old_flows, sessions, true))
         goto cleanup;
@@ -651,11 +662,12 @@ static void test_amf_case(abts_case *tc, void *data)
         if (scenario == DEREG_DURING_SMC &&
             !send_plain_deregistration(tc, ngap, peer))
             goto cleanup;
-        if (scenario == SMC_REJECT || scenario == DEREG_DURING_SMC) {
+        if (scenario == GUTI_SMC_REJECT || scenario == SUCI_SMC_REJECT ||
+            scenario == DEREG_DURING_SMC) {
             if (!send_nas(tc, ngap, peer, security_mode_reject()))
                 goto cleanup;
         } else {
-            container = registration_request(peer, scenario != AMF_RESTART, true);
+            container = registration_request(peer, use_guti, true);
             if (!send_nas(tc, ngap, peer,
                         testgmm_build_security_mode_complete(peer, container))) {
                 container = NULL;
@@ -700,14 +712,10 @@ static void test_amf_case(abts_case *tc, void *data)
     if (scenario != REREGISTER && scenario != AMF_RESTART &&
         !check_bearers(tc, gtpu, old_flows, sessions, true))
         goto cleanup;
-    /* A protected Deregistration with the original keys verifies rollback.
-     * SMC Reject has no reply, so this follows it on the same SCTP stream.
-     * This stage retains the peer's NG association after failure; use current
-     * IDs here and revise cleanup when NG association restoration is added. */
+    /* After a failed attempt the original UE must still be able to
+     * use its own connection and NAS keys. */
     cleanup_ue = (scenario == REREGISTER || scenario == AMF_RESTART) ?
         peer : victim;
-    cleanup_ue->ran_ue_ngap_id = peer->ran_ue_ngap_id;
-    cleanup_ue->amf_ue_ngap_id = peer->amf_ue_ngap_id;
     if (!send_nas(tc, ngap, cleanup_ue,
                 testgmm_build_de_registration_request(cleanup_ue, false, true, false)) ||
         !receive_ngap(tc, ngap, cleanup_ue, NGAP_ProcedureCode_id_DownlinkNASTransport,
