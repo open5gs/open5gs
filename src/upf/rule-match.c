@@ -45,9 +45,16 @@ upf_sess_t *upf_sess_find_by_ue_ip_address(ogs_pkbuf_t *pkbuf)
 
     ip_h = (struct ip *)pkbuf->data;
     if (ip_h->ip_v == 4) {
-        ip_h = (struct ip *)pkbuf->data;
+        if (pkbuf->len < sizeof(struct ip)) {
+            ogs_error("Invalid IPv4 packet: too short [len:%u]", pkbuf->len);
+            return NULL;
+        }
         sess = upf_sess_find_by_ipv4(ip_h->ip_dst.s_addr);
     } else if (ip_h->ip_v == 6) {
+        if (pkbuf->len < sizeof(struct ip6_hdr)) {
+            ogs_error("Invalid IPv6 packet: too short [len:%u]", pkbuf->len);
+            return NULL;
+        }
         ip6_h = (struct ip6_hdr *)pkbuf->data;
         sess = upf_sess_find_by_ipv6((uint32_t *)ip6_h->ip6_dst.s6_addr);
     } else {
