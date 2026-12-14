@@ -773,8 +773,9 @@ static void test2_func(abts_case *tc, void *data)
 
 /*
  * As in test2, but for a Tracking Area Update: the attached UE sends a
- * TAU Request without integrity protection from idle, the MME
- * authenticates it again and sends an Update Location Request, and the
+ * TAU Request without integrity protection from idle. A second S1
+ * connection carrying the same TAU must leave authentication on the
+ * original connection. The MME sends an Update Location Request and the
  * HSS answers with DIAMETER_ERROR_USER_UNKNOWN. The MME rejects the TAU
  * with EMM cause #8, and the UE can attach again once the subscriber is
  * back.
@@ -784,9 +785,11 @@ static void test3_func(abts_case *tc, void *data)
     int rv;
     ogs_socknode_t *s1ap;
     ogs_socknode_t *gtpu;
-    ogs_pkbuf_t *emmbuf;
+    ogs_pkbuf_t *emmbuf, *repeat_tau;
     ogs_pkbuf_t *sendbuf;
     ogs_pkbuf_t *recvbuf;
+    uint32_t serving_enb_ue_s1ap_id, serving_mme_ue_s1ap_id;
+    uint32_t new_enb_ue_s1ap_id;
 
     ogs_nas_5gs_mobile_identity_suci_t mobile_identity_suci;
     test_ue_t *test_ue = NULL;
@@ -881,6 +884,8 @@ static void test3_func(abts_case *tc, void *data)
     emmbuf = testemm_build_tau_request(
             test_ue, false, OGS_NAS_EPS_UPDATE_TYPE_TA_UPDATING, false, false);
     ABTS_PTR_NOTNULL(tc, emmbuf);
+    repeat_tau = ogs_pkbuf_copy(emmbuf);
+    ABTS_PTR_NOTNULL(tc, repeat_tau);
     sendbuf = test_s1ap_build_initial_ue_message(
             test_ue, emmbuf, S1AP_RRC_Establishment_Cause_mo_Signalling, true);
     ABTS_PTR_NOTNULL(tc, sendbuf);
@@ -891,7 +896,32 @@ static void test3_func(abts_case *tc, void *data)
     expect_emm_message(tc, s1ap, test_ue,
             OGS_NAS_EPS_AUTHENTICATION_REQUEST);
 
-    /* Send Authentication response */
+    /* Repeat the same TAU on a new S1 connection during authentication. */
+    serving_enb_ue_s1ap_id = test_ue->enb_ue_s1ap_id;
+    serving_mme_ue_s1ap_id = test_ue->mme_ue_s1ap_id;
+    sendbuf = test_s1ap_build_initial_ue_message(test_ue, repeat_tau,
+            S1AP_RRC_Establishment_Cause_mo_Signalling, true);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    new_enb_ue_s1ap_id = test_ue->enb_ue_s1ap_id;
+    ABTS_INT_EQUAL(tc, OGS_OK, testenb_s1ap_send(s1ap, sendbuf));
+
+    /* The release must name the new connection, not the one carrying AKA. */
+    recvbuf = testenb_s1ap_read(s1ap);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    tests1ap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, S1AP_ProcedureCode_id_UEContextRelease,
+            test_ue->s1ap_procedure_code);
+    ABTS_INT_EQUAL(tc, S1AP_CauseNas_normal_release,
+            test_ue->s1ap_release_nas_cause);
+    ABTS_INT_EQUAL(tc, new_enb_ue_s1ap_id, test_ue->enb_ue_s1ap_id);
+    ABTS_TRUE(tc, serving_mme_ue_s1ap_id != test_ue->mme_ue_s1ap_id);
+    sendbuf = test_s1ap_build_ue_context_release_complete(test_ue);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, testenb_s1ap_send(s1ap, sendbuf));
+
+    /* Finish authentication on the original S1 connection. */
+    test_ue->enb_ue_s1ap_id = serving_enb_ue_s1ap_id;
+    test_ue->mme_ue_s1ap_id = serving_mme_ue_s1ap_id;
     emmbuf = testemm_build_authentication_response(test_ue);
     ABTS_PTR_NOTNULL(tc, emmbuf);
     sendbuf = test_s1ap_build_uplink_nas_transport(test_ue, emmbuf);
@@ -901,6 +931,7 @@ static void test3_func(abts_case *tc, void *data)
 
     /* Receive Security mode Command */
     expect_emm_message(tc, s1ap, test_ue, OGS_NAS_EPS_SECURITY_MODE_COMMAND);
+    ABTS_INT_EQUAL(tc, serving_mme_ue_s1ap_id, test_ue->mme_ue_s1ap_id);
 
     /********** Remove Subscriber in Database */
     ABTS_INT_EQUAL(tc, OGS_OK, test_db_remove_ue(test_ue));

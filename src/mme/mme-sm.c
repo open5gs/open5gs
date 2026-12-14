@@ -1279,13 +1279,15 @@ static nas_verification_result_e verify_before_s1_reuse(
  * Attach during authentication          Release        Release  Reuse
  * Attach with a pending GUTI            Create         Release  Reuse
  * Attach on a serving UE                Create         Create   Reuse
- * Service during Attach authentication  Reject         Reject   Release
+ * Service during Attach or TAU auth     Reject         Reject   Release
  * Other Service (short or extended)     Reject         Reject   Reuse
  * Detach                                Release        Release  Reuse
  *
  * Create leaves the original UE in place. Release drops only the new
  * connection. Reject sends Service Reject (#9) on it before release.
  * NAS_DISCARD skips the table and always releases the new connection.
+ * A TAU Request during authentication skips MAC verification and
+ * releases only the new S1 connection.
  */
 static s1_binding_action_e prepare_s1_binding(
         mme_ue_t *mme_ue, const enb_ue_t *enb_ue,
@@ -1322,8 +1324,20 @@ static s1_binding_action_e prepare_s1_binding(
      */
     authenticating = OGS_FSM_CHECK(&mme_ue->sm, emm_state_authentication) &&
         ECM_CONNECTED(mme_ue);
-    if (authenticating && incoming_message_type == OGS_NAS_EPS_ATTACH_REQUEST)
+    if (authenticating) {
+        /*
+         * EMM has no TAU handler in this state. Keep the connection
+         * awaiting the authentication response and leave NAS COUNT alone.
+         */
+        if (incoming_message_type == OGS_NAS_EPS_TRACKING_AREA_UPDATE_REQUEST) {
+            ogs_warn("[UE:%d] Release new S1 connection for TAU Request "
+                    "during authentication [MME_UE_S1AP_ID:%d]",
+                    mme_ue->id, enb_ue->mme_ue_s1ap_id);
+            return RELEASE_NEW_CONNECTION;
+        }
+
         goto verify;
+    }
 
     /* Only an Attach Request can match a pending GUTI. */
     if (match == MME_UE_MATCH_PENDING_GUTI)
@@ -1342,8 +1356,8 @@ static s1_binding_action_e prepare_s1_binding(
 
     /*
      * For ordinary Attach and TAU, leave mac_failed set on a MAC
-     * mismatch so EMM can start fresh authentication. TAU needs the
-     * bearer context and cannot fall back to a separate Attach.
+     * mismatch so EMM can start fresh authentication (TS 24.301 4.4.4.3).
+     * TAU needs the bearer context and cannot fall back to a separate Attach.
      */
     h.ciphered = 0;
     if (h.integrity_protected &&
@@ -1366,14 +1380,15 @@ verify:
             return REJECT_SERVICE_REQUEST;
 
         /*
-         * Keep the S1 connection used for Attach authentication. EMM
-         * cannot handle a Service Request in that state. A valid MAC
-         * gives no reason to send Service Reject with cause #9.
+         * A Service Request cannot start during Attach or TAU
+         * (TS 24.301 5.6.1.1). Keep the original S1 connection and
+         * do not send Service Reject with cause #9 for a valid MAC.
          */
         if (authenticating &&
-            previous_message_type == MME_EPS_TYPE_ATTACH_REQUEST) {
+            (previous_message_type == MME_EPS_TYPE_ATTACH_REQUEST ||
+             previous_message_type == MME_EPS_TYPE_TAU_REQUEST)) {
             ogs_warn("[UE:%d] Release new S1 connection for Service Request "
-                    "during Attach authentication [MME_UE_S1AP_ID:%d]",
+                    "during authentication [MME_UE_S1AP_ID:%d]",
                     mme_ue->id, enb_ue->mme_ue_s1ap_id);
             return RELEASE_NEW_CONNECTION;
         }
