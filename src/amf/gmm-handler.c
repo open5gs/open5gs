@@ -34,6 +34,15 @@ static ogs_nas_5gmm_cause_t gmm_handle_nas_message_container(
 
 static uint8_t gmm_cause_from_access_control(ogs_plmn_id_t *plmn_id);
 
+/* NAS decode can succeed without checking a MAC. Callers that rely on
+ * successful verification must also ensure the message was decoded. */
+bool gmm_has_integrity_protection(
+        const amf_ue_t *amf_ue, ogs_nas_security_header_type_t h)
+{
+    return h.integrity_protected && SECURITY_CONTEXT_IS_VALID(amf_ue) &&
+        amf_ue->selected_int_algorithm != OGS_NAS_SECURITY_ALGORITHMS_NIA0;
+}
+
 /* Compare the current message's ngKSI without changing the stored context. */
 bool gmm_check_ngksi(const amf_ue_t *amf_ue, uint8_t tsc, uint8_t ksi)
 {
@@ -321,29 +330,6 @@ ogs_nas_5gmm_cause_t gmm_handle_registration_request(amf_ue_t *amf_ue,
         amf_ue->nhcc = 1;
     }
 
-    /*
-     * TS24.501
-     * 5.3.3 Temporary identities
-     *
-     * The AMF shall assign a new 5G-GUTI for a particular UE:
-     *
-     * a) during a successful initial registration procedure;
-     * b) during a successful registration procedure
-     *    for mobility registration update; and
-     * c) after a successful service request procedure invoked
-     *    as a response to a paging request from the network and
-     *    before the release of the N1 NAS signalling connection
-     *    as specified in subclause 5.4.4.1.
-     *
-     * The AMF should assign a new 5G-GUTI for a particular UE
-     * during a successful registration procedure
-     * for periodic registration update.
-     *
-     * The AMF may assign a new 5G-GUTI at any time for a particular UE
-     * by performing the generic UE configuration update procedure.
-     */
-    amf_ue_new_guti(amf_ue);
-
     ogs_debug("    OLD TAI[PLMN_ID:%06x,TAC:%d]",
             ogs_plmn_id_hexdump(&amf_ue->nr_tai.plmn_id), amf_ue->nr_tai.tac.v);
     ogs_debug("    OLD NR_CGI[PLMN_ID:%06x,CELL_ID:0x%llx]",
@@ -407,6 +393,42 @@ ogs_nas_5gmm_cause_t gmm_handle_registration_request(amf_ue_t *amf_ue,
         ogs_error("Registration rejected due to RAT restrictions");
         return OGS_5GMM_CAUSE_5GS_SERVICES_NOT_ALLOWED;
     }
+
+    /*
+     * TS24.501
+     * 5.3.3 Temporary identities
+     *
+     * The AMF shall assign a new 5G-GUTI for a particular UE:
+     *
+     * a) during a successful initial registration procedure;
+     * b) during a successful registration procedure
+     *    for mobility registration update; and
+     * c) after a successful service request procedure invoked
+     *    as a response to a paging request from the network and
+     *    before the release of the N1 NAS signalling connection
+     *    as specified in subclause 5.4.4.1.
+     *
+     * The AMF should assign a new 5G-GUTI for a particular UE
+     * during a successful registration procedure
+     * for periodic registration update.
+     *
+     * The AMF may assign a new 5G-GUTI at any time for a particular UE
+     * by performing the generic UE configuration update procedure.
+     *
+     * TS 24.501 5.5.1.2.8 g) and 5.5.1.3.4: a verified update can show
+     * that the UE received the last GUTI even if Registration Complete
+     * was lost. Confirm it before allocating the GUTI for this update.
+     */
+    switch (registration_type->value) {
+    case OGS_NAS_5GS_REGISTRATION_TYPE_MOBILITY_UPDATING:
+    case OGS_NAS_5GS_REGISTRATION_TYPE_PERIODIC_UPDATING:
+        /* An ngKSI mismatch has already cleared the security context above. */
+        if (gmm_has_integrity_protection(amf_ue, h) &&
+            amf_ue_is_pending_guti(amf_ue, &amf_ue->old_guti))
+            amf_ue_confirm_guti(amf_ue);
+        break;
+    }
+    amf_ue_new_guti(amf_ue);
 
     return OGS_5GMM_CAUSE_REQUEST_ACCEPTED;
 }

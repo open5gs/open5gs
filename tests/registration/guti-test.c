@@ -2261,6 +2261,7 @@ static void test_issue4949_func(abts_case *tc, void *data)
     test_ue_t *test_ue;
     bson_t *doc;
     uint32_t ul_count;
+    uint32_t first_m_tmsi;
 
     mobile_identity_suci.h.supi_format = OGS_NAS_5GS_SUPI_FORMAT_IMSI;
     mobile_identity_suci.h.type = OGS_NAS_5GS_MOBILE_IDENTITY_SUCI;
@@ -2297,6 +2298,7 @@ static void test_issue4949_func(abts_case *tc, void *data)
     if (!complete_4949_authentication(tc, ngap, test_ue))
         goto cleanup;
     ABTS_TRUE(tc, test_ue->nas_5gs_guti.m_tmsi != 0);
+    first_m_tmsi = test_ue->nas_5gs_guti.m_tmsi;
 
     /* Lose the connection before sending Registration Complete. */
     sendbuf = testngap_build_ue_context_release_request(test_ue,
@@ -2335,6 +2337,10 @@ static void test_issue4949_func(abts_case *tc, void *data)
     /* A new AMF UE context would need an Identity Request to obtain SUCI. */
     if (!complete_4949_authentication(tc, ngap, test_ue))
         goto cleanup;
+
+    /* The mobility update must assign a fresh 5G-GUTI. */
+    ABTS_TRUE(tc, test_ue->nas_5gs_guti.m_tmsi != 0);
+    ABTS_TRUE(tc, test_ue->nas_5gs_guti.m_tmsi != first_m_tmsi);
 
     gmmbuf = testgmm_build_registration_complete(test_ue);
     sendbuf = testngap_build_uplink_nas_transport(test_ue, gmmbuf);

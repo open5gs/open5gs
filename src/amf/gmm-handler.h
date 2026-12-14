@@ -27,6 +27,8 @@
 extern "C" {
 #endif
 
+bool gmm_has_integrity_protection(
+        const amf_ue_t *amf_ue, ogs_nas_security_header_type_t h);
 bool gmm_check_ngksi(const amf_ue_t *amf_ue, uint8_t tsc, uint8_t ksi);
 
 ogs_nas_5gmm_cause_t gmm_handle_registration_request(amf_ue_t *amf_ue,

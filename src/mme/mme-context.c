@@ -4422,8 +4422,7 @@ void mme_ue_remove(mme_ue_t *mme_ue)
     sgw_ue = sgw_ue_find_by_id(mme_ue->sgw_ue_id);
     if (sgw_ue) sgw_ue_remove(sgw_ue);
 
-    if (MME_UE_HAVE_IMSI(mme_ue) &&
-        mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len) == mme_ue)
+    if (MME_UE_HAVE_IMSI(mme_ue))
         ogs_hash_unset_if_owner(mme_self()->imsi_ue_hash,
                 mme_ue->imsi, mme_ue->imsi_len, mme_ue);
 
@@ -4832,8 +4831,7 @@ int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
      * a context with an invalid FSM state, leading to ogs_assert_if_reached()
      * in mme_state_operational().
      */
-    if (MME_UE_HAVE_IMSI(mme_ue) &&
-        mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len) == mme_ue)
+    if (MME_UE_HAVE_IMSI(mme_ue))
         ogs_hash_unset_if_owner(mme_self()->imsi_ue_hash,
                 mme_ue->imsi, mme_ue->imsi_len, mme_ue);
 

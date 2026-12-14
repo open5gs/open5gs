@@ -2053,15 +2053,13 @@ void amf_ue_remove(amf_ue_t *amf_ue)
     /* Before Security Mode Complete, either identity may still belong
      * to the serving UE. Free the local strings without unindexing it. */
     if (amf_ue->suci) {
-        if (amf_ue_find_by_suci(amf_ue->suci) == amf_ue)
-            ogs_hash_unset_if_owner(self.suci_hash,
-                    amf_ue->suci, strlen(amf_ue->suci), amf_ue);
+        ogs_hash_unset_if_owner(self.suci_hash,
+                amf_ue->suci, strlen(amf_ue->suci), amf_ue);
         ogs_free(amf_ue->suci);
     }
     if (amf_ue->supi) {
-        if (amf_ue_find_by_supi(amf_ue->supi) == amf_ue)
-            ogs_hash_unset_if_owner(self.supi_hash,
-                    amf_ue->supi, strlen(amf_ue->supi), amf_ue);
+        ogs_hash_unset_if_owner(self.supi_hash,
+                amf_ue->supi, strlen(amf_ue->supi), amf_ue);
         ogs_free(amf_ue->supi);
     }
 
@@ -2188,6 +2186,19 @@ static amf_ue_t *find_ue_by_guti(
 amf_ue_t *amf_ue_find_by_guti(ogs_nas_5gs_guti_t *guti)
 {
     return find_ue_by_guti(guti, false, NULL);
+}
+
+bool amf_ue_is_pending_guti(
+        const amf_ue_t *amf_ue, ogs_nas_5gs_guti_t *guti)
+{
+    amf_ue_match_e match;
+
+    /* Allocation alone does not mean Registration Accept was sent. */
+    if (!amf_ue->next.m_tmsi)
+        return false;
+
+    return find_ue_by_guti(guti, true, &match) == amf_ue &&
+        match == AMF_UE_MATCH_PENDING_GUTI;
 }
 
 amf_ue_t *amf_ue_find_by_suci(char *suci)
@@ -2617,9 +2628,8 @@ void amf_ue_set_suci(amf_ue_t *amf_ue,
         CLEAR_SECURITY_CONTEXT(amf_ue);
 
     if (amf_ue->suci) {
-        if (amf_ue_find_by_suci(amf_ue->suci) == amf_ue)
-            ogs_hash_unset_if_owner(self.suci_hash,
-                    amf_ue->suci, strlen(amf_ue->suci), amf_ue);
+        ogs_hash_unset_if_owner(self.suci_hash,
+                amf_ue->suci, strlen(amf_ue->suci), amf_ue);
         ogs_free(amf_ue->suci);
     }
     amf_ue->suci = suci;
@@ -2664,9 +2674,8 @@ void amf_ue_store_supi(amf_ue_t *amf_ue, char *supi)
     if (amf_ue->supi) {
         if (!strcmp(amf_ue->supi, supi))
             return;
-        if (amf_ue_find_by_supi(amf_ue->supi) == amf_ue)
-            ogs_hash_unset_if_owner(self.supi_hash,
-                    amf_ue->supi, strlen(amf_ue->supi), amf_ue);
+        ogs_hash_unset_if_owner(self.supi_hash,
+                amf_ue->supi, strlen(amf_ue->supi), amf_ue);
         ogs_free(amf_ue->supi);
     }
 

@@ -240,6 +240,7 @@ static void registration_cause(uint8_t cause,
 #define ngap_send_ran_ue_context_release_command registration_ran_release
 #define nas_5gs_send_gmm_reject_from_sbi registration_sbi_reject
 
+#define gmm_has_integrity_protection registration_has_integrity_protection
 #define gmm_check_ngksi registration_check_ngksi
 #define gmm_handle_registration_request registration_request
 #define gmm_handle_registration_update registration_update

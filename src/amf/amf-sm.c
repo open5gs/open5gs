@@ -1172,12 +1172,10 @@ typedef enum {
     RELEASE_NEW_CONNECTION,
 } ng_binding_action_e;
 
-/* NAS decode can succeed without checking a MAC. */
 static bool can_verify_nas(const amf_ue_t *amf_ue,
         ogs_nas_security_header_type_t h, uint8_t tsc, uint8_t ksi)
 {
-    return h.integrity_protected && SECURITY_CONTEXT_IS_VALID(amf_ue) &&
-        amf_ue->selected_int_algorithm != OGS_NAS_SECURITY_ALGORITHMS_NIA0 &&
+    return gmm_has_integrity_protection(amf_ue, h) &&
         gmm_check_ngksi(amf_ue, tsc, ksi);
 }
 
