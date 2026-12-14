@@ -590,14 +590,23 @@ static bool check_if_router_solicit(ogs_pkbuf_t *pkbuf)
     if (ip_h->ip_v == 6) {
         struct ip6_hdr *ip6_h = (struct ip6_hdr *)pkbuf->data;
 
-        if (pkbuf->len < sizeof(struct ip6_hdr) + sizeof(struct icmp6_hdr)) {
+        if (pkbuf->len < sizeof(struct ip6_hdr)) {
             ogs_error("Invalid IPv6 packet: too short [len:%u]", pkbuf->len);
             return false;
         }
 
         if (ip6_h->ip6_nxt == IPPROTO_ICMPV6) {
-            struct icmp6_hdr *icmp_h =
-                (struct icmp6_hdr *)(pkbuf->data + sizeof(struct ip6_hdr));
+            struct icmp6_hdr *icmp_h = NULL;
+
+            if (pkbuf->len <
+                    sizeof(struct ip6_hdr) + sizeof(struct icmp6_hdr)) {
+                ogs_error("Invalid ICMPv6 packet: too short [len:%u]",
+                        pkbuf->len);
+                return false;
+            }
+
+            icmp_h = (struct icmp6_hdr *)
+                (pkbuf->data + sizeof(struct ip6_hdr));
             if (icmp_h->icmp6_type == ND_ROUTER_SOLICIT) {
                 ogs_debug("      Router Solict");
                 return true;
