@@ -705,6 +705,12 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
         if (needs_ue_ip_check(pdr, to_data_network) == true) {
 
             if (ip_h->ip_v == 4 && sess->ipv4) {
+                if (pkbuf->len < sizeof(struct ip)) {
+                    ogs_error("Invalid IPv4 packet: too short [len:%u]",
+                            pkbuf->len);
+                    goto cleanup;
+                }
+
                 src_addr = (void *)&ip_h->ip_src.s_addr;
                 ogs_assert(src_addr);
 
@@ -727,6 +733,13 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
 
             } else if (ip_h->ip_v == 6 && sess->ipv6) {
                 struct ip6_hdr *ip6_h = (struct ip6_hdr *)pkbuf->data;
+
+                if (pkbuf->len < sizeof(struct ip6_hdr)) {
+                    ogs_error("Invalid IPv6 packet: too short [len:%u]",
+                            pkbuf->len);
+                    goto cleanup;
+                }
+
                 ogs_assert(ip6_h);
                 src_addr = (void *)ip6_h->ip6_src.s6_addr;
                 ogs_assert(src_addr);

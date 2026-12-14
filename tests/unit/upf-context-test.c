@@ -18,6 +18,7 @@
  */
 
 #include "upf/context.h"
+#include "upf/rule-match.h"
 #include "core/abts.h"
 
 /* How many of the index's stored keys are the klen bytes at key. */
@@ -91,6 +92,55 @@ static void test_ue_ip_takeover(abts_case *tc, void *data)
     ogs_pfcp_pool_final(&b->pfcp);
     ogs_free(a);
     ogs_free(b);
+}
+
+/*
+ * The buffers of the packet pool are reused, so the bytes past a packet
+ * are the tail of an earlier one. A packet too short to hold a
+ * destination address must not be matched against them.
+ */
+static void test_find_by_ue_ip_short_packet(abts_case *tc, void *data)
+{
+    ogs_pfcp_node_t node;
+    upf_sess_t *sess = NULL;
+    ogs_pfcp_pdr_t *pdr = NULL;
+    ogs_pkbuf_t *pkbuf = NULL;
+    uint32_t addr = htobe32(0x0a2d0030); /* 10.45.0.48 */
+    uint8_t *p = NULL;
+    ogs_log_level_e upf_level = ogs_log_get_domain_level(__upf_log_domain);
+
+    memset(&node, 0, sizeof(node));
+    sess = ogs_calloc(1, sizeof(*sess));
+    ogs_assert(sess);
+    ogs_pfcp_pool_init(&sess->pfcp);
+    sess->pfcp_node = &node;
+    pdr = ogs_pfcp_pdr_add(&sess->pfcp);
+    set_ue_ipv4(tc, sess, pdr, addr);
+
+    pkbuf = ogs_pkbuf_alloc(NULL, 20);
+    ogs_assert(pkbuf);
+    pkbuf->len = 20;
+    p = (uint8_t *)pkbuf->data;
+    memset(p, 0, 20);
+    p[0] = 0x45; /* IPv4, five-word header */
+    memcpy(p + 16, &addr, sizeof(addr)); /* Destination Address */
+
+    /* A whole header: the destination address finds its session. */
+    ABTS_PTR_EQUAL(tc, sess, upf_sess_find_by_ue_ip_address(pkbuf));
+
+    /* One byte cannot carry a destination address. */
+    ogs_log_set_domain_level(__upf_log_domain, OGS_LOG_FATAL);
+    pkbuf->len = 1;
+    ABTS_PTR_EQUAL(tc, NULL, upf_sess_find_by_ue_ip_address(pkbuf));
+    ogs_log_set_domain_level(__upf_log_domain, upf_level);
+
+    ogs_pkbuf_free(pkbuf);
+
+    ogs_hash_set(upf_self()->ipv4_hash, &addr, OGS_IPV4_LEN, NULL);
+    ogs_pfcp_ue_ip_free(sess->ipv4);
+    ogs_pfcp_sess_clear(&sess->pfcp);
+    ogs_pfcp_pool_final(&sess->pfcp);
+    ogs_free(sess);
 }
 
 static void set_cp_f_seid(ogs_pfcp_session_establishment_request_t *req,
@@ -199,6 +249,7 @@ abts_suite *test_upf_context(abts_suite *suite)
     suite = ADD_SUITE(suite)
 
     abts_run_test(suite, test_ue_ip_takeover, NULL);
+    abts_run_test(suite, test_find_by_ue_ip_short_packet, NULL);
     abts_run_test(suite, test_sess_add_cause, NULL);
 
     upf_context_final();
