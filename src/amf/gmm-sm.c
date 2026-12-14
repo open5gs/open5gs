@@ -1731,6 +1731,7 @@ static void common_register_state(ogs_fsm_t *s, amf_event_t *e,
     ogs_nas_5gmm_cause_t gmm_cause;
 
     amf_ue_t *amf_ue = NULL;
+    amf_ue_t *suci_owner = NULL;
     ran_ue_t *ran_ue = NULL;
     amf_sess_t *sess = NULL;
     ogs_nas_5gs_message_t *nas_message = NULL;
@@ -2088,6 +2089,19 @@ static void common_register_state(ogs_fsm_t *s, amf_event_t *e,
                 r = nas_5gs_send_gmm_reject(ran_ue, amf_ue, gmm_cause);
                 ogs_expect(r == OGS_OK);
                 ogs_assert(r != OGS_ERROR);
+                AMF_RESTORE_CONTEXT_ON_FAILURE(amf_ue, s);
+                break;
+            }
+
+            /* The Identity Response may be our first chance to match the
+             * SUCI. Keep the other connection's authentication intact. */
+            suci_owner = amf_ue_find_by_suci(amf_ue->suci);
+            if (suci_owner && suci_owner != amf_ue &&
+                OGS_FSM_CHECK(&suci_owner->sm, gmm_state_authentication) &&
+                CM_CONNECTED(suci_owner)) {
+                ogs_warn("[UE:%d] Stop registration after Identity Response "
+                        "while UE [%d] is authenticating on another connection",
+                        amf_ue->id, suci_owner->id);
                 AMF_RESTORE_CONTEXT_ON_FAILURE(amf_ue, s);
                 break;
             }

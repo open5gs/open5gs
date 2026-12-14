@@ -1163,25 +1163,60 @@ typedef enum {
     RELEASE_NEW_CONNECTION,
 } s1_binding_action_e;
 
-/* NAS decode can succeed without checking a MAC. */
-static bool can_verify_nas(const mme_ue_t *mme_ue,
-        ogs_nas_security_header_type_t h, uint8_t tsc, uint8_t ksi)
-{
-    /* TS 24.301 8.2.25: the short MAC has its own header type. */
-    return (h.integrity_protected || h.service_request) &&
-        SECURITY_CONTEXT_IS_VALID(mme_ue) &&
-        mme_ue->selected_int_algorithm != OGS_NAS_SECURITY_ALGORITHMS_EIA0 &&
-        emm_check_ksi(mme_ue, tsc, ksi);
-}
+typedef enum {
+    NAS_VERIFIED,
+    NAS_CANNOT_VERIFY, /* No integrity protection or no matching NAS keys */
+    NAS_BAD_MAC,       /* MAC mismatch on an unciphered request */
+    NAS_DISCARD,       /* Replay, decode error or failed ciphered request */
+} nas_verification_result_e;
 
-static bool can_verify_attach(const mme_ue_t *mme_ue,
+static bool can_verify_nas(const mme_ue_t *mme_ue,
         ogs_nas_security_header_type_t h,
         const ogs_nas_eps_message_t *message)
 {
-    const ogs_nas_eps_attach_type_t *type =
-        &message->emm.attach_request.eps_attach_type;
+    /* NAS decode can succeed without checking a MAC. */
+    if (!SECURITY_CONTEXT_IS_VALID(mme_ue) ||
+        mme_ue->selected_int_algorithm == OGS_NAS_SECURITY_ALGORITHMS_EIA0)
+        return false;
 
-    return can_verify_nas(mme_ue, h, type->tsc, type->nas_key_set_identifier);
+    /*
+     * TS 24.301 8.2.25 and 9.9.3.19: a short Service Request has its
+     * own header with a KSI but no TSC. Use the stored context's TSC.
+     * Check the KSI before short MAC verification can advance NAS COUNT.
+     */
+    if (h.service_request)
+        return emm_check_ksi(mme_ue, mme_ue->nas_eps.mme.tsc,
+                message->emm.service_request.ksi_and_sequence_number.ksi);
+
+    if (!h.integrity_protected)
+        return false;
+
+    /* Each request carries its eKSI in a different IE. */
+    switch (message->emm.h.message_type) {
+    case OGS_NAS_EPS_ATTACH_REQUEST:
+    {
+        const ogs_nas_eps_attach_type_t *type =
+            &message->emm.attach_request.eps_attach_type;
+
+        return emm_check_ksi(mme_ue, type->tsc, type->nas_key_set_identifier);
+    }
+    case OGS_NAS_EPS_EXTENDED_SERVICE_REQUEST:
+    {
+        const ogs_nas_service_type_t *type =
+            &message->emm.extended_service_request.service_type;
+
+        return emm_check_ksi(mme_ue, type->tsc, type->nas_key_set_identifier);
+    }
+    case OGS_NAS_EPS_DETACH_REQUEST:
+    {
+        const ogs_nas_detach_type_t *type =
+            &message->emm.detach_request_from_ue.detach_type;
+
+        return emm_check_ksi(mme_ue, type->tsc, type->nas_key_set_identifier);
+    }
+    default:
+        return false;
+    }
 }
 
 static bool has_serving_s1_context(const mme_ue_t *mme_ue)
@@ -1200,140 +1235,116 @@ static bool has_serving_s1_context(const mme_ue_t *mme_ue)
         mme_ue->can_restore_context || !ogs_list_empty(&mme_ue->sess_list);
 }
 
-static s1_binding_action_e verify_before_s1_reuse(
+static nas_verification_result_e verify_before_s1_reuse(
         mme_ue_t *mme_ue, const enb_ue_t *enb_ue,
-        mme_ue_match_e match, ogs_nas_security_header_type_t h,
-        ogs_pkbuf_t *pkbuf, const ogs_nas_eps_message_t *message)
+        ogs_nas_security_header_type_t h, ogs_pkbuf_t *pkbuf,
+        const ogs_nas_eps_message_t *message)
 {
     int r;
     const bool ciphered = h.ciphered;
-    /* Only the extended form has an EMM message type. */
-    const bool extended_service_request = !h.service_request &&
-        message->emm.h.message_type == OGS_NAS_EPS_EXTENDED_SERVICE_REQUEST;
 
-    if (h.service_request) {
-        const uint8_t ksi =
-            message->emm.service_request.ksi_and_sequence_number.ksi;
-
-        /*
-         * TS 24.301 9.9.3.19: the short header carries KSI but no TSC.
-         * Use the current context's type as in emm_handle_service_request().
-         * Check before short MAC verification can advance the uplink COUNT.
-         */
-        if (!can_verify_nas(mme_ue, h, mme_ue->nas_eps.mme.tsc, ksi))
-            return REJECT_SERVICE_REQUEST;
-    } else if (extended_service_request) {
-        const ogs_nas_service_type_t *type =
-            &message->emm.extended_service_request.service_type;
-
-        if (!can_verify_nas(mme_ue, h,
-                    type->tsc, type->nas_key_set_identifier))
-            return REJECT_SERVICE_REQUEST;
-    }
+    if (!can_verify_nas(mme_ue, h, message))
+        return NAS_CANNOT_VERIFY;
 
     /* Check only the MAC here. Keep the original ciphering indication
      * for the failure decision, including when null ciphering is used. */
     h.ciphered = 0;
     r = nas_eps_security_decode(mme_ue, h, pkbuf);
     if (r == OGS_OK && !mme_ue->mac_failed)
-        return REUSE_UE_CONTEXT;
+        return NAS_VERIFIED;
 
     ogs_warn("[%s] NAS verification failed on new S1 context "
             "[MME_UE_S1AP_ID:%d, rv:%d, mac_failed:%d]",
             mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id, r, mme_ue->mac_failed);
+
+    /* Clear mac_failed so a failed request on the new connection
+     * does not invalidate the existing UE security context. */
     mme_ue->mac_failed = 0;
 
-    /* Never retry a replay, decode error or failed ciphered message. */
-    if (r != OGS_OK || ciphered)
-        return RELEASE_NEW_CONNECTION;
-    if (h.service_request || extended_service_request)
-        return REJECT_SERVICE_REQUEST;
+    if (r != OGS_OK)
+        return NAS_DISCARD; /* Replay or short Service Request decode error */
+    if (ciphered)
+        return NAS_DISCARD; /* MAC failed on a ciphered request */
 
-    /*
-     * TS 24.301 4.4.4.3: authenticate before continuing Attach
-     * after a recoverable MAC failure. The existing EPS security mode
-     * procedure handles HASHMME (5.4.3.2).
-     * Leave a pending GUTI exchange intact if its MAC fails.
-     */
-    if (match != MME_UE_MATCH_PENDING_GUTI &&
-        message->emm.h.message_type == OGS_NAS_EPS_ATTACH_REQUEST)
-        return CREATE_UE_CONTEXT;
-
-    return RELEASE_NEW_CONNECTION;
+    /* Integrity only. A bad MAC may still allow fresh authentication. */
+    return NAS_BAD_MAC;
 }
 
 /*
- * NAS verification can advance the uplink COUNT. Prepare the binding once
- * and leave the Service Reject and connection release to the caller.
+ * Decide which UE, if any, can use the new S1 connection. For requests
+ * that need verification, read the first matching row. Authentication
+ * here means the UE is still connected on the original S1 connection.
+ *
+ * Request                               CANNOT_VERIFY  BAD_MAC  VERIFIED
+ * Attach during authentication          Release        Release  Reuse
+ * Attach with a pending GUTI            Create         Release  Reuse
+ * Attach on a serving UE                Create         Create   Reuse
+ * Service during Attach authentication  Reject         Reject   Release
+ * Other Service (short or extended)     Reject         Reject   Reuse
+ * Detach                                Release        Release  Reuse
+ *
+ * Create leaves the original UE in place. Release drops only the new
+ * connection. Reject sends Service Reject (#9) on it before release.
+ * NAS_DISCARD skips the table and always releases the new connection.
  */
 static s1_binding_action_e prepare_s1_binding(
         mme_ue_t *mme_ue, const enb_ue_t *enb_ue,
         mme_ue_match_e match, ogs_nas_security_header_type_t h,
         ogs_pkbuf_t *pkbuf, const ogs_nas_eps_message_t *message)
 {
+    /* A short Service Request carries KSI and sequence number in
+     * place of the EMM message type. Use zero for the absent type. */
+    const uint8_t incoming_message_type =
+        h.service_request ? 0 : message->emm.h.message_type;
+    nas_verification_result_e result;
+    uint8_t previous_message_type;
+    bool authenticating;
+
     if (!mme_ue)
         return CREATE_UE_CONTEXT;
 
-    /* Without matching keys, leave a pending GUTI exchange alone. */
-    if (match == MME_UE_MATCH_PENDING_GUTI &&
-        !can_verify_attach(mme_ue, h, message))
-        return CREATE_UE_CONTEXT;
+    /* EMM stores the previous request as an MME_EPS_TYPE_* value. */
+    previous_message_type = mme_ue->nas_eps.type;
 
+    /* Keep the original connection until the Delete Session replies arrive.
+     * This takes precedence even over a pending GUTI match. */
     if (mme_ue->attach_session_delete_pending) {
         ogs_error("[%s] NAS message while deleting old Attach sessions",
                 mme_ue->imsi_bcd);
         return RELEASE_NEW_CONNECTION;
     }
 
+    /*
+     * A first Attach may have no PDN sessions yet. Sending the AIR
+     * clears the NAS security context, so a new Attach normally cannot
+     * be verified until authentication finishes. Once the original S1
+     * connection is gone, allow the UE to retry on the new one.
+     */
+    authenticating = OGS_FSM_CHECK(&mme_ue->sm, emm_state_authentication) &&
+        ECM_CONNECTED(mme_ue);
+    if (authenticating && incoming_message_type == OGS_NAS_EPS_ATTACH_REQUEST)
+        goto verify;
+
+    /* Only an Attach Request can match a pending GUTI. */
     if (match == MME_UE_MATCH_PENDING_GUTI)
         goto verify;
 
-    /*
-     * TS 24.301 8.2.25 and 8.2.15: the short request relies on the
-     * S1AP S-TMSI, while the extended request carries an M-TMSI.
-     * Neither identifies the sender without a valid MAC.
-     */
+    if (incoming_message_type == OGS_NAS_EPS_ATTACH_REQUEST &&
+        has_serving_s1_context(mme_ue))
+        goto verify;
+
+    /* Service and Detach need verification even for an idle UE.
+     * Otherwise a discarded request would leave the UE connected. */
     if (h.service_request ||
-        message->emm.h.message_type == OGS_NAS_EPS_EXTENDED_SERVICE_REQUEST)
+        incoming_message_type == OGS_NAS_EPS_EXTENDED_SERVICE_REQUEST ||
+        incoming_message_type == OGS_NAS_EPS_DETACH_REQUEST)
         goto verify;
 
     /*
-     * The GUTI identifies the UE but does not authenticate the sender.
-     * Even for an idle UE, binding before verification would leave the UE
-     * connected if EMM discarded the request.
+     * For ordinary Attach and TAU, leave mac_failed set on a MAC
+     * mismatch so EMM can start fresh authentication. TAU needs the
+     * bearer context and cannot fall back to a separate Attach.
      */
-    if (message->emm.h.message_type == OGS_NAS_EPS_DETACH_REQUEST) {
-        const ogs_nas_detach_type_t *type =
-            &message->emm.detach_request_from_ue.detach_type;
-
-        if (!can_verify_nas(mme_ue, h,
-                    type->tsc, type->nas_key_set_identifier)) {
-            ogs_error("[%s] Cannot verify Detach Request on new S1 context "
-                    "[MME_UE_S1AP_ID:%d]",
-                    mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id);
-            return RELEASE_NEW_CONNECTION;
-        }
-
-        goto verify;
-    }
-
-    /*
-     * Neither an IMSI nor a current GUTI in an Attach Request proves
-     * ownership of the serving S1 connection. Verify before moving it,
-     * or start a separate Attach if the old keys cannot be used.
-     * TAU (TS 24.301 5.5.3) needs the existing bearer context or
-     * an SGSN context transfer. A fresh Attach is not a TAU fallback.
-     */
-    if (message->emm.h.message_type == OGS_NAS_EPS_ATTACH_REQUEST &&
-        (match == MME_UE_MATCH_IMSI || match == MME_UE_MATCH_GUTI) &&
-        has_serving_s1_context(mme_ue)) {
-        if (!can_verify_attach(mme_ue, h, message))
-            return CREATE_UE_CONTEXT;
-
-        goto verify;
-    }
-
-    /* EMM handles a recoverable MAC failure for ordinary NAS procedures. */
     h.ciphered = 0;
     if (h.integrity_protected &&
         nas_eps_security_decode(mme_ue, h, pkbuf) != OGS_OK) {
@@ -1345,8 +1356,62 @@ static s1_binding_action_e prepare_s1_binding(
     return REUSE_UE_CONTEXT;
 
 verify:
-    return verify_before_s1_reuse(
-            mme_ue, enb_ue, match, h, pkbuf, message);
+    result = verify_before_s1_reuse(mme_ue, enb_ue, h, pkbuf, message);
+    if (result == NAS_DISCARD)
+        return RELEASE_NEW_CONNECTION;
+
+    if (h.service_request ||
+        incoming_message_type == OGS_NAS_EPS_EXTENDED_SERVICE_REQUEST) {
+        if (result != NAS_VERIFIED)
+            return REJECT_SERVICE_REQUEST;
+
+        /*
+         * Keep the S1 connection used for Attach authentication. EMM
+         * cannot handle a Service Request in that state. A valid MAC
+         * gives no reason to send Service Reject with cause #9.
+         */
+        if (authenticating &&
+            previous_message_type == MME_EPS_TYPE_ATTACH_REQUEST) {
+            ogs_warn("[UE:%d] Release new S1 connection for Service Request "
+                    "during Attach authentication [MME_UE_S1AP_ID:%d]",
+                    mme_ue->id, enb_ue->mme_ue_s1ap_id);
+            return RELEASE_NEW_CONNECTION;
+        }
+    }
+
+    /* A verified Detach Request can cancel Attach in EMM. */
+    if (result == NAS_VERIFIED)
+        return REUSE_UE_CONTEXT;
+
+    if (incoming_message_type == OGS_NAS_EPS_DETACH_REQUEST) {
+        if (result == NAS_CANNOT_VERIFY)
+            ogs_error("[%s] Cannot verify Detach Request on new S1 context "
+                    "[MME_UE_S1AP_ID:%d]",
+                    mme_ue->imsi_bcd, enb_ue->mme_ue_s1ap_id);
+        return RELEASE_NEW_CONNECTION;
+    }
+
+    /* Only unverified Attach Requests remain. Moving the S1 connection
+     * would restart authentication and clear the expected response. */
+    if (authenticating) {
+        if (result == NAS_CANNOT_VERIFY)
+            ogs_warn("[UE:%d] Cannot verify Attach Request during "
+                    "authentication, releasing new S1 connection "
+                    "[MME_UE_S1AP_ID:%d]",
+                    mme_ue->id, enb_ue->mme_ue_s1ap_id);
+        return RELEASE_NEW_CONNECTION;
+    }
+
+    /* Keep the pending GUTI exchange intact after a failed MAC. */
+    if (match == MME_UE_MATCH_PENDING_GUTI && result == NAS_BAD_MAC)
+        return RELEASE_NEW_CONNECTION;
+
+    /*
+     * Authenticate separately if the keys are unavailable. A serving UE
+     * also takes this path on an unciphered MAC failure. EPS security
+     * mode handles HASHMME (TS 24.301 4.4.4.3 and 5.4.3.2).
+     */
+    return CREATE_UE_CONTEXT;
 }
 
 static void activate_s1_connection(mme_ue_t *mme_ue, enb_ue_t *enb_ue)

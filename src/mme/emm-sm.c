@@ -305,6 +305,7 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
     int r, rv, xact_count = 0;
 
     mme_ue_t *mme_ue = NULL;
+    mme_ue_t *imsi_owner = NULL;
     enb_ue_t *enb_ue = NULL;
     mme_sgsn_t *sgsn = NULL;
     ogs_nas_eps_message_t *message = NULL;
@@ -467,6 +468,19 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
 
             if (!MME_UE_HAVE_IMSI(mme_ue)) {
                 ogs_error("No IMSI");
+                MME_RESTORE_CONTEXT_ON_FAILURE(mme_ue, s);
+                break;
+            }
+
+            /* An Attach with an unknown GUTI may first reveal the IMSI
+             * here. Apply the same rule before starting another AIR. */
+            imsi_owner = mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len);
+            if (imsi_owner && imsi_owner != mme_ue &&
+                OGS_FSM_CHECK(&imsi_owner->sm, emm_state_authentication) &&
+                ECM_CONNECTED(imsi_owner)) {
+                ogs_warn("[UE:%d] Stop Attach after Identity Response "
+                        "while UE [%d] is authenticating on another connection",
+                        mme_ue->id, imsi_owner->id);
                 MME_RESTORE_CONTEXT_ON_FAILURE(mme_ue, s);
                 break;
             }

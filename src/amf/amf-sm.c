@@ -1172,21 +1172,46 @@ typedef enum {
     RELEASE_NEW_CONNECTION,
 } ng_binding_action_e;
 
-static bool can_verify_nas(const amf_ue_t *amf_ue,
-        ogs_nas_security_header_type_t h, uint8_t tsc, uint8_t ksi)
-{
-    return gmm_has_integrity_protection(amf_ue, h) &&
-        gmm_check_ngksi(amf_ue, tsc, ksi);
-}
+typedef enum {
+    NAS_VERIFIED,
+    NAS_CANNOT_VERIFY, /* No integrity protection or no matching NAS keys */
+    NAS_BAD_MAC,        /* MAC mismatch on an unciphered request */
+    NAS_DISCARD,        /* Replay or MAC failure on a ciphered request */
+} nas_verification_result_e;
 
-static bool can_verify_registration(const amf_ue_t *amf_ue,
+static bool can_verify_nas(const amf_ue_t *amf_ue,
         ogs_nas_security_header_type_t h,
         const ogs_nas_5gs_message_t *message)
 {
-    const ogs_nas_5gs_registration_type_t *type =
-        &message->gmm.registration_request.registration_type;
+    if (!gmm_has_integrity_protection(amf_ue, h))
+        return false;
 
-    return can_verify_nas(amf_ue, h, type->tsc, type->ksi);
+    /* Each request carries its ngKSI in a different IE. */
+    switch (message->gmm.h.message_type) {
+    case OGS_NAS_5GS_REGISTRATION_REQUEST:
+    {
+        const ogs_nas_5gs_registration_type_t *type =
+            &message->gmm.registration_request.registration_type;
+
+        return gmm_check_ngksi(amf_ue, type->tsc, type->ksi);
+    }
+    case OGS_NAS_5GS_SERVICE_REQUEST:
+    {
+        const ogs_nas_key_set_identifier_t *ngksi =
+            &message->gmm.service_request.ngksi;
+
+        return gmm_check_ngksi(amf_ue, ngksi->tsc, ngksi->value);
+    }
+    case OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE:
+    {
+        const ogs_nas_de_registration_type_t *type =
+            &message->gmm.deregistration_request_from_ue.de_registration_type;
+
+        return gmm_check_ngksi(amf_ue, type->tsc, type->ksi);
+    }
+    default:
+        return false;
+    }
 }
 
 static bool has_serving_ng_context(const amf_ue_t *amf_ue)
@@ -1205,126 +1230,108 @@ static bool has_serving_ng_context(const amf_ue_t *amf_ue)
         amf_ue->can_restore_context || !ogs_list_empty(&amf_ue->sess_list);
 }
 
-static ng_binding_action_e verify_before_ng_reuse(
+/*
+ * A successful decode alone does not prove that a MAC was checked.
+ * Verify once, since accepting a MAC also advances the uplink NAS COUNT.
+ */
+static nas_verification_result_e verify_before_ng_reuse(
         amf_ue_t *amf_ue, const ran_ue_t *ran_ue,
-        amf_ue_match_e match, ogs_nas_security_header_type_t h,
-        ogs_pkbuf_t *pkbuf, const ogs_nas_5gs_message_t *message)
+        ogs_nas_security_header_type_t h, ogs_pkbuf_t *pkbuf,
+        const ogs_nas_5gs_message_t *message)
 {
     int r;
     const bool ciphered = h.ciphered;
-    const bool service_request =
-        message->gmm.h.message_type == OGS_NAS_5GS_SERVICE_REQUEST;
 
-    if (service_request) {
-        const ogs_nas_key_set_identifier_t *ngksi =
-            &message->gmm.service_request.ngksi;
-
-        if (!can_verify_nas(amf_ue, h, ngksi->tsc, ngksi->value))
-            return REJECT_SERVICE_REQUEST;
-    }
+    if (!can_verify_nas(amf_ue, h, message))
+        return NAS_CANNOT_VERIFY;
 
     /* Check only the MAC here. Keep the original ciphering indication
      * for the failure decision, including when null ciphering is used. */
     h.ciphered = 0;
     r = nas_5gs_security_decode(amf_ue, h, pkbuf);
     if (r == OGS_OK && !amf_ue->mac_failed)
-        return REUSE_UE_CONTEXT;
+        return NAS_VERIFIED;
 
     ogs_warn("[%s] NAS verification failed on new NG context "
             "[AMF_UE_NGAP_ID:%lld, rv:%d, mac_failed:%d]",
             amf_ue->suci ? amf_ue->suci : "Unknown",
             (long long)ran_ue->amf_ue_ngap_id, r, amf_ue->mac_failed);
+
+    /* Clear mac_failed so a failed request on the new connection
+     * does not invalidate the existing UE security context. */
     amf_ue->mac_failed = 0;
 
-    /* Never retry a replay, decode error or failed ciphered message. */
-    if (r != OGS_OK || ciphered)
-        return RELEASE_NEW_CONNECTION;
-    if (service_request)
-        return REJECT_SERVICE_REQUEST;
+    if (r != OGS_OK)
+        return NAS_DISCARD; /* Replay detected by the NAS COUNT check */
+    if (ciphered)
+        return NAS_DISCARD; /* MAC failed on a ciphered request */
 
-    /*
-     * TS 24.501 4.4.4.3: authenticate before continuing Registration
-     * after a recoverable MAC failure. Security Mode Command requests
-     * retransmission of the initial NAS message via RINMR.
-     * Leave a pending GUTI exchange intact if its MAC fails.
-     */
-    if (match != AMF_UE_MATCH_PENDING_GUTI &&
-        message->gmm.h.message_type == OGS_NAS_5GS_REGISTRATION_REQUEST)
-        return CREATE_UE_CONTEXT;
-
-    return RELEASE_NEW_CONNECTION;
+    /* Integrity only. A bad MAC may still allow fresh authentication. */
+    return NAS_BAD_MAC;
 }
 
 /*
- * NAS verification can advance the uplink COUNT. Prepare the binding once
- * and leave the Service Reject and connection release to the caller.
+ * Decide which UE, if any, can use the new NG connection. For requests
+ * that need verification, read the first matching row. Authentication
+ * here means the UE is still connected on the original NG connection.
+ *
+ * Request                               CANNOT_VERIFY  BAD_MAC  VERIFIED
+ * Registration during authentication    Release        Release  Reuse
+ * Registration with a pending GUTI      Create         Release  Reuse
+ * Registration on a serving UE          Create         Create   Reuse
+ * Service during registration auth      Reject         Reject   Release
+ * Other Service                         Reject         Reject   Reuse
+ * Deregistration                        Release        Release  Reuse
+ *
+ * Create leaves the original UE in place. Release drops only the new
+ * connection. Reject sends Service Reject (#9) on it before release.
+ * NAS_DISCARD skips the table and always releases the new connection.
  */
 static ng_binding_action_e prepare_ng_binding(
         amf_ue_t *amf_ue, const ran_ue_t *ran_ue,
         amf_ue_match_e match, ogs_nas_security_header_type_t h,
         ogs_pkbuf_t *pkbuf, const ogs_nas_5gs_message_t *message)
 {
+    const uint8_t incoming_message_type = message->gmm.h.message_type;
+    nas_verification_result_e result;
+    uint8_t previous_message_type;
+    bool authenticating;
+
     if (!amf_ue)
         return CREATE_UE_CONTEXT;
 
-    /* Without matching keys, leave a pending GUTI exchange alone. */
-    if (match == AMF_UE_MATCH_PENDING_GUTI &&
-        !can_verify_registration(amf_ue, h, message))
-        return CREATE_UE_CONTEXT;
+    previous_message_type = amf_ue->nas.message_type;
 
+    /* Keep the original connection until the SMF replies arrive.
+     * This takes precedence even over a pending GUTI match. */
     if (amf_ue->registration_session_release_pending) {
         ogs_error("[%s] Ignore new NG context while registration "
                 "session release is pending", amf_ue->supi);
         return RELEASE_NEW_CONNECTION;
     }
 
+    /* A first registration can be authenticating without any sessions. */
+    authenticating = OGS_FSM_CHECK(&amf_ue->sm, gmm_state_authentication) &&
+        CM_CONNECTED(amf_ue);
+    if (authenticating)
+        goto verify;
+
+    /* Only a Registration Request can match a pending GUTI. */
     if (match == AMF_UE_MATCH_PENDING_GUTI)
         goto verify;
 
-    /*
-     * TS 24.501 8.2.16: unlike the short EPS request, the 5GS Service
-     * Request carries both the 5G-S-TMSI and ngKSI (including TSC).
-     * Verify it before replacing the NG connection or stopping timers.
-     */
-    if (message->gmm.h.message_type == OGS_NAS_5GS_SERVICE_REQUEST)
+    if (incoming_message_type == OGS_NAS_5GS_REGISTRATION_REQUEST &&
+        has_serving_ng_context(amf_ue))
         goto verify;
 
-    /*
-     * The 5G-GUTI identifies the UE but does not authenticate the sender.
-     * Even for an idle UE, binding before verification would leave the UE
-     * connected if GMM discarded the request.
-     */
-    if (message->gmm.h.message_type ==
-            OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE) {
-        const ogs_nas_de_registration_type_t *type =
-            &message->gmm.deregistration_request_from_ue.de_registration_type;
-
-        if (!can_verify_nas(amf_ue, h, type->tsc, type->ksi)) {
-            ogs_error("[%s] Cannot verify Deregistration Request "
-                    "on new NG context [AMF_UE_NGAP_ID:%lld]",
-                    amf_ue->suci ? amf_ue->suci : "Unknown",
-                    (long long)ran_ue->amf_ue_ngap_id);
-            return RELEASE_NEW_CONNECTION;
-        }
-
+    /* Service and Deregistration need verification even for an idle UE.
+     * Otherwise a discarded request would leave the UE connected. */
+    if (incoming_message_type == OGS_NAS_5GS_SERVICE_REQUEST ||
+        incoming_message_type == OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE)
         goto verify;
-    }
 
-    /*
-     * A SUCI alone cannot authorize moving a serving UE to this connection.
-     * The same applies to a GUTI in a Registration Request. Service Requests
-     * are handled above.
-     */
-    if (message->gmm.h.message_type == OGS_NAS_5GS_REGISTRATION_REQUEST &&
-        (match == AMF_UE_MATCH_SUCI || match == AMF_UE_MATCH_GUTI) &&
-        has_serving_ng_context(amf_ue)) {
-        if (!can_verify_registration(amf_ue, h, message))
-            return CREATE_UE_CONTEXT;
-
-        goto verify;
-    }
-
-    /* GMM handles a recoverable MAC failure for ordinary NAS procedures. */
+    /* For an ordinary Registration Request, leave mac_failed set on
+     * a MAC mismatch so GMM can start fresh authentication. */
     h.ciphered = 0;
     if (h.integrity_protected &&
         nas_5gs_security_decode(amf_ue, h, pkbuf) != OGS_OK) {
@@ -1336,8 +1343,67 @@ static ng_binding_action_e prepare_ng_binding(
     return REUSE_UE_CONTEXT;
 
 verify:
-    return verify_before_ng_reuse(
-            amf_ue, ran_ue, match, h, pkbuf, message);
+    result = verify_before_ng_reuse(amf_ue, ran_ue, h, pkbuf, message);
+    if (result == NAS_DISCARD)
+        return RELEASE_NEW_CONNECTION;
+
+    if (incoming_message_type == OGS_NAS_5GS_SERVICE_REQUEST) {
+        if (result != NAS_VERIFIED)
+            return REJECT_SERVICE_REQUEST;
+
+        /*
+         * TS 24.501 5.6.1.1 and 7.4. The UE cannot start service during
+         * registration on this access. Keep the registration connection
+         * and release the new one without sending cause #9 for a valid MAC.
+         * Check which procedure started authentication, since Service
+         * Request itself can trigger authentication (5.6.1.3).
+         */
+        if (authenticating &&
+            previous_message_type == OGS_NAS_5GS_REGISTRATION_REQUEST) {
+            ogs_warn("[UE:%d] Release new NG connection for Service Request "
+                    "during registration authentication [AMF_UE_NGAP_ID:%lld]",
+                    amf_ue->id, (long long)ran_ue->amf_ue_ngap_id);
+            return RELEASE_NEW_CONNECTION;
+        }
+    }
+
+    /* A verified Deregistration Request can cancel registration in GMM. */
+    if (result == NAS_VERIFIED)
+        return REUSE_UE_CONTEXT;
+
+    if (incoming_message_type == OGS_NAS_5GS_DEREGISTRATION_REQUEST_FROM_UE) {
+        if (result == NAS_CANNOT_VERIFY)
+            ogs_error("[%s] Cannot verify Deregistration Request "
+                    "on new NG context [AMF_UE_NGAP_ID:%lld]",
+                    amf_ue->suci ? amf_ue->suci : "Unknown",
+                    (long long)ran_ue->amf_ue_ngap_id);
+        return RELEASE_NEW_CONNECTION;
+    }
+
+    /* Only unverified Registration Requests remain. A separate UE context
+     * could replace the AUSF challenge on the existing connection (#5302).
+     * Protect that challenge even when the request used a pending GUTI. */
+    if (authenticating) {
+        if (result == NAS_CANNOT_VERIFY)
+            ogs_warn("[UE:%d] Cannot verify Registration Request during "
+                    "authentication, releasing new NG connection "
+                    "[AMF_UE_NGAP_ID:%lld]",
+                    amf_ue->id, (long long)ran_ue->amf_ue_ngap_id);
+        return RELEASE_NEW_CONNECTION;
+    }
+
+    /* Keep the pending GUTI exchange intact after a failed MAC. */
+    if (match == AMF_UE_MATCH_PENDING_GUTI && result == NAS_BAD_MAC)
+        return RELEASE_NEW_CONNECTION;
+
+    /*
+     * Authenticate separately if the keys are unavailable. This preserves
+     * the original connection and sessions even if authentication fails.
+     * A serving UE also takes this path on an unciphered MAC failure.
+     * Security Mode Command then requests the original Registration
+     * Request via RINMR (TS 24.501 4.4.4.3).
+     */
+    return CREATE_UE_CONTEXT;
 }
 
 static void activate_ng_connection(amf_ue_t *amf_ue, ran_ue_t *ran_ue)
