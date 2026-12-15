@@ -174,6 +174,21 @@ https://downloads.osmocom.org/packages/osmocom:/nightly/xUbuntu_21.10/
 https://downloads.osmocom.org/packages/osmocom:/nightly/xUbuntu_22.04/
 ```
 
+#### Upgrading the UPF on Debian or Ubuntu
+
+The packaged UPF runs as `open5gs`. Check that
+`/etc/systemd/network/99-open5gs.netdev` and any additional UPF TUN
+`.netdev` files include the following section.
+
+```ini
+[Tun]
+User=open5gs
+```
+
+Check `ip tuntap show` against `id -u open5gs`. If the owner is
+missing or incorrect, reboot during a maintenance window to recreate it from the
+updated configuration. Restarting the UPF alone leaves the device unchanged.
+
 #### openSUSE
 
 [Martin Hauke](https://build.opensuse.org/user/show/mnhauke) packaged Open5GS for *openSUSE* on [OBS](https://build.opensuse.org/package/show/home:mnhauke:open5gs/open5gs).

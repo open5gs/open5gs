@@ -235,7 +235,7 @@ be adjusted in `/etc/mongod.conf`.
 
 Create a TUN/TAP interface. The interface name will be `ogstun`.
 ```bash
-$ sudo ip tuntap add name ogstun mode tun
+$ sudo ip tuntap add name ogstun mode tun user "$(id -u)"
 $ ip link show
 ```
 

@@ -1119,7 +1119,7 @@ int upf_gtp_open(void)
 
     /* NOTE : tun device can be created via following command.
      *
-     * $ sudo ip tuntap add name ogstun mode tun
+     * $ sudo ip tuntap add name ogstun mode tun user "$(id -u)"
      *
      * Also, before running upf, assign the one IP from IP pool of UE
      * to ogstun. The IP should not be assigned to UE

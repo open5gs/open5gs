@@ -17,16 +17,29 @@ $ pip3 install --user meson
 ### Making TUN Permanent
 ---
 
-Write a configuration file for the TUN deivce.
+For a new device in a source build, run this command from the account running
+the UPF. The shell expands `$(id -un)` before calling `sudo`. For the
+packaged service, use `User=open5gs` instead. Apply the same setting to
+each additional TUN device, such as `ogstun2` and `ogstun3`. If the file
+already exists, edit it in place and set `User=` to the actual account
+name. Systemd does not expand shell commands in configuration files.
+
 ```bash
 $ sudo sh -c "cat << EOF > /etc/systemd/network/99-open5gs.netdev
 [NetDev]
 Name=ogstun
 Kind=tun
+
+[Tun]
+User=$(id -un)
 EOF"
 ```
 
-Create a TUN device. The interface name will be `ogstun`.
+If `ogstun` already exists, reboot during a maintenance window to recreate it.
+Verify the owner with `ip tuntap show`. The `user` field should match the
+UID of the account that runs the UPF.
+
+For a new device, start systemd-networkd as follows.
 ```bash
 $ sudo systemctl enable systemd-networkd
 $ sudo systemctl restart systemd-networkd
