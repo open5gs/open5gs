@@ -1382,6 +1382,18 @@ int amf_nsmf_pdusession_handle_release_sm_context(
         sess->n2_released = false;
         sess->resource_status = OpenAPI_resource_status_NULL;
 
+    } else if (state == AMF_UE_INITIATED_DE_REGISTERED &&
+            SESSION_CONTEXT_IN_SMF(sess)) {
+        /*
+         * amf_sbi_send_release_session() cleared the SM context reference
+         * when it sent this request. A reference here means that the UE
+         * registered again and established a new PDU session with the same
+         * PSI, reusing this amf_sess_t. The response belongs to the old
+         * SM context, so keep the new session.
+         */
+        ogs_warn("[%s:%d] Session retained: re-established after "
+                "deregistration", amf_ue->supi, sess->psi);
+
     } else {
         ogs_info("[%s:%d] Release SM Context [state:%d]",
                 amf_ue->supi, sess->psi, state);

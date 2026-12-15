@@ -472,6 +472,42 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
                     CLEAR_5G_AKA_PENDING(amf_ue);
             }
 
+            /*
+             * AUSF DELETE from a UE-initiated deregistration.
+             *
+             * A new Registration can start before the response arrives.
+             * The GMM state handling it would then treat the response
+             * as its own: authentication rejects the Registration on
+             * 204, and registered deletes the new AM policy association
+             * or sends Deregistration Accept.
+             *
+             * Only the pending DELETE in gmm_state_de_registered continues
+             * the deregistration. A new AKA confirmation clears
+             * delete_xact_id, so the older response is then ignored and
+             * cannot clear a URI that the AUSF has reused.
+             */
+            if (service_name_id == OpenAPI_service_name_nausf_auth &&
+                    state == AMF_UE_INITIATED_DE_REGISTERED) {
+                if (amf_ue->confirmation_for_5g_aka.delete_xact_id !=
+                        sbi_xact_id) {
+                    ogs_warn("[%s] Ignore superseded AUSF DELETE response "
+                            "[%d]", amf_ue->supi, sbi_message.res_status);
+                    break;
+                }
+                amf_ue->confirmation_for_5g_aka.delete_xact_id =
+                    OGS_INVALID_POOL_ID;
+
+                if (!OGS_FSM_CHECK(&amf_ue->sm, gmm_state_de_registered)) {
+                    /* No new AKA confirmation since the DELETE was sent,
+                     * so the stored URI is the deleted one. */
+                    CLEAR_5G_AKA_CONFIRMATION(amf_ue);
+                    ogs_warn("[%s] Ignore AUSF DELETE response of an earlier "
+                            "deregistration [%d]",
+                            amf_ue->supi, sbi_message.res_status);
+                    break;
+                }
+            }
+
             ogs_assert(OGS_FSM_STATE(&amf_ue->sm));
 
             e->amf_ue_id = amf_ue->id;

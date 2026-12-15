@@ -532,6 +532,13 @@ struct amf_ue_s {
         char *resource_uri; /* Confirmed context for deregistration. */
         char *pending_uri;  /* Challenge awaiting confirmation. */
         ogs_pool_id_t xact_id;
+        /*
+         * AUSF DELETE of resource_uri sent by a UE-initiated
+         * deregistration. Its response or timeout clears it. A new AKA
+         * confirmation also clears it, so a late DELETE response cannot
+         * clear a URI that the AUSF has reused for the new confirmation.
+         */
+        ogs_pool_id_t delete_xact_id;
         uint8_t auts[OGS_AUTS_LEN]; /* Retry after the failure PUT completes. */
         ogs_sbi_client_t *client; /* Current vector endpoint. */
         ogs_sbi_client_t *confirmed_client; /* Keep DELETE endpoint alive. */

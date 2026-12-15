@@ -177,6 +177,9 @@ int amf_ue_sbi_discover_and_send(
 
     if (AMF_AUTH_XACT_STATE(service_name, state))
         amf_ue->confirmation_for_5g_aka.xact_id = xact->id;
+    else if (build == amf_nausf_auth_build_authenticate_delete &&
+            state == AMF_UE_INITIATED_DE_REGISTERED)
+        amf_ue->confirmation_for_5g_aka.delete_xact_id = xact->id;
     return OGS_OK;
 
 failure:
