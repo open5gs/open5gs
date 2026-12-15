@@ -922,6 +922,15 @@ void mme_s11_handle_delete_session_response(
     ogs_debug("    MME_S11_TEID[%d] SGW_S11_TEID[%d]",
             mme_ue->mme_s11_teid, source_ue->sgw_s11_teid);
 
+    /* While the Attach waits for its old sessions, a response to another
+     * deletion serves it; a path switch deletes only at the source SGW. */
+    if (mme_ue->attach_session_delete_pending &&
+        action != OGS_GTP_DELETE_SEND_UPDATE_LOCATION_REQUEST &&
+        action != OGS_GTP_DELETE_IN_PATH_SWITCH_REQUEST) {
+        action = OGS_GTP_DELETE_SEND_UPDATE_LOCATION_REQUEST;
+        enb_ue = enb_ue_find_by_id(mme_ue->enb_ue_id);
+    }
+
     if (action == OGS_GTP_DELETE_NO_ACTION) {
         /* No Action to be taken after sessions are deleted during
          * MME Initiated detach. S1 will be cleared after receipt
