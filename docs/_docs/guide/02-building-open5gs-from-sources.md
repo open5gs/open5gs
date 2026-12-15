@@ -45,10 +45,13 @@ $ sudo systemctl enable mongod (ensure to automatically start it on system boot)
 ### Setting up TUN device (not persistent after rebooting)
 ---
 
-Create the TUN device with the interface name `ogstun`.
+Create `ogstun` from the account that will run the UPF or tests. On Linux
+kernels that restrict access to ownerless TUN devices, this lets the UPF
+attach without `CAP_NET_ADMIN`. The shell expands `$(id -u)` before `sudo`
+runs the command.
 
 ```bash
-$ sudo ip tuntap add name ogstun mode tun
+$ sudo ip tuntap add name ogstun mode tun user "$(id -u)"
 $ sudo ip addr add 10.45.0.1/16 dev ogstun
 $ sudo ip addr add 2001:db8:cafe::1/48 dev ogstun
 $ sudo ip link set ogstun up

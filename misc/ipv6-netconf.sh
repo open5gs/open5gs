@@ -3,8 +3,8 @@
 SYSTEM=`uname`;
 
 if [ "$SYSTEM" = "Linux" ]; then
-    if ! grep "ogstun" /proc/net/dev > /dev/null; then
-        ip tuntap add name ogstun mode tun
+    if ! ip link show dev ogstun > /dev/null 2>&1; then
+        ip tuntap add name ogstun mode tun user "${SUDO_UID:-$(id -u)}"
     fi
     ip addr del 10.45.0.1/16 dev ogstun 2> /dev/null
     ip addr add 10.45.0.1/16 dev ogstun

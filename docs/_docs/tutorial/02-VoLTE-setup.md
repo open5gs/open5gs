@@ -749,7 +749,8 @@ Modify below mentioned parts of configuration files in addition to **Configure O
 - Define a ConnectPeer for `pcscf.ims.mnc001.mcc001.3gppnetwork.org` with its IP and port in PCRF freediameter configuration
 - Setup IP tables for the UE pools defined and create appropriate tun interfaces
 
-Below startup script can be used for setting up interfaces:
+The following startup script assumes the gateway runs as `open5gs`.
+Replace `open5gs` with the gateway account on your system.
 
 ```
 #!/bin/bash
@@ -757,7 +758,7 @@ Below startup script can be used for setting up interfaces:
 sudo sysctl -w net.ipv4.ip_forward=1
 sudo sysctl -w net.ipv6.conf.all.forwarding=1
 
-ip tuntap add name ogstun mode tun
+ip tuntap add name ogstun mode tun user open5gs
 ip addr add 192.168.100.1/24 dev ogstun
 ip addr add fd84:6aea:c36e:2b69::/48 dev ogstun
 ip link set ogstun mtu 1400
@@ -767,7 +768,7 @@ ip6tables -t nat -A POSTROUTING -s fd84:6aea:c36e:2b69::/48 ! -o ogstun -j MASQU
 iptables -I INPUT -i ogstun -j ACCEPT
 ip6tables -I INPUT -i ogstun -j ACCEPT
 
-ip tuntap add name ogstun2 mode tun
+ip tuntap add name ogstun2 mode tun user open5gs
 ip addr add 192.168.101.1/24 dev ogstun2
 ip addr add fd1f:76f3:da9b:0101::/48 dev ogstun2
 ip link set ogstun2 mtu 1400

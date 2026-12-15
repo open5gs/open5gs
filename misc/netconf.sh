@@ -3,8 +3,8 @@
 SYSTEM=`uname`;
 
 if [ "$SYSTEM" = "Linux" ]; then
-    if ! grep "ogstun" /proc/net/dev > /dev/null; then
-        ip tuntap add name ogstun mode tun
+    if ! ip link show dev ogstun > /dev/null 2>&1; then
+        ip tuntap add name ogstun mode tun user "${SUDO_UID:-$(id -u)}"
     fi
     if test "x`sysctl -n net.ipv6.conf.ogstun.disable_ipv6`" = x1; then
         echo "net.ipv6.conf.ogstun.disable_ipv6=0" > /etc/sysctl.d/30-open5gs.conf

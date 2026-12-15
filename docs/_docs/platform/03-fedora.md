@@ -35,7 +35,7 @@ $ mongod --dbpath ./data/db
 Create the TUN device. Interface name will be `ogstun`.
 ```bash
 $ sudo dnf -y install iproute
-$ sudo ip tuntap add name ogstun mode tun
+$ sudo ip tuntap add name ogstun mode tun user "$(id -u)"
 $ ip link show
 ```
 
