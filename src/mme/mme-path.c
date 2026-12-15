@@ -55,9 +55,18 @@ void mme_send_delete_session_or_detach(enb_ue_t *enb_ue, mme_ue_t *mme_ue)
         mme_gtp_send_delete_all_sessions(
                 enb_ue, mme_ue, OGS_GTP_DELETE_SEND_DETACH_ACCEPT);
 
-        if (!MME_SESSION_RELEASE_PENDING(mme_ue) &&
-            mme_ue_xact_count(mme_ue, OGS_GTP_LOCAL_ORIGINATOR) ==
+        /*
+         * Keep the original S1 connection until the SGW answers (#5331).
+         * Otherwise a new Attach can delete the same sessions again, and
+         * the Detach response would release that Attach's connection.
+         * The last Delete Session Response or a timeout clears the flag.
+         */
+        if (mme_ue_xact_count(mme_ue, OGS_GTP_LOCAL_ORIGINATOR) !=
                 xact_count) {
+            mme_ue->detach_session_delete_pending = true;
+        } else if (!MME_SESSION_RELEASE_PENDING(mme_ue) &&
+                   !mme_ue->sgs_detach_ack_pending) {
+            /* Otherwise mme_send_detach_accept_on_sgs_ack() sends it. */
             r = nas_eps_send_detach_accept(mme_ue);
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
@@ -144,6 +153,44 @@ void mme_send_delete_session_or_detach(enb_ue_t *enb_ue, mme_ue_t *mme_ue)
         ogs_fatal("    Invalid OGS_NAS_EPS TYPE[%d]", mme_ue->detach_type);
         ogs_assert_if_reached();
     }
+}
+
+/*
+ * Called when the VLR acknowledges the SGs indication of a UE-initiated
+ * Detach. EMM has already started deleting the sessions; this ACK only
+ * releases Detach Accept when TS 29.118 5.5.2.2 requires the MME to wait.
+ */
+void mme_send_detach_accept_on_sgs_ack(mme_ue_t *mme_ue)
+{
+    int r;
+    ogs_assert(mme_ue);
+
+    /* EPS detach (TS 29.118 5.4.2.2) or switch off: nothing waits. */
+    if (!mme_ue->sgs_detach_ack_pending) {
+        ogs_info("[%s] SGs Detach ACK", mme_ue->imsi_bcd);
+        return;
+    }
+    mme_ue->sgs_detach_ack_pending = false;
+
+    /*
+     * A new Attach can start while the ACK is late. Detach Accept would
+     * then go to the new S1 connection and release it (#5331).
+     */
+    if (mme_ue->nas_eps.type != MME_EPS_TYPE_DETACH_REQUEST_FROM_UE) {
+        ogs_warn("[%s] Ignore late SGs Detach ACK [NAS-Type:%d]",
+                mme_ue->imsi_bcd, mme_ue->nas_eps.type);
+        return;
+    }
+
+    /* The last Delete Session Response sends Detach Accept. */
+    if (mme_ue->detach_session_delete_pending ||
+        MME_SESSION_RELEASE_PENDING(mme_ue))
+        return;
+
+    r = nas_eps_send_detach_accept(mme_ue);
+    if (r != OGS_OK)
+        ogs_error("[%s] Cannot send Detach Accept [%d]",
+                mme_ue->imsi_bcd, r);
 }
 
 void mme_send_delete_session_or_mme_ue_context_release(

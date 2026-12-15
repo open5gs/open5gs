@@ -168,9 +168,20 @@ static void timeout(ogs_gtp_xact_t *xact, void *data)
     switch (type) {
     case OGS_GTP2_DELETE_SESSION_REQUEST_TYPE:
         if (xact->delete_action ==
-                OGS_GTP_DELETE_SEND_UPDATE_LOCATION_REQUEST) {
+                OGS_GTP_DELETE_SEND_UPDATE_LOCATION_REQUEST ||
+            xact->delete_action ==
+                OGS_GTP_DELETE_HANDLE_PDN_CONNECTIVITY_REQUEST) {
             /* Do not resume this Attach on a later deletion response. */
             mme_ue->attach_session_delete_pending = false;
+        } else if (xact->delete_action == OGS_GTP_DELETE_SEND_DETACH_ACCEPT) {
+            /* Without a final response, a retry would stay blocked. */
+            mme_ue->detach_session_delete_pending = false;
+            /*
+             * The release below removes the UE context. A late SGs ACK
+             * must not send Detach Accept and overwrite UE_CONTEXT_REMOVE
+             * with S1_REMOVE_AND_UNLINK.
+             */
+            mme_ue->sgs_detach_ack_pending = false;
         }
         /*
          * If SESSION_CONTEXT_WILL_DELETED(MME_UE) is not cleared,

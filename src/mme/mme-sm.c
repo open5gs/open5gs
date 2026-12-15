@@ -286,6 +286,14 @@ void mme_state_operational(ogs_fsm_t *s, mme_event_t *e)
             break;
         }
 
+        /* Detach Accept follows the Delete Session Responses (#5331). */
+        if (mme_ue && mme_ue->detach_session_delete_pending) {
+            ogs_warn("[%s] NAS message while deleting Detach sessions",
+                    mme_ue->imsi_bcd);
+            ogs_pkbuf_free(pkbuf);
+            break;
+        }
+
         /*
          * TS 24.301 8.2.25: the second octet of a short Service Request
          * is KSI and sequence number, not an Attach message type.
@@ -454,7 +462,9 @@ void mme_state_operational(ogs_fsm_t *s, mme_event_t *e)
             ogs_pkbuf_free(pkbuf);
             break;
         }
-        if (mme_ue->attach_session_delete_pending || mme_ue->eir_check_pending) {
+        if (mme_ue->attach_session_delete_pending ||
+            mme_ue->detach_session_delete_pending ||
+            mme_ue->eir_check_pending) {
             ogs_error("[%s] ESM message while "
                     "checking EIR or deleting sessions", mme_ue->imsi_bcd);
             ogs_pkbuf_free(pkbuf);
@@ -1313,6 +1323,22 @@ static s1_binding_action_e prepare_s1_binding(
     if (mme_ue->attach_session_delete_pending) {
         ogs_error("[%s] NAS message while deleting old Attach sessions",
                 mme_ue->imsi_bcd);
+        return RELEASE_NEW_CONNECTION;
+    }
+
+    /*
+     * The same applies while a UE-initiated Detach deletes its sessions.
+     *
+     * If a new Attach takes over the S1 connection during Detach, it
+     * can send a second Delete Session Request for the same session.
+     * If the SGW answers the request for Detach first, the MME releases
+     * the new connection and removes the session. The later response for
+     * Attach then finds no session and leaves attach_session_delete_pending
+     * set, blocking further attempts to attach (#5331).
+     */
+    if (mme_ue->detach_session_delete_pending) {
+        ogs_warn("[%s] Release new S1 connection while deleting "
+                "Detach sessions", mme_ue->imsi_bcd);
         return RELEASE_NEW_CONNECTION;
     }
 
