@@ -257,6 +257,8 @@ int amf_nausf_auth_handle_authenticate_confirmation(
         amf_ue->confirmation_for_5g_aka.resource_uri =
             amf_ue->confirmation_for_5g_aka.pending_uri;
         amf_ue->confirmation_for_5g_aka.pending_uri = NULL;
+        /* A pending DELETE belongs to the previous confirmation. */
+        amf_ue->confirmation_for_5g_aka.delete_xact_id = OGS_INVALID_POOL_ID;
         if (amf_ue->confirmation_for_5g_aka.confirmed_client)
             ogs_sbi_client_remove(amf_ue->confirmation_for_5g_aka.confirmed_client);
         amf_ue->confirmation_for_5g_aka.confirmed_client =

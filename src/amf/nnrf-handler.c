@@ -351,6 +351,21 @@ void amf_nnrf_handle_failed_amf_discovery(
                 amf_ue->nas.message_type,
                 amf_ue->nas.registration.value);
 
+        if (service_name == OpenAPI_service_name_nausf_auth &&
+                state == AMF_UE_INITIATED_DE_REGISTERED) {
+            /*
+             * The AUSF DELETE belongs to a deregistration. A new
+             * Registration may be in progress, so do not reject it with
+             * the generic SBI failure below.
+             */
+            if (amf_ue->confirmation_for_5g_aka.delete_xact_id == xact_id)
+                amf_ue->confirmation_for_5g_aka.delete_xact_id =
+                    OGS_INVALID_POOL_ID;
+            ogs_error("[%s:%s] AUSF DELETE for deregistration failed",
+                    amf_ue->supi, amf_ue->suci);
+            break;
+        }
+
         if (AMF_AUTH_XACT_STATE(service_name, state)) {
             if (amf_ue->confirmation_for_5g_aka.xact_id != xact_id)
                 break;

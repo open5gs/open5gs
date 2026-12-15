@@ -1708,6 +1708,76 @@ static void local_sbi_failures_return_to_caller(abts_case *tc, void *data)
     }
 }
 
+static void late_sdm_delete_in_security_mode(abts_case *tc, void *data)
+{
+    amf_event_t event = {0};
+    ogs_sbi_message_t message = {0};
+
+    fixture_init(0);
+    start_security_mode();
+    f->ue.data_change_subscription.resource_uri =
+        ogs_strdup("http://127.0.0.1/nudm-sdm/v2/test/sdm-subscriptions/1");
+    f->ue.data_change_subscription.id = ogs_strdup("1");
+
+    /* The SDM DELETE of a previous deregistration arrives late. */
+    event.h.id = OGS_EVENT_SBI_CLIENT;
+    event.amf_ue_id = f->ue.id;
+    event.h.sbi.state = AMF_UE_INITIATED_DE_REGISTERED;
+    event.h.sbi.message = &message;
+    message.h.service.name = "nudm-sdm";
+    message.h.method = OGS_SBI_HTTP_METHOD_DELETE;
+    message.h.resource.component[1] = OGS_SBI_RESOURCE_NAME_SDM_SUBSCRIPTIONS;
+    message.res_status = OGS_SBI_HTTP_STATUS_NO_CONTENT;
+    ogs_fsm_dispatch(&f->ue.sm, &event);
+
+    /* The new Registration must subscribe again. */
+    ABTS_TRUE(tc, !UDM_SDM_SUBSCRIBED(&f->ue));
+    ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, gmm_state_security_mode));
+    ABTS_INT_EQUAL(tc, 0, f->rejects);
+    fixture_final();
+}
+
+static void late_ausf_delete_timeout_keeps_registration(
+        abts_case *tc, void *data)
+{
+    fixture_init(0);
+    start_security_mode();
+
+    f->confirmation_xact.id = 7;
+    f->confirmation_xact.service_name = OpenAPI_service_name_nausf_auth;
+    f->confirmation_xact.sbi_object = &f->ue.sbi;
+    f->confirmation_xact.sbi_object_type = OGS_SBI_OBJ_UE_TYPE;
+    f->confirmation_xact.sbi_object_id = f->ue.id;
+    f->confirmation_xact.requester_nf_type = OpenAPI_nf_type_AMF;
+    f->confirmation_xact.state = AMF_UE_INITIATED_DE_REGISTERED;
+    ogs_list_add(&f->ue.sbi.xact_list, &f->confirmation_xact);
+    f->ue.confirmation_for_5g_aka.delete_xact_id = 7;
+
+    /* The AUSF DELETE of a previous deregistration times out. */
+    simulate_discovery_failure(&f->confirmation_xact);
+
+    ABTS_INT_EQUAL(tc, 0, f->rejects);
+    ABTS_INT_EQUAL(tc, OGS_INVALID_POOL_ID,
+            f->ue.confirmation_for_5g_aka.delete_xact_id);
+    ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, gmm_state_security_mode));
+    fixture_final();
+}
+
+static void late_release_keeps_reestablished_session(
+        abts_case *tc, void *data)
+{
+    fixture_init(1);
+
+    /* Release cleared the reference when it was sent. The fixture's
+     * reference stands for a new SM context with the same PSI. */
+    f->xact[0].state = AMF_UE_INITIATED_DE_REGISTERED;
+    release_response(0);
+
+    ABTS_INT_EQUAL(tc, 1, ogs_list_count(&f->ue.sess_list));
+    ABTS_TRUE(tc, SESSION_CONTEXT_IN_SMF(&f->sess[0]));
+    fixture_final();
+}
+
 abts_suite *test_amf_registration(abts_suite *suite)
 {
     int sessions[] = { 1, 2 };
@@ -1725,6 +1795,9 @@ abts_suite *test_amf_registration(abts_suite *suite)
     abts_run_test(suite, namf_transfer_update_ignores_auth_tag, NULL);
     abts_run_test(suite, not_transferred_response_releases_ran, NULL);
     abts_run_test(suite, exhausted_challenge_reports_failure, NULL);
+    abts_run_test(suite, late_sdm_delete_in_security_mode, NULL);
+    abts_run_test(suite, late_ausf_delete_timeout_keeps_registration, NULL);
+    abts_run_test(suite, late_release_keeps_reestablished_session, NULL);
     for (i = 0; i < OGS_ARRAY_SIZE(sessions); i++) {
         abts_run_test(suite, mismatched_registration_failure_restores_context,
                 &sessions[i]);

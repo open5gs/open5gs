@@ -632,7 +632,19 @@ void gmm_state_de_registered(ogs_fsm_t *s, amf_event_t *e)
                      */
                         if (state == AMF_RELEASE_SM_CONTEXT_NO_STATE ||
                             state == AMF_UE_INITIATED_DE_REGISTERED) {
-                            if (CHECK_5G_AKA_CONFIRMATION(amf_ue)) {
+                            if (state == AMF_UE_INITIATED_DE_REGISTERED &&
+                                ogs_sbi_xact_find_by_id(
+                                    amf_ue->confirmation_for_5g_aka.
+                                    delete_xact_id)) {
+                                /*
+                                 * A repeated deregistration reached this step
+                                 * while the first AUSF DELETE is pending.
+                                 * Its response continues the deregistration;
+                                 * a second DELETE would supersede it.
+                                 */
+                                ogs_warn("[%s] AUSF DELETE already pending",
+                                        amf_ue->supi);
+                            } else if (CHECK_5G_AKA_CONFIRMATION(amf_ue)) {
                                 r = amf_ue_sbi_discover_and_send(
                                     OpenAPI_service_name_nausf_auth, NULL,
                                     amf_nausf_auth_build_authenticate_delete,
@@ -3429,6 +3441,37 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
                         sbi_message->h.resource.component[1]);
                 ogs_assert_if_reached();
             END
+            break;
+
+        case OpenAPI_service_name_nudm_sdm:
+            if (sbi_message->h.resource.component[1] &&
+                !strcmp(sbi_message->h.resource.component[1],
+                        OGS_SBI_RESOURCE_NAME_SDM_SUBSCRIPTIONS) &&
+                !strcmp(sbi_message->h.method, OGS_SBI_HTTP_METHOD_DELETE)) {
+                /*
+                 * Issues: #4209
+                 *
+                 * gmm_state_security_mode()
+                 *
+                 * A UE-initiated deregistration deletes the SDM subscription
+                 * after its SM contexts are released. A new Registration
+                 * can reach this state before the DELETE response arrives.
+                 *
+                 * Clear the old subscription as in the other states.
+                 * Otherwise UDM_SDM_SUBSCRIBED() makes the new Registration
+                 * skip its SDM subscription in nudm-handler.c.
+                 */
+                ogs_warn("[%s] Ignoring SDM_SUBSCRIPTIONS DELETE response"
+                        "[%d] in (%s:%s)",
+                        amf_ue->supi, sbi_message->res_status,
+                        sbi_message->h.method,
+                        sbi_message->h.resource.component[1]);
+
+                UDM_SDM_CLEAR(amf_ue);
+                break;
+            }
+            ogs_error("Unexpected SDM response [%s]", sbi_message->h.method);
+            ogs_assert_if_reached();
             break;
 
         case OpenAPI_service_name_npcf_am_policy_control:
