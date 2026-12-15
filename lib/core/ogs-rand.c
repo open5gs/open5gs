@@ -37,6 +37,12 @@
 
 #include "ogs-core.h"
 
+/*
+ * Draw up to buflen octets into buf. Return the number written, which
+ * may be fewer than requested, or -1 on a system error. Report the
+ * failing call here while errno still describes it. A later close()
+ * may change errno and EOF has no associated error code.
+ */
 static ssize_t system_random_read(void *buf, size_t buflen)
 {
 #ifdef _WIN32
@@ -46,6 +52,15 @@ static ssize_t system_random_read(void *buf, size_t buflen)
 #elif defined(HAVE_GETRANDOM)
     ssize_t rc;
 
+    /*
+     * Keep GRND_NONBLOCK so the calling thread does not wait for the
+     * kernel random source to initialize during early boot. Retry only
+     * EINTR. If the source is not ready, log EAGAIN and return -1 to
+     * ogs_random(). Retrying EAGAIN here would cause a busy loop.
+     *
+     * Once initialized, Linux fills requests of up to 256 bytes in one
+     * call. Larger requests may still need more than one read.
+     */
     do {
         rc = getrandom(buf, buflen, GRND_NONBLOCK);
     } while (rc < 0 && errno == EINTR);
@@ -58,64 +73,72 @@ static ssize_t system_random_read(void *buf, size_t buflen)
     arc4random_buf(buf, buflen);
     return (ssize_t)buflen;
 #elif defined(OGS_DEV_RANDOM)
-    /* On BSD/OS 4.1, /dev/random gives out 8 bytes at a time, then
-     * gives EOF, so a zero-length read means opening the device again
-     * rather than giving up with the buffer partly filled. */
-    for (;;) {
-        int fd;
-        ssize_t rc;
+    int fd;
+    ssize_t rc;
 
-        if ((fd = open(OGS_DEV_RANDOM, O_RDONLY)) == -1) {
-            ogs_log_message(OGS_LOG_ERROR, ogs_errno, "open() failed");
-            return -1;
-        }
+    /*
+     * On BSD/OS 4.1, /dev/random gives out 8 bytes at a time, then
+     * gives EOF, so reading the whole buffer may require opening the
+     * device several times. After a short read, ogs_random() calls
+     * us again for the remaining bytes and we open a fresh descriptor.
+     * If even the first read returns EOF, pass it back to the caller.
+     * Reopening the device indefinitely would make no progress.
+     */
+    do {
+        fd = open(OGS_DEV_RANDOM, O_RDONLY);
+    } while (fd == -1 && errno == EINTR);
 
-        do {
-            rc = read(fd, buf, buflen);
-        } while (rc == -1 && errno == EINTR);
-
-        if (rc < 0)
-            ogs_log_message(OGS_LOG_ERROR, ogs_errno, "read() failed");
-
-        close(fd);
-
-        if (rc != 0)
-            return rc;
+    if (fd == -1) {
+        ogs_log_message(OGS_LOG_ERROR, ogs_errno,
+                "open(%s) failed", OGS_DEV_RANDOM);
+        return -1;
     }
+
+    do {
+        rc = read(fd, buf, buflen);
+    } while (rc == -1 && errno == EINTR);
+
+    if (rc < 0)
+        ogs_log_message(OGS_LOG_ERROR, ogs_errno,
+                "read(%s) failed", OGS_DEV_RANDOM);
+
+    close(fd);
+    return rc;
 #else
 #error cannot find a method which finds a pseudo-random number
 #endif
 }
 
-void ogs_random_fill(void *buf, size_t buflen, ogs_random_read_f read_f)
+void ogs_random(void *buf, size_t buflen)
 {
     size_t done = 0;
 
     ogs_assert(buf);
-    ogs_assert(read_f);
 
     /*
      * A short read leaves the tail of the buffer holding whatever was
      * there before, which for a UUID or a hash secret is an identifier
      * the caller believes to be random. Keep asking until the whole
      * buffer is filled, and fail loudly rather than hand one back.
+     *
+     * ogs_random() returns void. Its callers use the result immediately,
+     * including as an authentication RAND. Returning after an error or
+     * substituting zeros would let them use predictable bytes. The
+     * system reader already reported any OS error. Record the amount
+     * filled here without logging the contents or reusing stale errno.
      */
     while (done < buflen) {
-        ssize_t rc = read_f((unsigned char *)buf + done, buflen - done);
+        size_t remaining = buflen - done;
+        ssize_t rc = system_random_read((unsigned char *)buf + done, remaining);
 
-        if (rc <= 0) {
-            ogs_log_message(OGS_LOG_FATAL, ogs_errno,
-                    "no random octets available");
+        if (rc <= 0 || (size_t)rc > remaining) {
+            ogs_fatal("Random source returned %zd after filling "
+                    "%zu of %zu bytes", rc, done, buflen);
             ogs_assert_if_reached();
         }
 
         done += (size_t)rc;
     }
-}
-
-void ogs_random(void *buf, size_t buflen)
-{
-    ogs_random_fill(buf, buflen, system_random_read);
 }
 
 uint32_t ogs_random32(void)
