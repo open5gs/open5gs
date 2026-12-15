@@ -942,9 +942,13 @@ void mme_s11_handle_delete_session_response(
 
     } else if (action == OGS_GTP_DELETE_SEND_DETACH_ACCEPT) {
         if (mme_sess_count(mme_ue) == 1) /* Last Session */ {
-            r = nas_eps_send_detach_accept(mme_ue);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            mme_ue->detach_session_delete_pending = false;
+            /* Otherwise mme_send_detach_accept_on_sgs_ack() sends it. */
+            if (!mme_ue->sgs_detach_ack_pending) {
+                r = nas_eps_send_detach_accept(mme_ue);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+            }
         }
 
     } else if (action ==
@@ -992,6 +996,9 @@ void mme_s11_handle_delete_session_response(
 
     } else if (action == OGS_GTP_DELETE_HANDLE_PDN_CONNECTIVITY_REQUEST) {
         if (mme_sess_count(mme_ue) == 1) /* Last Session */ {
+            /* Clear it first. Otherwise the ESM message queued below
+             * is dropped in mme_state_operational(). */
+            mme_ue->attach_session_delete_pending = false;
             rv = nas_eps_send_emm_to_esm(mme_ue,
                     &mme_ue->pdn_connectivity_request);
             if (rv != OGS_OK) {

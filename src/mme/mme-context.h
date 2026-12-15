@@ -633,6 +633,22 @@ struct mme_ue_s {
     bool            attach_session_delete_pending;
 
     /*
+     * UE-initiated Detach waiting for its Delete Session Responses.
+     * EMM enters DE_REGISTERED before the SGW replies, and leaving
+     * initial context setup clears attach_session_delete_pending,
+     * so Detach needs its own flag. Cleared by the last response
+     * or a timeout.
+     */
+    bool            detach_session_delete_pending;
+
+    /*
+     * UE-initiated Detach whose Detach Accept waits for
+     * SGsAP-IMSI-DETACH-ACK (TS 29.118 5.5.2.2). Session deletion does
+     * not wait for it. See mme_send_detach_accept_on_sgs_ack().
+     */
+    bool            sgs_detach_ack_pending;
+
+    /*
      * ue_context_will_remove:
      *
      * Set when the UE context must be removed locally after the current
@@ -1030,6 +1046,19 @@ struct mme_ue_s {
     (mme_ue_have_active_eps_bearers(__mME))
 #define MME_SESSION_RELEASE_PENDING(__mME) \
     (mme_ue_have_session_release_pending(__mME))
+
+/*
+ * TS 29.118 5.5.2.2: for IMSI only detach or combined EPS/IMSI detach
+ * not due to switch off, Detach Accept waits for SGsAP-IMSI-DETACH-ACK.
+ * For EPS detach, it does not wait (5.4.2.2).
+ */
+#define MME_DETACH_ACCEPT_WAITS_FOR_SGS_ACK(__mME) \
+    ((__mME)->nas_eps.detach.switch_off == 0 && \
+     ((__mME)->nas_eps.detach.value == \
+        OGS_NAS_DETACH_TYPE_FROM_UE_IMSI_DETACH || \
+      (__mME)->nas_eps.detach.value == \
+        OGS_NAS_DETACH_TYPE_FROM_UE_COMBINED_EPS_IMSI_DETACH))
+
 typedef struct mme_sess_s {
     ogs_lnode_t     lnode;
     ogs_pool_id_t   id;

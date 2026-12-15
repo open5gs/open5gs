@@ -27,6 +27,7 @@ extern "C" {
 #endif
 
 void mme_send_delete_session_or_detach(enb_ue_t *enb_ue, mme_ue_t *mme_ue);
+void mme_send_detach_accept_on_sgs_ack(mme_ue_t *mme_ue);
 void mme_send_delete_session_or_update_location_request(
         enb_ue_t *enb_ue, mme_ue_t *mme_ue);
 void mme_send_delete_session_or_mme_ue_context_release(

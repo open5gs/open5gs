@@ -40,7 +40,7 @@ static struct {
     int air, deletes, continuation, eir, smc, rejects, delete_action, releases;
     int xacts;
     int pages, modifies;
-    int setups, tau_accepts, csfb;
+    int setups, tau_accepts, csfb, sgs_detaches, detach_accepts;
     uint8_t air_tsc, air_ksi;
     uint8_t reject_cause;
     uint32_t m_tmsi;
@@ -133,9 +133,14 @@ static int attach_tau_send(mme_ue_t *ue, S1AP_ProcedureCode_t code)
 { f->tau_accepts++; return OGS_OK; }
 static int attach_csfb(mme_ue_t *ue)
 { f->csfb++; return OGS_OK; }
+static int attach_sgs_detach(mme_ue_t *ue)
+{ f->sgs_detaches++; return OGS_OK; }
+static int attach_detach_accept(mme_ue_t *ue)
+{ f->detach_accepts++; return OGS_OK; }
 void attach_continue(enb_ue_t *, mme_ue_t *);
 void attach_tau_accept(enb_ue_t *, mme_ue_t *);
 void attach_delete_or_detach(enb_ue_t *, mme_ue_t *);
+void attach_sgs_detach_ack(mme_ue_t *);
 
 #define emm_state_initial attach_state_initial
 #define emm_state_final attach_state_final
@@ -166,6 +171,8 @@ void attach_delete_or_detach(enb_ue_t *, mme_ue_t *);
 #define nas_eps_send_tau_accept attach_tau_send
 #define s1ap_send_initial_context_setup_request attach_setup
 #define sgsap_send_mo_csfb_indication attach_csfb
+#define sgsap_send_detach_indication attach_sgs_detach
+#define nas_eps_send_detach_accept attach_detach_accept
 #define sgw_ue_find_by_id attach_sgw
 #define mme_send_delete_session_or_detach attach_delete_or_detach
 
@@ -204,6 +211,7 @@ void emm_state_exception(ogs_fsm_t *, mme_event_t *);
 #define mme_send_release_access_bearer_or_ue_context_release attach_access_release
 #define mme_send_after_paging attach_after_paging
 #define mme_send_delete_session_or_tau_accept attach_delete_or_tau
+#define mme_send_detach_accept_on_sgs_ack attach_sgs_detach_ack
 #include "../../src/mme/mme-path.c"
 #define mme_sess_find_by_id attach_sess
 #define sgw_ue_find_by_id attach_sgw
@@ -597,6 +605,9 @@ static void authenticated_session_delete(abts_case *tc, void *data)
 
 static void verified_attach(abts_case *tc, void *data)
 {
+    ogs_log_level_e level = ogs_log_get_domain_level(__emm_log_domain);
+    ogs_gtp_xact_t xact = {0};
+
     fixture_init(true);
     dispatch(OGS_NAS_EPS_ATTACH_REQUEST, 1, false);
     ABTS_INT_EQUAL(tc, 0, f->air);
@@ -604,6 +615,25 @@ static void verified_attach(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, OGS_GTP_DELETE_HANDLE_PDN_CONNECTIVITY_REQUEST,
             f->delete_action);
     ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, emm_state_initial_context_setup));
+
+    /* A Detach Request must not delete the same sessions again (#5331). */
+    ABTS_TRUE(tc, f->ue.attach_session_delete_pending);
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__emm_log_domain, OGS_LOG_FATAL);
+    dispatch(OGS_NAS_EPS_DETACH_REQUEST, 1, false);
+    ogs_log_set_domain_level(__emm_log_domain, level);
+    ABTS_INT_EQUAL(tc, 1, f->deletes);
+    ABTS_TRUE(tc, !f->ue.detach_session_delete_pending);
+    ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, emm_state_initial_context_setup));
+
+    /* A timeout must not leave the Attach blocked. */
+    xact.seq[0].type = OGS_GTP2_DELETE_SESSION_REQUEST_TYPE;
+    xact.delete_action = OGS_GTP_DELETE_HANDLE_PDN_CONNECTIVITY_REQUEST;
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__emm_log_domain, OGS_LOG_FATAL);
+    attach_gtp_timeout(&xact, OGS_UINT_TO_POINTER(f->sess[0].id));
+    ogs_log_set_domain_level(__emm_log_domain, level);
+    ABTS_TRUE(tc, !f->ue.attach_session_delete_pending);
     fixture_final();
 }
 
@@ -647,14 +677,93 @@ static void unverified_detach_during_attach(abts_case *tc, void *data)
     }
 }
 
-static void delete_response(int session)
+static void delete_response_action(int session, int action)
 {
     ogs_gtp_xact_t xact = {0};
     ogs_gtp2_delete_session_response_t response = {0};
     xact.data = OGS_UINT_TO_POINTER(f->sess[session].id);
     xact.enb_ue_id = f->enb.id;
-    xact.delete_action = OGS_GTP_DELETE_SEND_UPDATE_LOCATION_REQUEST;
+    xact.delete_action = action;
     mme_s11_handle_delete_session_response(&xact, &f->ue, &response);
+}
+
+static void delete_response(int session)
+{
+    delete_response_action(session,
+            OGS_GTP_DELETE_SEND_UPDATE_LOCATION_REQUEST);
+}
+
+static void sgs_detach_deletes_sessions_at_once(abts_case *tc, void *data)
+{
+    fixture_init(true);
+    f->ue.current.p_tmsi = 1;
+    f->ue.csmap = &f->csmap;
+    f->csmap.vlr = &f->vlr;
+    OGS_FSM_TRAN(&f->vlr.sm, sgsap_state_connected);
+    f->ue.nas_eps.mme.tsc = 0;
+    f->ue.nas_eps.mme.ksi = 5;
+    f->ue.nas_eps.ue.tsc = 1;
+    f->ue.nas_eps.ue.ksi = 7;
+    mme_ue_save_memento(&f->ue, &f->ue.memento);
+    OGS_FSM_TRAN(&f->ue.sm, emm_state_registered);
+    dispatch_ksi(OGS_NAS_EPS_DETACH_REQUEST, 1, false, 0, 5);
+
+    /* The VLR is informed, but the sessions are deleted without waiting
+     * for its ACK. A late ACK cannot then start a second deletion while
+     * a new Attach is in progress (#5331). */
+    ABTS_INT_EQUAL(tc, 1, f->sgs_detaches);
+    ABTS_INT_EQUAL(tc, 1, f->deletes);
+    ABTS_INT_EQUAL(tc, OGS_GTP_DELETE_SEND_DETACH_ACCEPT, f->delete_action);
+    ABTS_TRUE(tc, f->ue.detach_session_delete_pending);
+    /* EPS detach due to switch off: Detach Accept does not wait. */
+    ABTS_TRUE(tc, !f->ue.sgs_detach_ack_pending);
+    ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, emm_state_de_registered));
+    fixture_final();
+}
+
+static void combined_detach_waits_for_sgs_ack(abts_case *tc, void *data)
+{
+    enum { ACK_LAST, ACK_FIRST, ACK_AFTER_NEW_ATTACH };
+    int order;
+
+    for (order = ACK_LAST; order <= ACK_AFTER_NEW_ATTACH; order++) {
+        fixture_init(true);
+        f->ue.detach_type = MME_DETACH_TYPE_REQUEST_FROM_UE;
+        f->ue.nas_eps.type = MME_EPS_TYPE_DETACH_REQUEST_FROM_UE;
+        f->ue.nas_eps.detach.value =
+            OGS_NAS_DETACH_TYPE_FROM_UE_COMBINED_EPS_IMSI_DETACH;
+        f->ue.nas_eps.detach.switch_off = 0;
+        /* EMM sets this after sending the SGs indication. */
+        f->ue.sgs_detach_ack_pending =
+            MME_DETACH_ACCEPT_WAITS_FOR_SGS_ACK(&f->ue);
+        ABTS_TRUE(tc, f->ue.sgs_detach_ack_pending);
+
+        mme_send_delete_session_or_detach(&f->enb, &f->ue);
+        ABTS_INT_EQUAL(tc, 1, f->deletes);
+        ABTS_TRUE(tc, f->ue.detach_session_delete_pending);
+
+        if (order == ACK_FIRST)
+            mme_send_detach_accept_on_sgs_ack(&f->ue);
+        delete_response_action(0, OGS_GTP_DELETE_SEND_DETACH_ACCEPT);
+        delete_response_action(1, OGS_GTP_DELETE_SEND_DETACH_ACCEPT);
+        ABTS_TRUE(tc, !f->ue.detach_session_delete_pending);
+
+        if (order == ACK_FIRST) {
+            ABTS_INT_EQUAL(tc, 1, f->detach_accepts);
+        } else {
+            /* TS 29.118 5.5.2.2: Detach Accept waits for the ACK. */
+            ABTS_INT_EQUAL(tc, 0, f->detach_accepts);
+
+            /* A new Attach replaces the Detach. The late ACK must not
+             * send Detach Accept on its connection (#5331). */
+            if (order == ACK_AFTER_NEW_ATTACH)
+                f->ue.nas_eps.type = MME_EPS_TYPE_ATTACH_REQUEST;
+            mme_send_detach_accept_on_sgs_ack(&f->ue);
+            ABTS_INT_EQUAL(tc, order == ACK_LAST, f->detach_accepts);
+        }
+        ABTS_TRUE(tc, !f->ue.sgs_detach_ack_pending);
+        fixture_final();
+    }
 }
 
 static void last_delete_continues_attach(abts_case *tc, void *data)
@@ -859,6 +968,11 @@ static void delete_timeout_cancels_attach(abts_case *tc, void *data)
                 xact.delete_action = update_location ?
                     OGS_GTP_DELETE_SEND_UPDATE_LOCATION_REQUEST :
                     OGS_GTP_DELETE_SEND_DETACH_ACCEPT;
+                /* A late Detach timeout must clear only the Detach flags. */
+                if (!update_location) {
+                    f->ue.detach_session_delete_pending = true;
+                    f->ue.sgs_detach_ack_pending = true;
+                }
                 if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
                     ogs_log_set_domain_level(__emm_log_domain, OGS_LOG_FATAL);
                 attach_gtp_timeout(&xact, OGS_UINT_TO_POINTER(f->sess[0].id));
@@ -885,6 +999,11 @@ static void delete_timeout_cancels_attach(abts_case *tc, void *data)
                 } else {
                     /* Other actions do not cancel the Attach continuation. */
                     ABTS_TRUE(tc, f->ue.attach_session_delete_pending);
+                    ABTS_TRUE(tc, !f->ue.detach_session_delete_pending);
+                    /* A late SGs ACK must not replace UE_CONTEXT_REMOVE. */
+                    ABTS_TRUE(tc, !f->ue.sgs_detach_ack_pending);
+                    mme_send_detach_accept_on_sgs_ack(&f->ue);
+                    ABTS_INT_EQUAL(tc, 0, f->detach_accepts);
                 }
                 fixture_final();
             }
@@ -1141,6 +1260,10 @@ static void detach_uses_current_ksi(abts_case *tc, void *data)
                         cases[i].tsc, cases[i].ksi);
                 ogs_log_set_domain_level(__emm_log_domain, level);
                 ABTS_INT_EQUAL(tc, cases[i].accepted, f->deletes);
+                /* Detach must stay pending across the state transition. */
+                ABTS_INT_EQUAL(tc, cases[i].accepted,
+                        f->ue.detach_session_delete_pending);
+                ABTS_TRUE(tc, !f->ue.attach_session_delete_pending);
                 ABTS_INT_EQUAL(tc, 0, f->rejects);
                 ABTS_INT_EQUAL(tc, 0, f->ue.nas_eps.mme.tsc);
                 ABTS_INT_EQUAL(tc, 5, f->ue.nas_eps.mme.ksi);
@@ -1233,6 +1356,8 @@ abts_suite *test_mme_attach(abts_suite *suite)
     abts_run_test(suite, authenticated_session_delete, NULL);
     abts_run_test(suite, verified_attach, NULL);
     abts_run_test(suite, unverified_detach_during_attach, NULL);
+    abts_run_test(suite, sgs_detach_deletes_sessions_at_once, NULL);
+    abts_run_test(suite, combined_detach_waits_for_sgs_ack, NULL);
     abts_run_test(suite, last_delete_continues_attach, NULL);
     abts_run_test(suite, eir_policy_completes_attach, NULL);
     abts_run_test(suite, delete_timeout_cancels_attach, NULL);

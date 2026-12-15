@@ -546,11 +546,40 @@ void sgsap_handle_detach_ack(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
 
     ogs_debug("    IMSI[%s]", mme_ue->imsi_bcd);
 
-    enb_ue = enb_ue_find_by_id(mme_ue->enb_ue_id);
-    if (enb_ue)
-        mme_send_delete_session_or_detach(enb_ue, mme_ue);
-    else
-        ogs_error("ENB-S1 Context has already been removed");
+    switch (mme_ue->detach_type) {
+    case MME_DETACH_TYPE_REQUEST_FROM_UE:
+        /*
+         * TS 23.272 5.3.1: a UE-initiated Detach continues as specified in
+         * TS 23.401 while the MME informs the VLR. EMM has already started
+         * deleting the sessions. Starting the deletion here would be too
+         * late (#5331): a new Attach may have started in the meantime.
+         *
+         * Only SGsAP-IMSI-DETACH-ACK can release a waiting Detach Accept
+         * (TS 29.118 5.5.2.2). An EPS-DETACH-ACK may be a late reply to
+         * an earlier EPS detach of the same UE.
+         */
+        if (type == SGSAP_EPS_DETACH_ACK) {
+            ogs_info("[%s] SGs EPS Detach ACK", mme_ue->imsi_bcd);
+            break;
+        }
+        mme_send_detach_accept_on_sgs_ack(mme_ue);
+        break;
+    case MME_DETACH_TYPE_HSS_EXPLICIT:
+    case MME_DETACH_TYPE_HSS_IMPLICIT:
+    case MME_DETACH_TYPE_MME_IMPLICIT:
+        enb_ue = enb_ue_find_by_id(mme_ue->enb_ue_id);
+        if (enb_ue)
+            mme_send_delete_session_or_detach(enb_ue, mme_ue);
+        else
+            ogs_error("ENB-S1 Context has already been removed");
+        break;
+    default:
+        /* No Detach is waiting for this ACK. Passing it on would reach
+         * ogs_assert_if_reached() in mme_send_delete_session_or_detach(). */
+        ogs_warn("[%s] Ignore SGs Detach ACK [Detach-Type:%d]",
+                mme_ue->imsi_bcd, mme_ue->detach_type);
+        break;
+    }
 }
 
 void sgsap_handle_paging_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)

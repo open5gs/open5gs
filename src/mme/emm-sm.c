@@ -534,9 +534,17 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
                 mme_gtp_send_delete_all_sessions(enb_ue, mme_ue,
                     OGS_GTP_DELETE_HANDLE_PDN_CONNECTIVITY_REQUEST);
 
-                if (!MME_SESSION_RELEASE_PENDING(mme_ue) &&
-                    mme_ue_xact_count(mme_ue, OGS_GTP_LOCAL_ORIGINATOR) ==
+                if (mme_ue_xact_count(mme_ue, OGS_GTP_LOCAL_ORIGINATOR) !=
                         xact_count) {
+                    /*
+                     * Hold other NAS messages until the old sessions are
+                     * deleted, as for an authenticated Attach. Otherwise
+                     * a Detach Request deletes the same sessions again and
+                     * the Detach waits for a response that finds no
+                     * session (#5331).
+                     */
+                    mme_ue->attach_session_delete_pending = true;
+                } else if (!MME_SESSION_RELEASE_PENDING(mme_ue)) {
                     rv = nas_eps_send_emm_to_esm(mme_ue,
                             &mme_ue->pdn_connectivity_request);
                     if (rv != OGS_OK) {
@@ -1022,11 +1030,15 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
              */
             CLEAR_S1_CONTEXT(mme_ue);
 
+            /* Delete sessions without waiting for the SGs ACK (#5331).
+             * Only Detach Accept may wait for it. */
+            mme_ue->sgs_detach_ack_pending = false;
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
                 ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
-            } else {
-                mme_send_delete_session_or_detach(enb_ue, mme_ue);
+                mme_ue->sgs_detach_ack_pending =
+                    MME_DETACH_ACCEPT_WAITS_FOR_SGS_ACK(mme_ue);
             }
+            mme_send_delete_session_or_detach(enb_ue, mme_ue);
 
             OGS_FSM_TRAN(s, &emm_state_de_registered);
             break;
@@ -1370,11 +1382,15 @@ void emm_state_authentication(ogs_fsm_t *s, mme_event_t *e)
              */
             CLEAR_S1_CONTEXT(mme_ue);
 
+            /* Delete sessions without waiting for the SGs ACK (#5331).
+             * Only Detach Accept may wait for it. */
+            mme_ue->sgs_detach_ack_pending = false;
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
                 ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
-            } else {
-                mme_send_delete_session_or_detach(enb_ue, mme_ue);
+                mme_ue->sgs_detach_ack_pending =
+                    MME_DETACH_ACCEPT_WAITS_FOR_SGS_ACK(mme_ue);
             }
+            mme_send_delete_session_or_detach(enb_ue, mme_ue);
 
             OGS_FSM_TRAN(s, &emm_state_de_registered);
             break;
@@ -1673,11 +1689,15 @@ void emm_state_security_mode(ogs_fsm_t *s, mme_event_t *e)
              */
             CLEAR_S1_CONTEXT(mme_ue);
 
+            /* Delete sessions without waiting for the SGs ACK (#5331).
+             * Only Detach Accept may wait for it. */
+            mme_ue->sgs_detach_ack_pending = false;
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
                 ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
-            } else {
-                mme_send_delete_session_or_detach(enb_ue, mme_ue);
+                mme_ue->sgs_detach_ack_pending =
+                    MME_DETACH_ACCEPT_WAITS_FOR_SGS_ACK(mme_ue);
             }
+            mme_send_delete_session_or_detach(enb_ue, mme_ue);
 
             OGS_FSM_TRAN(s, &emm_state_de_registered);
             break;
@@ -1973,11 +1993,15 @@ void emm_state_initial_context_setup(ogs_fsm_t *s, mme_event_t *e)
              */
             CLEAR_S1_CONTEXT(mme_ue);
 
+            /* Delete sessions without waiting for the SGs ACK (#5331).
+             * Only Detach Accept may wait for it. */
+            mme_ue->sgs_detach_ack_pending = false;
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
                 ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
-            } else {
-                mme_send_delete_session_or_detach(enb_ue, mme_ue);
+                mme_ue->sgs_detach_ack_pending =
+                    MME_DETACH_ACCEPT_WAITS_FOR_SGS_ACK(mme_ue);
             }
+            mme_send_delete_session_or_detach(enb_ue, mme_ue);
 
             OGS_FSM_TRAN(s, &emm_state_de_registered);
             break;
@@ -2193,9 +2217,17 @@ void emm_state_exception(ogs_fsm_t *s, mme_event_t *e)
                 mme_gtp_send_delete_all_sessions(enb_ue, mme_ue,
                     OGS_GTP_DELETE_HANDLE_PDN_CONNECTIVITY_REQUEST);
 
-                if (!MME_SESSION_RELEASE_PENDING(mme_ue) &&
-                    mme_ue_xact_count(mme_ue, OGS_GTP_LOCAL_ORIGINATOR) ==
+                if (mme_ue_xact_count(mme_ue, OGS_GTP_LOCAL_ORIGINATOR) !=
                         xact_count) {
+                    /*
+                     * Hold other NAS messages until the old sessions are
+                     * deleted, as for an authenticated Attach. Otherwise
+                     * a Detach Request deletes the same sessions again and
+                     * the Detach waits for a response that finds no
+                     * session (#5331).
+                     */
+                    mme_ue->attach_session_delete_pending = true;
+                } else if (!MME_SESSION_RELEASE_PENDING(mme_ue)) {
                     rv = nas_eps_send_emm_to_esm(mme_ue,
                             &mme_ue->pdn_connectivity_request);
                     if (rv != OGS_OK) {
