@@ -550,6 +550,32 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
                         e->h.sbi.data =
                             OGS_UINT_TO_POINTER(OGS_INVALID_POOL_ID);
 
+                    /*
+                     * [Issue #5318]
+                     *
+                     * The resource in the response URI selects this branch,
+                     * not the transaction. UE and session pool IDs both
+                     * start at 1, so looking up the owner ID in the wrong
+                     * pool can find an unrelated context, and
+                     * ogs_sbi_xact_remove() would then unlink the
+                     * transaction from an owner that may already be freed
+                     * or reused by another context. Check the owner type
+                     * first, as the CLIENT_WAIT timeout path does.
+                     *
+                     * On mismatch, drop only the response and leave the
+                     * transaction to its owner. Its t_response timer is
+                     * still running, so the CLIENT_WAIT timeout path
+                     * releases it by sbi_object_type, or frees it if the
+                     * owner has been removed.
+                     */
+                    if (sbi_xact->sbi_object_type != OGS_SBI_OBJ_UE_TYPE) {
+                        ogs_error("[%s] Response for non-UE transaction "
+                                "[xact:%d,type:%d]",
+                                message.h.service.name,
+                                sbi_xact_id, sbi_xact->sbi_object_type);
+                        break;
+                    }
+
                     pcf_ue_am = pcf_ue_am_find_by_id(pcf_ue_am_id);
                     if (!pcf_ue_am) {
                         ogs_error("UE(pcf_ue_am) Context "
@@ -601,6 +627,15 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
                     else
                         e->h.sbi.data =
                             OGS_UINT_TO_POINTER(OGS_INVALID_POOL_ID);
+
+                    /* [Issue #5318] See the owner type check for AM_DATA. */
+                    if (sbi_xact->sbi_object_type != OGS_SBI_OBJ_SESS_TYPE) {
+                        ogs_error("[%s] Response for non-session transaction "
+                                "[xact:%d,type:%d]",
+                                message.h.service.name,
+                                sbi_xact_id, sbi_xact->sbi_object_type);
+                        break;
+                    }
 
                     sess = pcf_sess_find_by_id(sess_id);
                     if (!sess) {
@@ -672,6 +707,15 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
                 else
                     e->h.sbi.data =
                         OGS_UINT_TO_POINTER(OGS_INVALID_POOL_ID);
+
+                /* [Issue #5318] See the owner type check for AM_DATA. */
+                if (sbi_xact->sbi_object_type != OGS_SBI_OBJ_SESS_TYPE) {
+                    ogs_error("[%s] Response for non-session transaction "
+                            "[xact:%d,type:%d]",
+                            message.h.service.name,
+                            sbi_xact_id, sbi_xact->sbi_object_type);
+                    break;
+                }
 
                 sess = pcf_sess_find_by_id(sess_id);
                 if (!sess) {
