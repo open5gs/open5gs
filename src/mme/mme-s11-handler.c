@@ -927,6 +927,18 @@ void mme_s11_handle_delete_session_response(
          * MME Initiated detach. S1 will be cleared after receipt
          * of the detach accept from UE */
     } else if (action == OGS_GTP_DELETE_SEND_UPDATE_LOCATION_REQUEST) {
+        /*
+         * Send Update Location only if the Attach still waits for this
+         * deletion (#5334):
+         * - attach_session_delete_pending is cleared by a GTP timeout.
+         * - nas_eps.type changes from ATTACH_REQUEST when a Cancel
+         *   Location (subscription withdrawal) starts network Detach.
+         *   The flag stays set in that case, because the Detach reuses
+         *   these requests and must still block a new Attach until the
+         *   last response. So the NAS type tells the Detach apart.
+         * - The state and serving eNB-UE check that no other procedure
+         *   or S1 connection has replaced this Attach.
+         */
         bool continue_attach = mme_ue->attach_session_delete_pending &&
             mme_ue->nas_eps.type == MME_EPS_TYPE_ATTACH_REQUEST &&
             OGS_FSM_CHECK(&mme_ue->sm, emm_state_initial_context_setup) &&
@@ -996,18 +1008,40 @@ void mme_s11_handle_delete_session_response(
 
     } else if (action == OGS_GTP_DELETE_HANDLE_PDN_CONNECTIVITY_REQUEST) {
         if (mme_sess_count(mme_ue) == 1) /* Last Session */ {
+            /*
+             * Resume PDN connectivity only if the Attach still waits for
+             * this deletion. Use the same conditions as UPDATE_LOCATION
+             * above (#5334):
+             * - attach_session_delete_pending is cleared by a GTP timeout.
+             * - nas_eps.type changes from ATTACH_REQUEST when a Cancel
+             *   Location (subscription withdrawal) starts network Detach.
+             *   The flag stays set until this last response so that a new
+             *   Attach is blocked meanwhile. Only the NAS type shows that
+             *   the Attach was replaced by the Detach.
+             * - The eNB can release the S1 connection meanwhile, e.g. on
+             *   radio link failure. The UE stays in initial_context_setup
+             *   without an S1 connection, and Attach Accept could not be
+             *   delivered after the ESM procedure.
+             */
+            bool continue_attach = mme_ue->attach_session_delete_pending &&
+                mme_ue->nas_eps.type == MME_EPS_TYPE_ATTACH_REQUEST &&
+                OGS_FSM_CHECK(&mme_ue->sm, emm_state_initial_context_setup) &&
+                enb_ue && ENB_UE_IS_SERVING(mme_ue, enb_ue);
+
             /* Clear it first. Otherwise the ESM message queued below
              * is dropped in mme_state_operational(). */
             mme_ue->attach_session_delete_pending = false;
-            rv = nas_eps_send_emm_to_esm(mme_ue,
-                    &mme_ue->pdn_connectivity_request);
-            if (rv != OGS_OK) {
-                ogs_error("nas_eps_send_emm_to_esm() failed");
-                r = nas_eps_send_attach_reject(enb_ue, mme_ue,
-                        OGS_NAS_EMM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED,
-                        OGS_NAS_ESM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+            if (continue_attach) {
+                rv = nas_eps_send_emm_to_esm(mme_ue,
+                        &mme_ue->pdn_connectivity_request);
+                if (rv != OGS_OK) {
+                    ogs_error("nas_eps_send_emm_to_esm() failed");
+                    r = nas_eps_send_attach_reject(enb_ue, mme_ue,
+                            OGS_NAS_EMM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED,
+                            OGS_NAS_ESM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED);
+                    ogs_expect(r == OGS_OK);
+                    ogs_assert(r != OGS_ERROR);
+                }
             }
         }
 
