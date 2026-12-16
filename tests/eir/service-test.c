@@ -269,6 +269,22 @@ static bool wait_ready(void)
     return false;
 }
 
+static bool reset_service_fixture(abts_case *tc)
+{
+    bson_error_t error;
+    bson_t query;
+    bool removed;
+
+    bson_init(&query);
+    BSON_APPEND_UTF8(&query, "pei", SERVICE_PEI);
+    removed = mongoc_collection_delete_many(ogs_mongoc()->collection.eir,
+            &query, NULL, NULL, &error);
+    bson_destroy(&query);
+    if (!removed)
+        ABTS_FAIL(tc, error.message);
+    return removed;
+}
+
 /* Direct SBI checks belong only to the selected service test. */
 static void service_setup(abts_case *tc, void *data)
 {
@@ -279,6 +295,10 @@ static void service_setup(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, eir_uri);
     ABTS_PTR_NOTNULL(tc, nrf_uri);
     if (!eir_uri || !nrf_uri)
+        return;
+
+    /* A stale invalid fixture makes the readiness probe return HTTP 500. */
+    if (!reset_service_fixture(tc))
         return;
 
     *ready = wait_ready();
@@ -350,26 +370,19 @@ static void service_request(abts_case *tc, void *data)
 {
     const service_case_t *test = data;
     mongoc_collection_t *collection = ogs_mongoc()->collection.eir;
-    bson_t query, record, owned;
+    bson_t record, owned;
     bson_t *insert_opts = NULL;
     bson_oid_t oid;
     bson_error_t error;
-    bool removed, inserted = false, received;
+    bool inserted = false, received;
     http_result_t result;
     const char *expected_content_type;
     cJSON *document, *status;
 
     ogs_debug("EIR HTTP/2: %s", test->name);
-    bson_init(&query);
-    BSON_APPEND_UTF8(&query, "pei", SERVICE_PEI);
     /* Reset this case's PEI even when the case expects no equipment record. */
-    removed = mongoc_collection_delete_many(
-            collection, &query, NULL, NULL, &error);
-    bson_destroy(&query);
-    if (!removed) {
-        ABTS_FAIL(tc, error.message);
+    if (!reset_service_fixture(tc))
         return;
-    }
 
     bson_oid_init(&oid, NULL);
     bson_init(&owned);

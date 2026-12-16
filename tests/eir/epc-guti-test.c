@@ -5,6 +5,8 @@
 #include <poll.h>
 #include <sys/time.h>
 
+#define EPC_GUTI_TEST_PEI "imeisv-8665070400405308"
+
 typedef enum {
     BAD_RES,
     AUTH_FAILURE,
@@ -385,11 +387,27 @@ static bool release_ue(abts_case *tc, ogs_socknode_t *s1ap, test_ue_t *ue)
     return false;
 }
 
+static bool equipment_begin(abts_case *tc)
+{
+    bson_error_t error;
+    bson_t *query = BCON_NEW("pei", BCON_UTF8(EPC_GUTI_TEST_PEI),
+            "supi", BCON_NULL);
+    bool removed;
+
+    /* Recover this suite's generic record, including legacy rows without SUPI. */
+    removed = mongoc_collection_delete_many(ogs_mongoc()->collection.eir,
+            query, NULL, NULL, &error);
+    bson_destroy(query);
+    if (!removed)
+        ABTS_FAIL(tc, error.message);
+    return removed;
+}
+
 static bool equipment_record(abts_case *tc, bson_oid_t *id, const char *status)
 {
     bson_error_t error;
     bson_t *query = BCON_NEW("_id", BCON_OID(id));
-    bson_t *doc = BCON_NEW("$set", "{", "pei", BCON_UTF8("imeisv-8665070400405308"),
+    bson_t *doc = BCON_NEW("$set", "{", "pei", BCON_UTF8(EPC_GUTI_TEST_PEI),
             "status", BCON_UTF8(status), "}");
     bson_t *opts = BCON_NEW("upsert", BCON_BOOL(true));
     bool rv = mongoc_collection_update_one(ogs_mongoc()->collection.eir,
@@ -422,6 +440,9 @@ static void test_epc_case(abts_case *tc, void *data)
     struct timeval timeout = { 5, 0 };
 #endif
 
+    if (!equipment_begin(tc))
+        return;
+
     ogs_snprintf(imsi, sizeof(imsi), "374600009%u", index);
     victim = new_ue(imsi);
     if (test_db_insert_subscriber(victim, pdns == 2 ?
@@ -431,9 +452,9 @@ static void test_epc_case(abts_case *tc, void *data)
     }
     subscriber = true;
     bson_oid_init(&equipment_id, NULL);
+    equipment = true;
     if (!equipment_record(tc, &equipment_id, "WHITELISTED"))
         goto cleanup;
-    equipment = true;
     s1ap = tests1ap_client(AF_INET);
     gtpu = test_gtpu_server(1, AF_INET);
     ABTS_PTR_NOTNULL(tc, s1ap);
