@@ -2001,6 +2001,11 @@ void ogs_sbi_nf_info_remove(ogs_list_t *list, ogs_sbi_nf_info_t *nf_info)
     case OpenAPI_nf_type_SMF:
         smf_info_free(&nf_info->smf);
         break;
+    case OpenAPI_nf_type_UPF:
+        if (nf_info->upf.key)
+            ogs_free(nf_info->upf.key);
+        OpenAPI_upf_info_free(nf_info->upf.info);
+        break;
     case OpenAPI_nf_type_SCP:
         scp_info_free(&nf_info->scp);
         break;

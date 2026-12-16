@@ -27,6 +27,7 @@ testunit_unit_sources = files('''
     sbi-server-test.c
     security-test.c
     nrf-discovery-test.c
+    nrf-upf-info-test.c
     nrf-timer-test.c
     nnrf-subscription-test.c
     crash-test.c

@@ -384,6 +384,19 @@ OpenAPI_nf_profile_t *ogs_nnrf_nfm_build_nf_profile(
 
             OpenAPI_list_add(InfoList, InfoMap);
 
+        } else if (nf_info->nf_type == OpenAPI_nf_type_UPF) {
+            /* Borrow the stored UPF information while building the profile. */
+            if (nf_info->upf.key) {
+                if (!NFProfile->upf_info_list)
+                    NFProfile->upf_info_list = OpenAPI_list_create();
+
+                InfoMap = OpenAPI_map_create(
+                        nf_info->upf.key, nf_info->upf.info);
+                OpenAPI_list_add(NFProfile->upf_info_list, InfoMap);
+            } else {
+                NFProfile->upf_info = nf_info->upf.info;
+            }
+
         } else if (nf_info->nf_type == OpenAPI_nf_type_SCP) {
 
             /* SCP info will be skipped here first and dealt with below. */
@@ -537,6 +550,11 @@ void ogs_nnrf_nfm_free_nf_profile(OpenAPI_nf_profile_t *NFProfile)
 
     if (NFProfile->amf_info)
         free_amf_info(NFProfile->amf_info);
+
+    /* UPF information and map keys are owned by the NF instance. */
+    OpenAPI_list_for_each(NFProfile->upf_info_list, node)
+        ogs_free(node->data);
+    OpenAPI_list_free(NFProfile->upf_info_list);
 
     if (NFProfile->scp_info)
         free_scp_info(NFProfile->scp_info);

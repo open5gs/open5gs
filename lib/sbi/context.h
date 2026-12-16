@@ -465,6 +465,10 @@ typedef struct ogs_sbi_nf_info_s {
     OpenAPI_nf_type_e nf_type;
     union {
         ogs_sbi_smf_info_t smf;
+        struct {
+            char *key;
+            OpenAPI_upf_info_t *info;
+        } upf;
         ogs_sbi_amf_info_t amf;
         ogs_sbi_scp_info_t scp;
         ogs_sbi_sepp_info_t sepp;

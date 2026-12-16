@@ -72,6 +72,37 @@ void ogs_nnrf_nfm_handle_nf_register(
     }
 }
 
+static bool handle_upf_info(
+        ogs_sbi_nf_instance_t *nf_instance,
+        OpenAPI_upf_info_t *UpfInfo, const char *key)
+{
+    ogs_sbi_nf_info_t *nf_info = NULL;
+
+    if (!UpfInfo)
+        return false;
+
+    nf_info = ogs_sbi_nf_info_add(
+            &nf_instance->nf_info_list, OpenAPI_nf_type_UPF);
+    if (!nf_info)
+        return false;
+
+    nf_info->upf.info = OpenAPI_upf_info_copy(NULL, UpfInfo);
+    if (!nf_info->upf.info)
+        goto cleanup;
+
+    if (key) {
+        nf_info->upf.key = ogs_strdup(key);
+        if (!nf_info->upf.key)
+            goto cleanup;
+    }
+
+    return true;
+
+cleanup:
+    ogs_sbi_nf_info_remove(&nf_instance->nf_info_list, nf_info);
+    return false;
+}
+
 bool ogs_nnrf_nfm_handle_nf_profile(
         ogs_sbi_nf_instance_t *nf_instance, OpenAPI_nf_profile_t *NFProfile)
 {
@@ -333,6 +364,21 @@ bool ogs_nnrf_nfm_handle_nf_profile(
                 handle_amf_info(nf_instance, AmfInfoMap->value) == false)
             return false;
     }
+    if (NFProfile->nf_type == OpenAPI_nf_type_UPF) {
+        if (NFProfile->upf_info &&
+                !handle_upf_info(nf_instance, NFProfile->upf_info, NULL))
+            return false;
+
+        OpenAPI_list_for_each(NFProfile->upf_info_list, node) {
+            OpenAPI_map_t *UpfInfoMap = node->data;
+            if (!UpfInfoMap || !UpfInfoMap->key || !UpfInfoMap->value)
+                return false;
+            if (!handle_upf_info(nf_instance,
+                        UpfInfoMap->value, UpfInfoMap->key))
+                return false;
+        }
+    }
+
     if (NFProfile->scp_info &&
             handle_scp_info(nf_instance, NFProfile->scp_info) == false)
         return false;
