@@ -41,6 +41,7 @@ static struct {
     int xacts;
     int pages, modifies;
     int setups, tau_accepts, csfb, sgs_detaches, detach_accepts;
+    int detach_requests, pdn_requests;
     uint8_t air_tsc, air_ksi;
     uint8_t reject_cause;
     uint32_t m_tmsi;
@@ -137,6 +138,11 @@ static int attach_sgs_detach(mme_ue_t *ue)
 { f->sgs_detaches++; return OGS_OK; }
 static int attach_detach_accept(mme_ue_t *ue)
 { f->detach_accepts++; return OGS_OK; }
+static int attach_send_detach_request(mme_ue_t *ue)
+{ f->detach_requests++; return OGS_OK; }
+static int attach_pdn_request(mme_ue_t *ue,
+        ogs_nas_esm_message_container_t *container)
+{ f->pdn_requests++; return OGS_OK; }
 void attach_continue(enb_ue_t *, mme_ue_t *);
 void attach_tau_accept(enb_ue_t *, mme_ue_t *);
 void attach_delete_or_detach(enb_ue_t *, mme_ue_t *);
@@ -213,6 +219,19 @@ void emm_state_exception(ogs_fsm_t *, mme_event_t *);
 #define mme_send_delete_session_or_tau_accept attach_delete_or_tau
 #define mme_send_detach_accept_on_sgs_ack attach_sgs_detach_ack
 #include "../../src/mme/mme-path.c"
+
+/* Run the real Cancel Location handler with the same lookups and stubs. */
+#define nas_eps_send_detach_request attach_send_detach_request
+#define mme_s6a_handle_aia attach_aia
+#define mme_s6a_handle_ula attach_ula
+#define mme_s6a_handle_pua attach_pua
+#define mme_s6a_handle_idr attach_idr
+#define mme_s6a_handle_clr attach_clr
+#undef MME_S6A_HANDLER_H
+#include "mme/mme-s6a-handler.h"
+#include "../../src/mme/mme-s6a-handler.c"
+#undef nas_eps_send_detach_request
+
 #define mme_sess_find_by_id attach_sess
 #define sgw_ue_find_by_id attach_sgw
 #define ogs_gtp_xact_commit attach_commit
@@ -230,7 +249,9 @@ void emm_state_exception(ogs_fsm_t *, mme_event_t *);
 #define mme_s11_handle_create_indirect_data_forwarding_tunnel_response attach_create_tunnel_response
 #define mme_s11_handle_delete_indirect_data_forwarding_tunnel_response attach_delete_tunnel_response
 #define mme_s11_handle_bearer_resource_failure_indication attach_bearer_failure
+#define nas_eps_send_emm_to_esm attach_pdn_request
 #include "../../src/mme/mme-s11-handler.c"
+#undef nas_eps_send_emm_to_esm
 
 /* Keep the EIR completion/reject decisions real, including retained-session
  * cleanup. The outbound ECR is still intercepted at the FSM boundary. */
@@ -691,6 +712,73 @@ static void delete_response(int session)
 {
     delete_response_action(session,
             OGS_GTP_DELETE_SEND_UPDATE_LOCATION_REQUEST);
+}
+
+/*
+ * A verified Attach resumes PDN connectivity on the last Delete Session
+ * Response, but not once the eNB has released its S1 connection (#5334).
+ */
+static void last_delete_resumes_pdn(abts_case *tc, void *data)
+{
+    int released;
+
+    for (released = 0; released < 2; released++) {
+        fixture_init(true);
+        dispatch(OGS_NAS_EPS_ATTACH_REQUEST, 1, false);
+        ABTS_TRUE(tc, f->ue.attach_session_delete_pending);
+        ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm,
+                    emm_state_initial_context_setup));
+
+        delete_response_action(1, f->delete_action);
+        ABTS_INT_EQUAL(tc, 0, f->pdn_requests);
+        ABTS_TRUE(tc, f->ue.attach_session_delete_pending);
+        if (released)
+            f->enb.ue_ctx_rel_action = S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE;
+        delete_response_action(0, f->delete_action);
+        ABTS_INT_EQUAL(tc, 0, mme_sess_count(&f->ue));
+        ABTS_TRUE(tc, !f->ue.attach_session_delete_pending);
+        ABTS_INT_EQUAL(tc, !released, f->pdn_requests);
+        fixture_final();
+    }
+}
+
+/*
+ * Subscription withdrawal while Attach deletes its old sessions (#5334).
+ * Reuse the Attach requests and keep the flag until the last response,
+ * so that no new Attach can delete the same sessions meanwhile. Neither
+ * Update Location nor PDN connectivity may resume.
+ */
+static void withdrawal_during_attach(abts_case *tc, void *data)
+{
+    ogs_diam_s6a_message_t clr = {0};
+    int verified;
+
+    clr.clr_message.cancellation_type =
+        OGS_DIAM_S6A_CT_SUBSCRIPTION_WITHDRAWAL;
+    for (verified = 0; verified < 2; verified++) {
+        fixture_init(true);
+        dispatch(OGS_NAS_EPS_ATTACH_REQUEST, verified, false);
+        if (!verified) {
+            authenticate();
+            dispatch(OGS_NAS_EPS_SECURITY_MODE_COMPLETE, 1, false);
+        }
+        ABTS_TRUE(tc, f->ue.attach_session_delete_pending);
+        ABTS_INT_EQUAL(tc, 1, f->deletes);
+
+        attach_clr(&f->ue, &clr);
+        ABTS_INT_EQUAL(tc, 1, f->detach_requests);
+        ABTS_INT_EQUAL(tc, 1, f->deletes);
+        ABTS_TRUE(tc, f->ue.attach_session_delete_pending);
+
+        delete_response_action(0, f->delete_action);
+        ABTS_TRUE(tc, f->ue.attach_session_delete_pending);
+        delete_response_action(1, f->delete_action);
+        ABTS_INT_EQUAL(tc, 0, mme_sess_count(&f->ue));
+        ABTS_TRUE(tc, !f->ue.attach_session_delete_pending);
+        ABTS_INT_EQUAL(tc, 0, f->continuation);
+        ABTS_INT_EQUAL(tc, 0, f->pdn_requests);
+        fixture_final();
+    }
 }
 
 static void sgs_detach_deletes_sessions_at_once(abts_case *tc, void *data)
@@ -1356,6 +1444,8 @@ abts_suite *test_mme_attach(abts_suite *suite)
     abts_run_test(suite, authenticated_session_delete, NULL);
     abts_run_test(suite, verified_attach, NULL);
     abts_run_test(suite, unverified_detach_during_attach, NULL);
+    abts_run_test(suite, last_delete_resumes_pdn, NULL);
+    abts_run_test(suite, withdrawal_during_attach, NULL);
     abts_run_test(suite, sgs_detach_deletes_sessions_at_once, NULL);
     abts_run_test(suite, combined_detach_waits_for_sgs_ack, NULL);
     abts_run_test(suite, last_delete_continues_attach, NULL);

@@ -87,6 +87,48 @@ void mme_send_delete_session_or_detach(enb_ue_t *enb_ue, mme_ue_t *mme_ue)
      */
     case MME_DETACH_TYPE_HSS_EXPLICIT:
         ogs_debug("Explicit HSS Detach");
+        /*
+         * Subscription withdrawal (Cancel Location) during an Attach that
+         * is still deleting the sessions of the previous registration
+         * (#5334):
+         *
+         *   UE               MME                          SGW      HSS
+         *   |-- Attach ----->|                             |        |
+         *   |                |-- Delete Session Request -->|        |
+         *   |                |   (UPDATE_LOCATION or       |        |
+         *   |                |    HANDLE_PDN_CONNECTIVITY) |        |
+         *   |                |   attach_session_delete_pending = true
+         *   |                |<----------- Cancel Location ---------|
+         *   |<-- Detach -----|   nas_eps.type = DETACH_REQUEST_TO_UE
+         *   |    Request     |                             |        |
+         *   |                |<-- Delete Session Response -|        |
+         *   |                |   last response: clear the flag and
+         *   |                |   do not resume the Attach
+         *
+         * This function is called from mme_s6a_handle_clr(), or from
+         * sgsap_handle_detach_ack() when the UE is also registered in a
+         * VLR. In both cases the Attach has already requested deletion
+         * of every session, so do not send a second request.
+         *
+         * A second NO_ACTION request for the same session would race with
+         * the Attach request. If its response came first, it would remove
+         * the session, and the Attach response would find no session and
+         * return without clearing attach_session_delete_pending. Then
+         * every later Attach would be released in prepare_s1_binding().
+         *
+         * Clearing the flag here instead would not work either. A new
+         * Attach could then pass prepare_s1_binding() and delete the same
+         * sessions again while the SGW is still deleting them.
+         *
+         * So keep the flag until the last Attach response. Its handler
+         * clears the flag and resumes neither Update Location nor PDN
+         * connectivity, because nas_eps.type is no longer ATTACH_REQUEST.
+         */
+        if (mme_ue->attach_session_delete_pending) {
+            ogs_warn("[%s] Subscription withdrawn while deleting "
+                    "old Attach sessions", mme_ue->imsi_bcd);
+            break;
+        }
         mme_gtp_send_delete_all_sessions(
                 enb_ue, mme_ue, OGS_GTP_DELETE_NO_ACTION);
         break;

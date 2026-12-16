@@ -4805,6 +4805,7 @@ int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
     sgw_ue_t *sgw_ue = NULL, *old_sgw_ue = NULL;
     uint16_t target_bitmap_before = 0;
     bool target_had_imsi = false;
+    bool old_sessions_deleting = false;
     char target_imsi_bcd[OGS_MAX_IMSI_BCD_LEN+1];
     int i;
     ogs_assert(mme_ue && imsi_bcd);
@@ -4907,6 +4908,27 @@ int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
                 old_mme_ue->enb_ue_id = OGS_INVALID_POOL_ID;
             }
 
+            /*
+             * The old UE may still be waiting for Delete Session Responses
+             * of a UE-initiated Detach or an Attach (#5334). If the sessions
+             * moved, those responses would act on the new UE: a Detach
+             * response sends Detach Accept and releases the new connection,
+             * and the new Attach deletes the same sessions again and waits
+             * for a response that finds no session.
+             *
+             * The SGW is already deleting them, so drop them with the old
+             * UE and keep its SGW-S11-TEID out of the new UE as well.
+             * The new UE then attaches without old sessions.
+             */
+            if (old_mme_ue->attach_session_delete_pending ||
+                old_mme_ue->detach_session_delete_pending) {
+                ogs_warn("[%s] Old UE is deleting sessions; not moved "
+                        "[old_ue_id:%d, new_ue_id:%d]",
+                        mme_ue->imsi_bcd, old_mme_ue->id, mme_ue->id);
+                old_sessions_deleting = true;
+                mme_sess_remove_all(old_mme_ue);
+            }
+
     /*
      * We should delete the MME-Session Context in the MME-UE Context.
      * Otherwise, all unnecessary SESSIONs remain in SMF/UPF.
@@ -5003,11 +5025,13 @@ int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
             memset(&old_mme_ue->sess_list, 0, sizeof(old_mme_ue->sess_list));
 
             /* Phase-4 : Move sgw_ue->sgw_s11_teid */
-            sgw_ue = sgw_ue_find_by_id(mme_ue->sgw_ue_id);
-            ogs_assert(sgw_ue);
-            old_sgw_ue = sgw_ue_find_by_id(old_mme_ue->sgw_ue_id);
-            ogs_assert(old_sgw_ue);
-            sgw_ue->sgw_s11_teid = old_sgw_ue->sgw_s11_teid;
+            if (!old_sessions_deleting) {
+                sgw_ue = sgw_ue_find_by_id(mme_ue->sgw_ue_id);
+                ogs_assert(sgw_ue);
+                old_sgw_ue = sgw_ue_find_by_id(old_mme_ue->sgw_ue_id);
+                ogs_assert(old_sgw_ue);
+                sgw_ue->sgw_s11_teid = old_sgw_ue->sgw_s11_teid;
+            }
 
             mme_ue_remove(old_mme_ue);
         }
