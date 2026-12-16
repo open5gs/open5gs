@@ -195,7 +195,6 @@ static int ogs_pfcp_check_subnet_overlapping(void)
                     ogs_error("Invalid family in subnet configuration [%d]",
                             subnet->gw.family);
                     rv = OGS_ERROR;
-                    ogs_assert_if_reached();
                 }
             }
         }
@@ -225,7 +224,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
     int idx = 0;
 
     document = ogs_app()->document;
-    ogs_assert(document);
+    if (!document) {
+        ogs_error("Missing PFCP configuration document");
+        return OGS_ERROR;
+    }
 
     rv = ogs_pfcp_context_prepare();
     if (rv != OGS_OK) return rv;
@@ -285,8 +287,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                 } else if (ogs_yaml_iter_type(&server_array) ==
                                     YAML_SCALAR_NODE) {
                                     break;
-                                } else
-                                    ogs_assert_if_reached();
+                                } else {
+                                    ogs_error("Invalid pfcp.server configuration");
+                                    return OGS_ERROR;
+                                }
 
                                 while (ogs_yaml_iter_next(&server_iter)) {
                                     const char *server_key =
@@ -333,8 +337,14 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                     break;
                                             }
 
-                                            ogs_assert(num <
-                                                    OGS_MAX_NUM_OF_HOSTNAME);
+                                            if (num >=
+                                                    OGS_ARRAY_SIZE(hostname)) {
+                                                ogs_error("Too many "
+                                                    "pfcp.server.address entries "
+                                                    "(max %zu)",
+                                                    OGS_ARRAY_SIZE(hostname));
+                                                return OGS_ERROR;
+                                            }
                                             hostname[num++] =
                                                 ogs_yaml_iter_value(
                                                         &hostname_iter);
@@ -361,8 +371,14 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                     break;
                                             }
 
-                                            ogs_assert(num <
-                                                    OGS_MAX_NUM_OF_HOSTNAME);
+                                            if (num_of_advertise >=
+                                                    OGS_ARRAY_SIZE(advertise)) {
+                                                ogs_error("Too many "
+                                                    "pfcp.server.advertise entries "
+                                                    "(max %zu)",
+                                                    OGS_ARRAY_SIZE(advertise));
+                                                return OGS_ERROR;
+                                            }
                                             advertise[num_of_advertise++] =
                                                 ogs_yaml_iter_value(
                                                         &hostname_iter);
@@ -408,7 +424,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                 for (i = 0; i < num; i++) {
                                     rv = ogs_addaddrinfo(&addr,
                                             family, hostname[i], port, 0);
-                                    ogs_assert(rv == OGS_OK);
+                                    if (rv != OGS_OK) {
+                                        if (addr) ogs_freeaddrinfo(addr);
+                                        return OGS_ERROR;
+                                    }
                                 }
 
                                 /* Add each address as a separate socknode */
@@ -443,7 +462,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                 for (i = 0; i < num_of_advertise; i++) {
                                     rv = ogs_addaddrinfo(&addr,
                                             family, advertise[i], port, 0);
-                                    ogs_assert(rv == OGS_OK);
+                                    if (rv != OGS_OK) {
+                                        if (addr) ogs_freeaddrinfo(addr);
+                                        return OGS_ERROR;
+                                    }
                                 }
 
                                 if (addr) {
@@ -478,7 +500,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                 NULL : &self.pfcp_list6,
                                             dev, self.pfcp_port,
                                             is_option ? &option : NULL);
-                                    ogs_assert(rv == OGS_OK);
+                                    if (rv != OGS_OK) {
+                                        ogs_error("Cannot probe PFCP device [%s]", dev);
+                                        return OGS_ERROR;
+                                    }
                                 }
 
                             } while (ogs_yaml_iter_type(&server_array) ==
@@ -532,8 +557,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                     &remote_array) ==
                                                 YAML_SCALAR_NODE) {
                                             break;
-                                        } else
-                                            ogs_assert_if_reached();
+                                        } else {
+                                            ogs_error("Invalid pfcp.client configuration");
+                                            return OGS_ERROR;
+                                        }
 
                                         while (ogs_yaml_iter_next(
                                                     &remote_iter)) {
@@ -590,8 +617,15 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                             break;
                                                     }
 
-                                                    ogs_assert(num <
-                                                    OGS_MAX_NUM_OF_HOSTNAME);
+                                                    if (num >=
+                                                            OGS_ARRAY_SIZE(hostname)) {
+                                                        ogs_error("Too many "
+                                                            "pfcp.client.%s.%s entries "
+                                                            "(max %zu)",
+                                                            remote, remote_key,
+                                                            OGS_ARRAY_SIZE(hostname));
+                                                        return OGS_ERROR;
+                                                    }
                                                     hostname[num++] =
                                                         ogs_yaml_iter_value(
                                                             &hostname_iter);
@@ -629,8 +663,6 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                 do {
                                                     const char *v = NULL;
 
-                                                    ogs_assert(num_of_tac <
-                                                            OGS_MAX_NUM_OF_TAI);
                                                     if (ogs_yaml_iter_type(
                                                                 &tac_iter) ==
                                                         YAML_SEQUENCE_NODE) {
@@ -639,6 +671,15 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                             break;
                                                     }
 
+                                                    if (num_of_tac >=
+                                                            OGS_ARRAY_SIZE(tac)) {
+                                                        ogs_error("Too many "
+                                                            "pfcp.client.%s.%s entries "
+                                                            "(max %zu)",
+                                                            remote, remote_key,
+                                                            OGS_ARRAY_SIZE(tac));
+                                                        return OGS_ERROR;
+                                                    }
                                                     v = ogs_yaml_iter_value(
                                                             &tac_iter);
                                                     tac[num_of_tac] =
@@ -665,8 +706,6 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                 do {
                                                     const char *v = NULL;
 
-                                                    ogs_assert(num_of_dnn <
-                                                            OGS_MAX_NUM_OF_DNN);
                                                     if (ogs_yaml_iter_type(
                                                                 &dnn_iter) ==
                                                         YAML_SEQUENCE_NODE) {
@@ -675,6 +714,15 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                             break;
                                                     }
 
+                                                    if (num_of_dnn >=
+                                                            OGS_ARRAY_SIZE(dnn)) {
+                                                        ogs_error("Too many "
+                                                            "pfcp.client.%s.%s entries "
+                                                            "(max %zu)",
+                                                            remote, remote_key,
+                                                            OGS_ARRAY_SIZE(dnn));
+                                                        return OGS_ERROR;
+                                                    }
                                                     v = ogs_yaml_iter_value(
                                                             &dnn_iter);
                                                     dnn[num_of_dnn] = v;
@@ -698,9 +746,6 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                 do {
                                                     const char *v = NULL;
 
-                                                    ogs_assert(
-                                                            num_of_e_cell_id <
-                                                        OGS_MAX_NUM_OF_ENB_ID);
                                                     if (ogs_yaml_iter_type(
                                                             &e_cell_id_iter) ==
                                                         YAML_SEQUENCE_NODE) {
@@ -709,6 +754,15 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                             break;
                                                     }
 
+                                                    if (num_of_e_cell_id >=
+                                                            OGS_ARRAY_SIZE(e_cell_id)) {
+                                                        ogs_error("Too many "
+                                                            "pfcp.client.%s.%s entries "
+                                                            "(max %zu)",
+                                                            remote, remote_key,
+                                                            OGS_ARRAY_SIZE(e_cell_id));
+                                                        return OGS_ERROR;
+                                                    }
                                                     v = ogs_yaml_iter_value(
                                                             &e_cell_id_iter);
                                                     e_cell_id[
@@ -735,9 +789,6 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                 do {
                                                     const char *v = NULL;
 
-                                                    ogs_assert(
-                                                            num_of_nr_cell_id <
-                                                        OGS_MAX_NUM_OF_ENB_ID);
                                                     if (ogs_yaml_iter_type(
                                                             &nr_cell_id_iter) ==
                                                         YAML_SEQUENCE_NODE) {
@@ -746,6 +797,15 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                             break;
                                                     }
 
+                                                    if (num_of_nr_cell_id >=
+                                                            OGS_ARRAY_SIZE(nr_cell_id)) {
+                                                        ogs_error("Too many "
+                                                            "pfcp.client.%s.%s entries "
+                                                            "(max %zu)",
+                                                            remote, remote_key,
+                                                            OGS_ARRAY_SIZE(nr_cell_id));
+                                                        return OGS_ERROR;
+                                                    }
                                                     v = ogs_yaml_iter_value(
                                                             &nr_cell_id_iter);
                                                     nr_cell_id[
@@ -765,7 +825,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                         for (i = 0; i < num; i++) {
                                             rv = ogs_addaddrinfo(&addr, family,
                                                     hostname[i], port, 0);
-                                            ogs_assert(rv == OGS_OK);
+                                            if (rv != OGS_OK) {
+                                                if (addr) ogs_freeaddrinfo(addr);
+                                                return OGS_ERROR;
+                                            }
                                         }
 
                                         ogs_filter_ip_version(&addr,
@@ -779,7 +842,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                         if (addr == NULL) continue;
 
                                         node = ogs_pfcp_node_new(addr);
-                                        ogs_assert(node);
+                                        if (!node) {
+                                            ogs_freeaddrinfo(addr);
+                                            return OGS_ERROR;
+                                        }
                                         ogs_list_add(
                                                 &self.pfcp_peer_list, node);
 
@@ -843,8 +909,10 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                         } else if (ogs_yaml_iter_type(&subnet_array) ==
                                 YAML_SCALAR_NODE) {
                             break;
-                        } else
-                            ogs_assert_if_reached();
+                        } else {
+                            ogs_error("Invalid session configuration");
+                            return OGS_ERROR;
+                        }
 
                         while (ogs_yaml_iter_next(&subnet_iter)) {
                             const char *subnet_key =
@@ -903,8 +971,14 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
 
                                     v = (char *)
                                         ogs_yaml_iter_value(&range_iter);
-                                    ogs_assert(num <
-                                            OGS_MAX_NUM_OF_SUBNET_RANGE);
+                                    if (num >=
+                                            OGS_ARRAY_SIZE(low)) {
+                                        ogs_error("Too many "
+                                            "session.range entries "
+                                            "(max %zu)",
+                                            OGS_ARRAY_SIZE(low));
+                                        return OGS_ERROR;
+                                    }
                                     low[num] =
                                         (const char *)strsep(&v, "-");
                                     if (low[num] && strlen(low[num]) == 0)
@@ -924,7 +998,7 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
 
                         subnet = ogs_pfcp_subnet_add(
                                 ipstr, mask_or_numbits, gateway, dnn, dev);
-                        ogs_assert(subnet);
+                        if (!subnet) return OGS_ERROR;
 
                         subnet->num_of_range = num;
                         for (i = 0; i < subnet->num_of_range; i++) {
