@@ -255,9 +255,10 @@ int upf_sess_remove(upf_sess_t *sess)
     ogs_pfcp_pool_final(&sess->pfcp);
 
     ogs_pool_free(&upf_n4_seid_pool, sess->upf_n4_seid_node);
-    ogs_pool_id_free(&upf_sess_pool, sess);
+    /* Release session-owned storage before returning the session to its pool. */
     if (sess->apn_dnn)
         ogs_free(sess->apn_dnn);
+    ogs_pool_id_free(&upf_sess_pool, sess);
     upf_metrics_inst_global_dec(UPF_METR_GLOB_GAUGE_UPF_SESSIONNBR);
 
     ogs_info("[Removed] Number of UPF-sessions is now %d",
