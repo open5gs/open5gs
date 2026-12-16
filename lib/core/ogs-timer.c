@@ -160,7 +160,7 @@ ogs_time_t ogs_timer_mgr_next(ogs_timer_mgr_t *manager)
 void ogs_timer_mgr_expire(ogs_timer_mgr_t *manager)
 {
     OGS_LIST(list);
-    ogs_lnode_t *lnode;
+    ogs_lnode_t *lnode, *next_lnode;
 
     ogs_time_t current;
     ogs_rbnode_t *rbnode;
@@ -178,9 +178,15 @@ void ogs_timer_mgr_expire(ogs_timer_mgr_t *manager)
         ogs_list_add(&list, &this->lnode);
     }
 
-    /* You should not perform a delete on a timer using ogs_timer_delete()
-     * in a callback function this->cb(). */
-    ogs_list_for_each(&list, lnode) {
+    /*
+     * A callback may delete its own timer with ogs_timer_delete().
+     * For example, the PFCP and GTP response timeouts delete the
+     * transaction, including the timer being dispatched.
+     *
+     * Use the safe iterator so that the next node is fetched
+     * before the callback returns this timer to the pool.
+     */
+    ogs_list_for_each_safe(&list, next_lnode, lnode) {
         this = ogs_rb_entry(lnode, ogs_timer_t, lnode);
         ogs_timer_stop(this);
         if (this->cb)
