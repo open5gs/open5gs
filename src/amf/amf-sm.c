@@ -452,6 +452,31 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
             ogs_assert(sbi_object_id >= OGS_MIN_POOL_ID &&
                     sbi_object_id <= OGS_MAX_POOL_ID);
 
+            /*
+             * [Issue #5317]
+             *
+             * The service in the response URI selects this branch, not
+             * the transaction. UE and session pool IDs both start at 1,
+             * so looking up the owner ID in the wrong pool can find an
+             * unrelated context, and ogs_sbi_xact_remove() would then
+             * unlink the transaction from an owner that may already be
+             * freed. Check the owner type first, as the CLIENT_WAIT
+             * timeout path in nnrf-handler.c does.
+             *
+             * On mismatch, drop only the response and leave the
+             * transaction to its owner. Its t_response timer is still
+             * running, so the CLIENT_WAIT timeout path releases it by
+             * sbi_object_type and reports the failure to the procedure
+             * that is waiting, or frees it if the owner has been removed.
+             */
+            if (sbi_xact->sbi_object_type != OGS_SBI_OBJ_UE_TYPE) {
+                ogs_error("[%s] Response for non-UE transaction "
+                        "[xact:%d,type:%d]",
+                        sbi_message.h.service.name,
+                        sbi_xact_id, sbi_xact->sbi_object_type);
+                break;
+            }
+
             amf_ue = amf_ue_find_by_id(sbi_object_id);
             if (!amf_ue) {
                 ogs_error("UE(amf_ue) Context has already been removed");
@@ -544,6 +569,15 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
                     ran_ue_id = ctx->ran_ue_id;
                 if (ctx->target_ue_id != OGS_INVALID_POOL_ID)
                     target_ue_id = ctx->target_ue_id;
+            }
+
+            /* [Issue #5317] See the owner type check in the UE branch. */
+            if (sbi_xact->sbi_object_type != OGS_SBI_OBJ_SESS_TYPE) {
+                ogs_error("[%s] Response for non-session transaction "
+                        "[xact:%d,type:%d]",
+                        sbi_message.h.service.name,
+                        sbi_xact_id, sbi_xact->sbi_object_type);
+                break;
             }
 
             sess = amf_sess_find_by_id(sbi_object_id);
@@ -684,6 +718,15 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
             }
 
             state = sbi_xact->state;
+
+            /* [Issue #5317] See the owner type check in the UE branch. */
+            if (sbi_xact->sbi_object_type != OGS_SBI_OBJ_SESS_TYPE) {
+                ogs_error("[%s] Response for non-session transaction "
+                        "[xact:%d,type:%d]",
+                        sbi_message.h.service.name,
+                        sbi_xact_id, sbi_xact->sbi_object_type);
+                break;
+            }
 
             sess = amf_sess_find_by_id(sbi_object_id);
             if (!sess) {
