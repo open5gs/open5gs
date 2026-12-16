@@ -178,3 +178,28 @@ executable(
     dependencies : [libcrypt_dep],
     link_args: lib_fuzzing_engine
 )
+
+diameter_message_source = files(
+    'diameter-message-fuzz.c',
+    'diameter-dict-nasreq.c',
+    'diameter-dict-dcca.c',
+    'diameter-dict-dcca-3gpp.c',
+    'diameter-dict-rfc5777.c',
+    'diameter-dict-mip6a.c',
+)
+
+executable(
+    'diameter_message_fuzz',
+    sources : diameter_message_source,
+    c_args : [testunit_core_cc_flags, sbi_cc_flags],
+    include_directories : include_directories(
+        '../../subprojects/freeDiameter/libfdcore'),
+    dependencies : [
+        libdiameter_s6a_dep,
+        libdiameter_gx_dep,
+        libdiameter_rx_dep,
+        libdiameter_cx_dep,
+        libdiameter_common_dep,
+    ],
+    link_args: lib_fuzzing_engine,
+)
