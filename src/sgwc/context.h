@@ -152,6 +152,8 @@ sgwc_ue_t *sgwc_ue_add(uint8_t *imsi, int imsi_len);
 int sgwc_ue_remove(sgwc_ue_t *sgwc_ue);
 void sgwc_ue_remove_all(void);
 sgwc_ue_t *sgwc_ue_find_by_id(ogs_pool_id_t id);
+void sgwc_ue_s11_local_addr(sgwc_ue_t *sgwc_ue,
+        ogs_sockaddr_t **addr, ogs_sockaddr_t **addr6);
 
 sgwc_sess_t *sgwc_sess_add(sgwc_ue_t *sgwc_ue, char *apn);
 
