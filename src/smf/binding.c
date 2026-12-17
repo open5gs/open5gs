@@ -127,6 +127,29 @@ void smf_bearer_binding(smf_sess_t *sess)
 
     ogs_assert(sess);
 
+    /*
+     * Issue #5313
+     *
+     * Both initial Gx policy and re-authorization reach this function.
+     * The rules below use GTPv2-C to create, update or delete dedicated
+     * bearers. On Gn (GTPv1-C), the GGSN would have to initiate secondary
+     * PDP context activation for a new bearer (TS 29.060, clause 7.3.12,
+     * Initiate PDP Context Activation Request). The SMF does not implement
+     * this procedure.
+     *
+     * Check the GTP version before allocating a bearer or sending a PFCP
+     * Session Modification Request. By the time the UPF confirms the
+     * change, it has already installed the rules. The response handler
+     * then calls smf_gtp2_send_create_bearer_request(), and
+     * smf_s5c_build_create_bearer_request() aborts because it cannot
+     * select an F-TEID interface type for UTRAN.
+     */
+    if (sess->gtp.version == 1) {
+        if (sess->policy.num_of_pcc_rule)
+            ogs_warn("Ignoring PCC bearer rules for GTPv1 session");
+        return;
+    }
+
     for (i = 0; i < sess->policy.num_of_pcc_rule; i++) {
         smf_bearer_t *bearer = NULL;
         ogs_pcc_rule_t *pcc_rule = &sess->policy.pcc_rule[i];
