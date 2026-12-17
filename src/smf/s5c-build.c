@@ -430,6 +430,7 @@ ogs_pkbuf_t *smf_s5c_build_create_bearer_request(
     ogs_gtp2_create_bearer_request_t *req = NULL;
 
     ogs_gtp2_f_teid_t pgw_s5u_teid;
+    ogs_gtp2_tlv_f_teid_t *pgw_s5u_teid_tlv = NULL;
     ogs_gtp2_bearer_qos_t bearer_qos;
     char bearer_qos_buf[GTP2_BEARER_QOS_LEN];
     int len;
@@ -462,9 +463,13 @@ ogs_pkbuf_t *smf_s5c_build_create_bearer_request(
     switch (sess->gtp_rat_type) {
     case OGS_GTP2_RAT_TYPE_EUTRAN:
         pgw_s5u_teid.interface_type = OGS_GTP2_F_TEID_S5_S8_PGW_GTP_U;
+        /* S5/8-U PGW F-TEID: Instance 1 (TS 29.274 Table 7.2.3-2) */
+        pgw_s5u_teid_tlv = &req->bearer_contexts.s4_u_sgsn_f_teid;
         break;
     case OGS_GTP2_RAT_TYPE_WLAN:
         pgw_s5u_teid.interface_type = OGS_GTP2_F_TEID_S2B_U_PGW_GTP_U;
+        /* S2b-U PGW F-TEID: Instance 4 (TS 29.274 Table 7.2.3-2) */
+        pgw_s5u_teid_tlv = &req->bearer_contexts.s12_rnc_f_teid;
         break;
     default:
         ogs_error("Unknown RAT Type [%d]", sess->gtp_rat_type);
@@ -478,9 +483,9 @@ ogs_pkbuf_t *smf_s5c_build_create_bearer_request(
         ogs_error("ogs_gtp2_sockaddr_to_f_teid() failed");
         return NULL;
     }
-    req->bearer_contexts.s4_u_sgsn_f_teid.presence = 1;
-    req->bearer_contexts.s4_u_sgsn_f_teid.data = &pgw_s5u_teid;
-    req->bearer_contexts.s4_u_sgsn_f_teid.len = len;
+    pgw_s5u_teid_tlv->presence = 1;
+    pgw_s5u_teid_tlv->data = &pgw_s5u_teid;
+    pgw_s5u_teid_tlv->len = len;
 
     /* Bearer QoS */
     memset(&bearer_qos, 0, sizeof(bearer_qos));
