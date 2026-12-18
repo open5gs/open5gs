@@ -628,6 +628,15 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_create_pdr(ogs_pfcp_sess_t *sess,
     if (message->pdi.local_f_teid.presence) {
         ogs_pfcp_f_teid_t f_teid;
 
+        if (!message->pdi.local_f_teid.data ||
+            !message->pdi.local_f_teid.len) {
+            ogs_error("Invalid F-TEID");
+            *cause_value = OGS_PFCP_CAUSE_INVALID_LENGTH;
+            *offending_ie_value = OGS_PFCP_F_TEID_TYPE;
+            return NULL;
+        }
+
+        memset(&f_teid, 0, sizeof(f_teid));
         memcpy(&f_teid, message->pdi.local_f_teid.data,
                 ogs_min(sizeof(f_teid), message->pdi.local_f_teid.len));
         if (f_teid.ipv4 == 0 && f_teid.ipv6 == 0) {
@@ -1101,6 +1110,15 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
         if (message->pdi.local_f_teid.presence) {
             ogs_pfcp_f_teid_t f_teid;
 
+            if (!message->pdi.local_f_teid.data ||
+                !message->pdi.local_f_teid.len) {
+                ogs_error("Invalid F-TEID");
+                *cause_value = OGS_PFCP_CAUSE_INVALID_LENGTH;
+                *offending_ie_value = OGS_PFCP_F_TEID_TYPE;
+                return NULL;
+            }
+
+            memset(&f_teid, 0, sizeof(f_teid));
             memcpy(&f_teid, message->pdi.local_f_teid.data,
                     ogs_min(sizeof(f_teid), message->pdi.local_f_teid.len));
             if (f_teid.ipv4 == 0 && f_teid.ipv6 == 0) {
