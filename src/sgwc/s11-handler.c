@@ -172,6 +172,7 @@ void sgwc_s11_handle_create_session_request(
 
     sgwc_sess_t *sess = NULL;
     sgwc_bearer_t *bearer = NULL;
+    uint32_t ebi_seen = 0;
 
     ogs_gtp2_create_session_request_t *req = NULL;
 
@@ -249,6 +250,8 @@ void sgwc_s11_handle_create_session_request(
      * A rejected request must not discard the previous bearers.
      */
     for (i = 0; i < OGS_BEARER_PER_UE; i++) {
+        uint8_t ebi;
+
         if (req->bearer_contexts_to_be_created[i].presence == 0)
             break;
         if (req->bearer_contexts_to_be_created[i].eps_bearer_id.presence == 0) {
@@ -257,6 +260,22 @@ void sgwc_s11_handle_create_session_request(
             cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
             goto cleanup;
         }
+
+        ebi = req->bearer_contexts_to_be_created[i].eps_bearer_id.u8;
+        if (!sgwc_ebi_is_valid(ebi)) {
+            ogs_error("Invalid EPS Bearer ID in Create Session Request "
+                    "[bearer-index:%d, EBI:%d]", i, ebi);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            goto cleanup;
+        }
+        if (ebi_seen & (1u << ebi)) {
+            ogs_error("Duplicate EPS Bearer ID in Create Session Request "
+                    "[bearer-index:%d, EBI:%d]", i, ebi);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            goto cleanup;
+        }
+        ebi_seen |= (1u << ebi);
+
         if (req->bearer_contexts_to_be_created[i].
                 bearer_level_qos.presence == 0) {
             ogs_error("Missing Bearer QoS in Create Session Request "

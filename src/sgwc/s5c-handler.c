@@ -111,6 +111,7 @@ void sgwc_s5c_handle_create_session_response(
     ogs_gtp2_create_session_response_t *rsp = NULL;
     ogs_gtp_xact_t *s11_xact = NULL;
     ogs_gtp_node_t *pgw = NULL;
+    uint32_t ebi_created = 0;
 
     ogs_assert(gtpbuf);
     ogs_assert(message);
@@ -256,6 +257,8 @@ void sgwc_s5c_handle_create_session_response(
         sess->sgw_s5c_teid, sess->pgw_s5c_teid);
 
     for (i = 0; i < OGS_BEARER_PER_UE; i++) {
+        uint8_t ebi;
+
         if (rsp->bearer_contexts_created[i].presence == 0) {
             break;
         }
@@ -264,6 +267,19 @@ void sgwc_s5c_handle_create_session_response(
             cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
             goto cleanup;
         }
+
+        ebi = rsp->bearer_contexts_created[i].eps_bearer_id.u8;
+        if (!sgwc_ebi_is_valid(ebi)) {
+            ogs_error("Invalid EPS Bearer ID [%d]", ebi);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            goto cleanup;
+        }
+        if (ebi_created & (1u << ebi)) {
+            ogs_error("Duplicate EPS Bearer ID [%d]", ebi);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            goto cleanup;
+        }
+
         if (rsp->bearer_contexts_created[i].s5_s8_u_sgw_f_teid.presence == 0) {
             ogs_error("No GTP TEID");
             cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
@@ -271,11 +287,9 @@ void sgwc_s5c_handle_create_session_response(
         }
 
         /* EPS Bearer ID */
-        bearer = sgwc_bearer_find_by_sess_ebi(sess,
-                    rsp->bearer_contexts_created[i].eps_bearer_id.u8);
+        bearer = sgwc_bearer_find_by_sess_ebi(sess, ebi);
         if (!bearer) {
-            ogs_error("No Bearer [%d]",
-                    rsp->bearer_contexts_created[i].eps_bearer_id.u8);
+            ogs_error("No Bearer [%d]", ebi);
             cause_value = OGS_GTP2_CAUSE_CONTEXT_NOT_FOUND;
             goto cleanup;
         }
@@ -323,6 +337,17 @@ void sgwc_s5c_handle_create_session_response(
         }
         far->apply_action = OGS_PFCP_APPLY_ACTION_FORW;
         far->outer_header_creation.teid = ul_tunnel->remote_teid;
+        ebi_created |= (1u << ebi);
+    }
+
+    /* The PFCP modification activates all bearers in the session. */
+    ogs_list_for_each(&sess->bearer_list, bearer) {
+        if (!sgwc_ebi_is_valid(bearer->ebi) ||
+                !(ebi_created & (1u << bearer->ebi))) {
+            ogs_error("No Bearer Context Created for EBI [%d]", bearer->ebi);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+            goto cleanup;
+        }
     }
 
     /* Receive Control Plane(UL) : PGW-S5C */
