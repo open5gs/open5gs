@@ -475,6 +475,81 @@ static void test_handle_created_pdrs(abts_case *tc, void *data)
     ogs_pfcp_pool_final(&sess);
 }
 
+static void test_pdi_f_teid_length(abts_case *tc, void *data)
+{
+    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_pfcp_domain);
+    ogs_pfcp_sess_t sess;
+    ogs_pfcp_tlv_create_pdr_t create_pdr;
+    ogs_pfcp_tlv_update_pdr_t update_pdr;
+    ogs_pfcp_f_teid_t f_teid;
+    ogs_pfcp_pdr_t *pdr = NULL;
+    uint8_t cause = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
+    uint8_t offending_ie = 0;
+
+    memset(&sess, 0, sizeof(sess));
+    ogs_pfcp_pool_init(&sess);
+
+    memset(&f_teid, 0, sizeof(f_teid));
+    f_teid.ipv4 = 1;
+    f_teid.teid = htobe32(0x1234);
+    f_teid.addr = htobe32(0x0a2d0001);
+
+    /* An F-TEID IE with no value must not be decoded. */
+    memset(&create_pdr, 0, sizeof(create_pdr));
+    create_pdr.presence = create_pdr.pdr_id.presence = 1;
+    create_pdr.pdr_id.u16 = 1;
+    create_pdr.far_id.presence = 1;
+    create_pdr.far_id.u32 = 1;
+    create_pdr.pdi.presence = create_pdr.pdi.source_interface.presence = 1;
+    create_pdr.pdi.local_f_teid.presence = 1;
+    create_pdr.pdi.local_f_teid.data = &f_teid;
+    create_pdr.pdi.local_f_teid.len = 0;
+
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__ogs_pfcp_domain, OGS_LOG_FATAL);
+    ABTS_PTR_EQUAL(tc, NULL, ogs_pfcp_handle_create_pdr(
+                &sess, &create_pdr, NULL, &cause, &offending_ie));
+    ogs_log_set_domain_level(__ogs_pfcp_domain, level);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_INVALID_LENGTH, cause);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_F_TEID_TYPE, offending_ie);
+    ABTS_INT_EQUAL(tc, 0, ogs_list_count(&sess.pdr_list));
+
+    /* Flags, TEID and an IPv4 address still decode. */
+    cause = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
+    offending_ie = 0;
+    create_pdr.pdi.local_f_teid.len = 9;
+    pdr = ogs_pfcp_handle_create_pdr(
+            &sess, &create_pdr, NULL, &cause, &offending_ie);
+    ABTS_PTR_NOTNULL(tc, pdr);
+    if (!pdr)
+        goto cleanup;
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_REQUEST_ACCEPTED, cause);
+    ABTS_INT_EQUAL(tc, 0x1234, pdr->f_teid.teid);
+
+    /* Update PDR reads the same IE and has to reject it the same way. */
+    memset(&update_pdr, 0, sizeof(update_pdr));
+    update_pdr.presence = update_pdr.pdr_id.presence = 1;
+    update_pdr.pdr_id.u16 = pdr->id;
+    update_pdr.pdi.presence = update_pdr.pdi.source_interface.presence = 1;
+    update_pdr.pdi.local_f_teid.presence = 1;
+    update_pdr.pdi.local_f_teid.data = &f_teid;
+    update_pdr.pdi.local_f_teid.len = 0;
+
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__ogs_pfcp_domain, OGS_LOG_FATAL);
+    ABTS_PTR_EQUAL(tc, NULL, ogs_pfcp_handle_update_pdr(
+                OGS_PFCP_OBJ_SESS_TYPE, &sess, &update_pdr,
+                &cause, &offending_ie));
+    ogs_log_set_domain_level(__ogs_pfcp_domain, level);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_INVALID_LENGTH, cause);
+    ABTS_INT_EQUAL(tc, OGS_PFCP_F_TEID_TYPE, offending_ie);
+    ABTS_INT_EQUAL(tc, 0x1234, pdr->f_teid.teid);
+
+cleanup:
+    ogs_pfcp_sess_clear(&sess);
+    ogs_pfcp_pool_final(&sess);
+}
+
 static void test_pdr_teid_owner(abts_case *tc, void *data)
 {
     ogs_log_level_e level = ogs_log_get_domain_level(__ogs_pfcp_domain);
@@ -1057,6 +1132,7 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
     abts_run_test(suite, test_clear_failed_create, NULL);
     abts_run_test(suite, test_validate_create_rules, NULL);
     abts_run_test(suite, test_handle_created_pdrs, NULL);
+    abts_run_test(suite, test_pdi_f_teid_length, NULL);
     abts_run_test(suite, test_pdr_teid_owner, NULL);
     abts_run_test(suite, test_removed_pdr_owner, NULL);
     for (i = 0; i < OGS_ARRAY_SIZE(family); i++)
