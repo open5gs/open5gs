@@ -231,7 +231,18 @@ uint8_t smf_5gc_n4_handle_session_establishment_response(
                 sess->local_ul_teid = pdr->f_teid.teid;
             }
         } else if (pdr->src_if == OGS_PFCP_INTERFACE_CP_FUNCTION) {
-            ogs_assert(OGS_ERROR != ogs_pfcp_setup_pdr_gtpu_node(pdr));
+            /*
+             * The UPF may advertise an address family unavailable on
+             * smf.gtpu. Keep the session. send_router_advertisement()
+             * skips a CP-to-UP PDR without a GTP-U peer.
+             */
+            if (ogs_pfcp_setup_pdr_gtpu_node(pdr) == OGS_ERROR)
+                ogs_error("5GC session establishment: "
+                        "cannot set up CP-to-UP GTP-U peer "
+                        "[Session:%d PDR:%d TEID:0x%x IPv4:%d IPv6:%d]. "
+                        "Check smf.gtpu.server and the UPF F-TEID",
+                        sess->id, pdr->id, pdr->f_teid.teid,
+                        pdr->f_teid.ipv4, pdr->f_teid.ipv6);
         }
     }
 
@@ -391,7 +402,17 @@ void smf_5gc_n4_handle_session_modification_response(
                 }
             }
         } else if (pdr->src_if == OGS_PFCP_INTERFACE_CP_FUNCTION) {
-            ogs_assert(OGS_ERROR != ogs_pfcp_setup_pdr_gtpu_node(pdr));
+            /*
+             * Keep the accepted modification. OGS_DONE means the
+             * PDR has no F-TEID and needs no peer setup.
+             */
+            if (ogs_pfcp_setup_pdr_gtpu_node(pdr) == OGS_ERROR)
+                ogs_error("5GC session modification: "
+                        "cannot set up CP-to-UP GTP-U peer "
+                        "[Session:%d PDR:%d TEID:0x%x IPv4:%d IPv6:%d]. "
+                        "Check smf.gtpu.server and the UPF F-TEID",
+                        sess->id, pdr->id, pdr->f_teid.teid,
+                        pdr->f_teid.ipv4, pdr->f_teid.ipv6);
         }
     }
 
@@ -1258,7 +1279,18 @@ uint8_t smf_epc_n4_handle_session_establishment_response(
                     }
                 }
             } else if (pdr->src_if == OGS_PFCP_INTERFACE_CP_FUNCTION) {
-                ogs_assert(OGS_ERROR != ogs_pfcp_setup_pdr_gtpu_node(pdr));
+                /*
+                 * The UPF may advertise an address family unavailable on
+                 * smf.gtpu. Keep the session. send_router_advertisement()
+                 * skips a CP-to-UP PDR without a GTP-U peer.
+                 */
+                if (ogs_pfcp_setup_pdr_gtpu_node(pdr) == OGS_ERROR)
+                    ogs_error("EPC session establishment: "
+                            "cannot set up CP-to-UP GTP-U peer "
+                            "[Session:%d PDR:%d TEID:0x%x IPv4:%d IPv6:%d]. "
+                            "Check smf.gtpu.server and the UPF F-TEID",
+                            sess->id, pdr->id, pdr->f_teid.teid,
+                            pdr->f_teid.ipv4, pdr->f_teid.ipv6);
             }
         }
     }
@@ -1466,7 +1498,17 @@ void smf_epc_n4_handle_session_modification_response(
                 }
             }
         } else if (pdr->src_if == OGS_PFCP_INTERFACE_CP_FUNCTION) {
-            ogs_assert(OGS_ERROR != ogs_pfcp_setup_pdr_gtpu_node(pdr));
+            /*
+             * Keep the accepted modification. OGS_DONE means the
+             * PDR has no F-TEID and needs no peer setup.
+             */
+            if (ogs_pfcp_setup_pdr_gtpu_node(pdr) == OGS_ERROR)
+                ogs_error("EPC session modification: "
+                        "cannot set up CP-to-UP GTP-U peer "
+                        "[Session:%d PDR:%d TEID:0x%x IPv4:%d IPv6:%d]. "
+                        "Check smf.gtpu.server and the UPF F-TEID",
+                        sess->id, pdr->id, pdr->f_teid.teid,
+                        pdr->f_teid.ipv4, pdr->f_teid.ipv6);
         }
     }
 

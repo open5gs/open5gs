@@ -334,16 +334,15 @@ void sgwc_sxa_handle_session_establishment_response(
         pgw_s5_s8_address_for_control_plane_or_pmip.data;
     ogs_assert(pgw_s5c_teid);
 
-    pgw = ogs_gtp_node_find_by_f_teid(&sgwc_self()->pgw_s5c_list, pgw_s5c_teid);
+    pgw = sgwc_gtp_find_or_add_pgw(pgw_s5c_teid);
     if (!pgw) {
-        pgw = ogs_gtp_node_add_by_f_teid(
-                &sgwc_self()->pgw_s5c_list,
-                pgw_s5c_teid, ogs_gtp_self()->gtpc_port);
-        ogs_assert(pgw);
-
-        rv = ogs_gtp_connect(
-                ogs_gtp_self()->gtpc_sock, ogs_gtp_self()->gtpc_sock6, pgw);
-        ogs_assert(rv == OGS_OK);
+        sgwc_ue = sgwc_ue_find_by_id(sess->sgwc_ue_id);
+        ogs_gtp_send_error_message(
+                s11_xact, sgwc_ue ? sgwc_ue->mme_s11_teid : 0,
+                OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE,
+                OGS_GTP2_CAUSE_SYSTEM_FAILURE);
+        sgwc_pfcp_rollback_session(sess);
+        return;
     }
     /* Setup GTP Node */
     OGS_SETUP_GTP_NODE(sess, pgw);

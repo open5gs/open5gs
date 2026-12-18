@@ -506,8 +506,9 @@ int sgwc_pfcp_send_bearer_modification_request(
     return rv;
 }
 
-int sgwc_pfcp_send_session_deletion_request(
-        sgwc_sess_t *sess, ogs_pool_id_t gtp_xact_id, ogs_pkbuf_t *gtpbuf)
+static int send_session_deletion_request(
+        sgwc_sess_t *sess, ogs_pool_id_t gtp_xact_id, ogs_pkbuf_t *gtpbuf,
+        void (*timeout)(ogs_pfcp_xact_t *, void *))
 {
     int rv;
     ogs_pkbuf_t *sxabuf = NULL;
@@ -517,7 +518,7 @@ int sgwc_pfcp_send_session_deletion_request(
     ogs_assert(sess);
 
     xact = ogs_pfcp_xact_local_create(
-            sess->pfcp_node, sess_timeout, OGS_UINT_TO_POINTER(sess->id));
+            sess->pfcp_node, timeout, OGS_UINT_TO_POINTER(sess->id));
     if (!xact) {
         ogs_error("ogs_pfcp_xact_local_create() failed");
         return OGS_ERROR;
@@ -528,7 +529,7 @@ int sgwc_pfcp_send_session_deletion_request(
         xact->gtpbuf = ogs_pkbuf_copy(gtpbuf);
         if (!xact->gtpbuf) {
             ogs_error("ogs_pkbuf_copy() failed");
-            return OGS_ERROR;
+            goto cleanup;
         }
     }
     xact->local_seid = sess->sgwc_sxa_seid;
@@ -540,19 +541,57 @@ int sgwc_pfcp_send_session_deletion_request(
     sxabuf = sgwc_sxa_build_session_deletion_request(h.type, sess);
     if (!sxabuf) {
         ogs_error("sgwc_sxa_build_session_deletion_request() failed");
-        return OGS_ERROR;
+        goto cleanup;
     }
 
     rv = ogs_pfcp_xact_update_tx(xact, &h, sxabuf);
     if (rv != OGS_OK) {
         ogs_error("ogs_pfcp_xact_update_tx() failed");
-        return OGS_ERROR;
+        goto cleanup;
     }
 
     rv = ogs_pfcp_xact_commit(xact);
     ogs_expect(rv == OGS_OK);
 
     return rv;
+
+cleanup:
+    if (xact->gtpbuf)
+        ogs_pkbuf_free(xact->gtpbuf);
+    ogs_pfcp_xact_delete(xact);
+    return OGS_ERROR;
+}
+
+int sgwc_pfcp_send_session_deletion_request(
+        sgwc_sess_t *sess, ogs_pool_id_t gtp_xact_id, ogs_pkbuf_t *gtpbuf)
+{
+    return send_session_deletion_request(sess, gtp_xact_id, gtpbuf, sess_timeout);
+}
+
+static void rollback_timeout(ogs_pfcp_xact_t *xact, void *data)
+{
+    sgwc_sess_t *sess = sgwc_sess_find_by_id(OGS_POINTER_TO_UINT(data));
+
+    /* A retry may already have replaced the session and reused its SEID. */
+    if (!sess || sess->sgwc_sxa_seid != xact->local_seid)
+        return;
+
+    ogs_error("No SGW-U deletion response during rollback [ID:%d]", sess->id);
+    sgwc_sess_remove(sess);
+}
+
+void sgwc_pfcp_rollback_session(sgwc_sess_t *sess)
+{
+    /*
+     * The Create Session procedure has failed and no GTP reply is pending.
+     * The deletion response normally removes the local session. If the
+     * request cannot start or times out, finish local cleanup here.
+     */
+    if (send_session_deletion_request(sess, OGS_INVALID_POOL_ID, NULL,
+                rollback_timeout) != OGS_OK) {
+        ogs_error("Cannot start SGW-U session rollback [ID:%d]", sess->id);
+        sgwc_sess_remove(sess);
+    }
 }
 
 int sgwc_pfcp_send_session_report_response(

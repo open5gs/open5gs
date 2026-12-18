@@ -43,6 +43,7 @@ int sgwc_pfcp_send_bearer_modification_request(
         sgwc_bearer_t *bearer, ogs_pool_id_t gtp_xact_id,
         ogs_pkbuf_t *gtpbuf, uint64_t flags);
 
+void sgwc_pfcp_rollback_session(sgwc_sess_t *sess);
 int sgwc_pfcp_send_session_deletion_request(
         sgwc_sess_t *sess, ogs_pool_id_t gtp_xact_id, ogs_pkbuf_t *gtpbuf);
 

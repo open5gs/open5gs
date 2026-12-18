@@ -29,6 +29,8 @@ extern "C" {
 int sgwc_gtp_open(void);
 void sgwc_gtp_close(void);
 
+ogs_gtp_node_t *sgwc_gtp_find_or_add_pgw(ogs_gtp2_f_teid_t *f_teid);
+
 int sgwc_gtp_send_create_session_response(
     sgwc_sess_t *sess, ogs_gtp_xact_t *xact);
 

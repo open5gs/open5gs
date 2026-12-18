@@ -330,16 +330,11 @@ void sgwc_s5c_handle_create_session_response(
     ogs_assert(pgw_s5c_teid);
     sess->pgw_s5c_teid = be32toh(pgw_s5c_teid->teid);
 
-    pgw = ogs_gtp_node_find_by_f_teid(&sgwc_self()->pgw_s5c_list, pgw_s5c_teid);
+    pgw = sgwc_gtp_find_or_add_pgw(pgw_s5c_teid);
     if (!pgw) {
-        pgw = ogs_gtp_node_add_by_f_teid(
-                &sgwc_self()->pgw_s5c_list,
-                pgw_s5c_teid, ogs_gtp_self()->gtpc_port);
-        ogs_assert(pgw);
-
-        rv = ogs_gtp_connect(
-                ogs_gtp_self()->gtpc_sock, ogs_gtp_self()->gtpc_sock6, pgw);
-        ogs_assert(rv == OGS_OK);
+        /* The PGW replied. Local address selection failed. */
+        cause_value = OGS_GTP2_CAUSE_SYSTEM_FAILURE;
+        goto cleanup;
     }
     /* Setup GTP Node */
     OGS_SETUP_GTP_NODE(sess, pgw);
@@ -361,11 +356,8 @@ cleanup:
                 OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE, cause_value);
 
     /* The SGW-U session was established before the request went to the PGW. */
-    if (request_sess) {
-        rv = sgwc_pfcp_send_session_deletion_request(
-                request_sess, OGS_INVALID_POOL_ID, NULL);
-        ogs_expect(rv == OGS_OK);
-    }
+    if (request_sess)
+        sgwc_pfcp_rollback_session(request_sess);
 }
 
 void sgwc_s5c_handle_modify_bearer_response(

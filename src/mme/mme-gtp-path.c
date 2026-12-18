@@ -254,21 +254,52 @@ int mme_gtp_open(void)
             &mme_self()->pgw_list, AF_INET6, NULL);
     ogs_assert(mme_self()->pgw_addr || mme_self()->pgw_addr6);
 
+    /*
+     * Every configured GTP-C peer must have a usable local socket
+     * before the MME starts selecting peers for signalling.
+     */
     ogs_list_for_each(&mme_self()->sgw_list, sgw) {
         rv = ogs_gtp_connect(
                 ogs_gtp_self()->gtpc_sock, ogs_gtp_self()->gtpc_sock6,
                 &sgw->gnode);
-        ogs_assert(rv == OGS_OK);
+        if (rv != OGS_OK) {
+            ogs_error("No matching GTP-C socket for SGW-C [%s]. "
+                    "Check mme.gtpc.server and mme.gtpc.client.sgwc",
+                    ogs_sockaddr_to_string_static(sgw->gnode.sa_list));
+            goto cleanup;
+        }
     }
 
     ogs_list_for_each(&mme_self()->sgsn_list, sgsn) {
         rv = ogs_gtp_connect(
                 ogs_gtp_self()->gtpc_sock, ogs_gtp_self()->gtpc_sock6,
                 &sgsn->gnode);
-        ogs_assert(rv == OGS_OK);
+        if (rv != OGS_OK) {
+            ogs_error("No matching GTP-C socket for SGSN [%s]. "
+                    "Check mme.gtpc.server and mme.gtpc.client.sgsn",
+                    ogs_sockaddr_to_string_static(sgsn->gnode.sa_list));
+            goto cleanup;
+        }
     }
 
     return OGS_OK;
+
+cleanup:
+    /*
+     * mme_terminate() skips cleanup until initialization succeeds.
+     * Drop references held by previously connected peers and the GTP
+     * context before closing the sockets that own the local addresses.
+     */
+    ogs_list_for_each(&mme_self()->sgw_list, sgw)
+        sgw->gnode.sock = NULL;
+    ogs_list_for_each(&mme_self()->sgsn_list, sgsn)
+        sgsn->gnode.sock = NULL;
+    ogs_gtp_self()->gtpc_sock = NULL;
+    ogs_gtp_self()->gtpc_sock6 = NULL;
+    ogs_gtp_self()->gtpc_addr = NULL;
+    ogs_gtp_self()->gtpc_addr6 = NULL;
+    mme_gtp_close();
+    return OGS_ERROR;
 }
 
 void mme_gtp_close(void)
