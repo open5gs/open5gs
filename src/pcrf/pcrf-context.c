@@ -19,6 +19,7 @@
 
 #include "ogs-dbi.h"
 #include "pcrf-context.h"
+#include "pcrf-policy.h"
 #include "pcrf-fd-path.h"
 
 static pcrf_context_t self;
@@ -469,6 +470,9 @@ int pcrf_context_parse_config(void)
                     self.diam_config->stats.interval_sec = atoi(v);
                 } else if (!strcmp(pcrf_key, "metrics")) {
                     /* handle config in metrics library */
+                } else if (!strcmp(pcrf_key, "policy_engine")) {
+                    rv = pcrf_policy_parse_config(&pcrf_iter);
+                    if (rv != OGS_OK) return rv;
                 } else if (!strcmp(pcrf_key, OGS_POLICY_STRING)) {
                     rv = parse_policy_conf(&pcrf_iter);
                     if (rv != OGS_OK) {

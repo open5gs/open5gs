@@ -132,3 +132,62 @@ pcrf:
 #              priority_level: 8   # Allowed values: 1 to 15
 #              pre_emption_vulnerability: 1  # 1: Disabled, 2: Enabled
 #              pre_emption_capability: 1     # 1: Disabled, 2: Enabled
+
+################################################################################
+# PCRF Policy Engine: optional profile, serving-PLMN rules, QoS mirroring
+################################################################################
+#
+# Without this section the PCRF requires a subscriber profile and always
+# answers with the default bearer QoS of that profile. With it, ordered rules
+# decide QCI, ARP and APN-AMBR for every CCR-I/CCR-U.
+#
+# no_profile:      reject (default, CCA 5002) or policy (start from `template`)
+#                  A profile is a session for the requested APN, read from
+#                  `policy` above or from the subscriber database. A failed
+#                  read (database error) is never "no profile": CCA 5002.
+#                  Without db_uri, profiles come from `policy` only and a
+#                  subscriber it does not cover has no profile.
+# Subscription-Id: IMSI and E.164 must be 1 to 15 digits, else CCA 5004.
+# plmn_source:     serving PLMN from 3GPP-SGSN-MCC-MNC (exact match) and/or
+#                  from the IMSI (prefix match). Default: both, in this order.
+# template:        base session when there is no profile
+# rules:           first match wins; an omitted criterion matches anything
+#   plmn/imsi/msisdn/apn: criteria (lists; imsi and msisdn are prefixes)
+#   mirror:        take these elements from the request of the PCEF.
+#                  An element the PCEF did not send keeps the base value.
+#   qci/arp/ambr:  fixed override; only the ARP fields given are changed
+#   profile:       a fetched profile wins for these elements
+#
+# Per element (qci, arp, ambr) the order is:
+#   base (profile or template) -> mirror -> override -> profile
+#
+# Example:
+#
+#  policy_engine:
+#    no_profile: policy
+#    trace: false              # log every decision at INFO (else DEBUG)
+#    plmn_source: [sgsn_mcc_mnc, imsi]
+#    template:
+#      qci: 9
+#      arp:
+#        priority_level: 8                    # 1 to 15
+#        pre_emption_capability: disabled     # enabled | disabled
+#        pre_emption_vulnerability: enabled
+#      ambr:
+#        uplink: 1000000000                   # bps
+#        downlink: 1000000000
+#    rules:
+#      - name: ims               # keep what the PCEF requested on the IMS APN
+#        apn: [ims]
+#        mirror: [qci, arp, ambr]
+#      - name: home
+#        plmn: [99970]
+#        mirror: [arp, ambr]
+#        qci: 9
+#        profile: [qci]          # a subscriber profile's QCI wins
+#      - name: partners
+#        plmn: [20893, 26201, 310260]
+#        mirror: [qci, ambr]
+#        arp: { priority_level: 11 }
+#      - name: visited           # any other serving PLMN
+#        mirror: [qci, arp, ambr]
