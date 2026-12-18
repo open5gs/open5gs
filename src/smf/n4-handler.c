@@ -1135,20 +1135,34 @@ int smf_5gc_n4_handle_session_deletion_response(
         char *strerror = ogs_msprintf(
                 "[%d] PFCP Cause [%d] : Not Accepted", trigger, rsp->cause.u8);
 
+        /*
+         * The PFCP transaction holds only the SBI stream ID. If the peer
+         * disconnects before the UPF replies, the lookup in
+         * smf_gsm_state_wait_pfcp_deletion() can return NULL.
+         * Skip only the reply so the caller still receives the PFCP
+         * error and proceeds with session deregistration.
+         */
         if (trigger == OGS_PFCP_DELETE_TRIGGER_LOCAL_INITIATED) {
 
             /* Nothing */
 
         } else if (trigger == OGS_PFCP_DELETE_TRIGGER_UE_REQUESTED ||
             trigger == OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT) {
-            ogs_assert(stream);
-            smf_sbi_send_sm_context_update_error_log(
-                stream, status, strerror, NULL);
+            if (stream)
+                smf_sbi_send_sm_context_update_error_log(
+                    stream, status, strerror, NULL);
+            else
+                ogs_error("Cannot send SM context update error: "
+                        "SBI stream removed");
         } else if (trigger == OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT) {
-            ogs_assert(stream);
-            ogs_assert(true ==
-                ogs_sbi_server_send_error(
-                    stream, status, NULL, strerror, NULL, NULL));
+            if (stream) {
+                ogs_assert(true ==
+                    ogs_sbi_server_send_error(
+                        stream, status, NULL, strerror, NULL, NULL));
+            } else {
+                ogs_error("Cannot send SM context release error: "
+                        "SBI stream removed");
+            }
         } else if (trigger == OGS_PFCP_DELETE_TRIGGER_PCF_INITIATED) {
             /* No stream - Nothing */
         } else {

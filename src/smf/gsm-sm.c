@@ -2969,8 +2969,19 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
      * 14. V*: ogs_sbi_send_http_status_no_content
      * 15. V*: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
      */
-                        ogs_assert(true ==
-                                ogs_sbi_send_http_status_no_content(stream));
+                        /*
+                         * The AMF or V-SMF can close its stream while
+                         * PFCP deletion is pending. In the roaming paths
+                         * below, skip only the 204 reply so cleanup and
+                         * state transitions still run on each SMF.
+                         */
+                        if (stream) {
+                            ogs_assert(true ==
+                                    ogs_sbi_send_http_status_no_content(stream));
+                        } else {
+                            ogs_error("Cannot send 204 No Content: "
+                                    "SBI stream removed [trigger:%d]", trigger);
+                        }
                         OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
 
                     } else {
@@ -3018,8 +3029,13 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
      * 15. V*: ogs_sbi_send_http_status_no_content
      * 16. V*: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
      */
-                        ogs_assert(true ==
-                                ogs_sbi_send_http_status_no_content(stream));
+                        if (stream) {
+                            ogs_assert(true ==
+                                    ogs_sbi_send_http_status_no_content(stream));
+                        } else {
+                            ogs_error("Cannot send 204 No Content: "
+                                    "SBI stream removed [trigger:%d]", trigger);
+                        }
 
                         r = smf_sbi_cleanup_session(
                                 sess, NULL,
@@ -3055,8 +3071,13 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
      * 15. V*: ogs_sbi_send_http_status_no_content
      * 16. V*: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
      */
-                        ogs_assert(true ==
-                                ogs_sbi_send_http_status_no_content(stream));
+                        if (stream) {
+                            ogs_assert(true ==
+                                    ogs_sbi_send_http_status_no_content(stream));
+                        } else {
+                            ogs_error("Cannot send 204 No Content: "
+                                    "SBI stream removed [trigger:%d]", trigger);
+                        }
                         OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
 
                     } else {
@@ -3076,8 +3097,15 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
 
                     if (HOME_ROUTED_ROAMING_IN_HSMF(sess)) {
 
-                        ogs_assert(true ==
-                                ogs_sbi_send_http_status_no_content(stream));
+                        /*
+                         * The PCF termination notification is acknowledged
+                         * before deletion starts, so there may be no
+                         * outstanding SBI request to answer.
+                         */
+                        if (stream) {
+                            ogs_assert(true ==
+                                    ogs_sbi_send_http_status_no_content(stream));
+                        }
 
                     } else {
 
