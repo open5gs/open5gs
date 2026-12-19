@@ -1718,28 +1718,44 @@ static int decode_pcc_rule_definition(
             break;
         case OGS_DIAM_GX_AVP_CODE_FLOW_INFORMATION:
             if (pcc_rule->num_of_flow < OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE) {
-                flow = &pcc_rule->flow[pcc_rule->num_of_flow];
+                int32_t direction;
 
                 ret = fd_avp_search_avp(
                         avpch2, ogs_diam_gx_flow_direction, &avpch3);
                 ogs_assert(ret == 0);
-                if (avpch3) {
-                    ret = fd_msg_avp_hdr( avpch3, &hdr);
-                    ogs_assert(ret == 0);
-                    flow->direction = hdr->avp_value->i32;
+                if (!avpch3) {
+                    ogs_error("No Flow-Direction in Gx Flow-Information");
+                    error++;
+                    break;
+                }
+
+                ret = fd_msg_avp_hdr(avpch3, &hdr);
+                ogs_assert(ret == 0);
+                direction = hdr->avp_value->i32;
+                if (direction != OGS_FLOW_DOWNLINK_ONLY &&
+                    direction != OGS_FLOW_UPLINK_ONLY &&
+                    direction != OGS_FLOW_BIDIRECTIONAL) {
+                    ogs_error("Unsupported Gx Flow-Direction [%d]", direction);
+                    error++;
+                    break;
                 }
 
                 ret = fd_avp_search_avp(
                         avpch2, ogs_diam_gx_flow_description, &avpch3);
                 ogs_assert(ret == 0);
-                if (avpch3) {
-                    ret = fd_msg_avp_hdr(avpch3, &hdr);
-                    ogs_assert(ret == 0);
-                    flow->description = ogs_strndup(
-                        (char*)hdr->avp_value->os.data, hdr->avp_value->os.len);
-                    ogs_assert(flow->description);
+                if (!avpch3) {
+                    ogs_error("No Flow-Description in Gx Flow-Information");
+                    error++;
+                    break;
                 }
 
+                ret = fd_msg_avp_hdr(avpch3, &hdr);
+                ogs_assert(ret == 0);
+                flow = &pcc_rule->flow[pcc_rule->num_of_flow];
+                flow->direction = direction;
+                flow->description = ogs_strndup(
+                    (char*)hdr->avp_value->os.data, hdr->avp_value->os.len);
+                ogs_assert(flow->description);
                 pcc_rule->num_of_flow++;
             } else {
                 ogs_error("Overflow: Num of Flow [%d]", pcc_rule->num_of_flow);
