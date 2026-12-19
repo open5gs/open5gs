@@ -651,6 +651,7 @@ void smf_s5c_handle_modify_bearer_request(
     int rv, i;
     uint8_t cause_value = 0;
     uint64_t flags = 0;
+    uint32_t ebi_seen = 0;
 
     smf_ue_t *smf_ue = NULL;
     smf_bearer_t *bearer = NULL;
@@ -672,11 +673,31 @@ void smf_s5c_handle_modify_bearer_request(
         cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
     for (i = 0; i < OGS_BEARER_PER_UE &&
             req->bearer_contexts_to_be_modified[i].presence; i++) {
-        if (req->bearer_contexts_to_be_modified[i].
-                s4_u_sgsn_f_teid.presence &&
-            ogs_gtp2_f_teid_check(&req->bearer_contexts_to_be_modified[i].
-                s4_u_sgsn_f_teid) != OGS_OK)
+        ogs_gtp2_tlv_bearer_context_t *ctx =
+            &req->bearer_contexts_to_be_modified[i];
+        uint8_t ebi;
+
+        if (ctx->s4_u_sgsn_f_teid.presence &&
+            ogs_gtp2_f_teid_check(&ctx->s4_u_sgsn_f_teid) != OGS_OK)
             cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+
+        if (!ctx->eps_bearer_id.presence)
+            continue;
+
+        ebi = ctx->eps_bearer_id.u8;
+        if (ebi < 5 || ebi > 15) {
+            ogs_error("Invalid EPS Bearer ID in Modify Bearer Request "
+                    "[bearer-index:%d, EBI:%d]", i, ebi);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            break;
+        }
+        if (ebi_seen & (1u << ebi)) {
+            ogs_error("Duplicate EPS Bearer ID in Modify Bearer Request "
+                    "[bearer-index:%d, EBI:%d]", i, ebi);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            break;
+        }
+        ebi_seen |= (1u << ebi);
     }
 
     if (!sess) {
