@@ -2117,7 +2117,8 @@ void mme_s11_handle_create_indirect_data_forwarding_tunnel_response(
     ogs_debug("    MME_S11_TEID[%d] SGW_S11_TEID[%d]",
             mme_ue->mme_s11_teid, sgw_ue->sgw_s11_teid);
 
-    for (i = 0; rsp->bearer_contexts[i].presence; i++) {
+    for (i = 0; i < OGS_BEARER_PER_UE &&
+            rsp->bearer_contexts[i].presence; i++) {
         if (rsp->bearer_contexts[i].eps_bearer_id.presence == 0) {
             ogs_error("No EBI");
             return;

@@ -1034,7 +1034,8 @@ void sgwc_sxa_handle_session_modification_response(
                 gtp_rsp->cause.data = &cause;
                 gtp_rsp->cause.len = sizeof(cause);
 
-                for (i = 0; gtp_req->bearer_contexts[i].presence; i++) {
+                for (i = 0; i < OGS_BEARER_PER_UE &&
+                        gtp_req->bearer_contexts[i].presence; i++) {
                     ogs_assert(gtp_req->
                             bearer_contexts[i].eps_bearer_id.presence);
                     bearer = sgwc_bearer_find_by_ue_ebi(sgwc_ue,

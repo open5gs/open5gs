@@ -1743,7 +1743,8 @@ void sgwc_s11_handle_create_indirect_data_forwarding_tunnel_request(
     ogs_info("    MME_S11_TEID[%d] SGW_S11_TEID[%d]",
         sgwc_ue->mme_s11_teid, sgwc_ue->sgw_s11_teid);
 
-    for (i = 0; req->bearer_contexts[i].presence; i++) {
+    for (i = 0; i < OGS_BEARER_PER_UE &&
+            req->bearer_contexts[i].presence; i++) {
         if (req->bearer_contexts[i].eps_bearer_id.presence == 0) {
             ogs_error("No EBI");
             cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
