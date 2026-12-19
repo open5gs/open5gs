@@ -1765,8 +1765,18 @@ smf_sess_t *smf_sess_add_by_gtp1_message(ogs_gtp1_message_t *message)
         ogs_error("No RAT Type");
         return NULL;
     }
-    if (req->rat_type.u8 == 0) {
-        ogs_error("Invalid RAT Type [%d]", req->rat_type.u8);
+
+    /* Gx must be able to map both IP-CAN-Type and RAT-Type. */
+    switch (req->rat_type.u8) {
+    case OGS_GTP1_RAT_TYPE_UTRAN:
+    case OGS_GTP1_RAT_TYPE_GERAN:
+    case OGS_GTP1_RAT_TYPE_WLAN:
+    case OGS_GTP1_RAT_TYPE_HSPA_EVOLUTION:
+    case OGS_GTP1_RAT_TYPE_EUTRAN:
+        break;
+    default:
+        ogs_error("Unsupported RAT Type [%d] in Create PDP Context Request",
+                req->rat_type.u8);
         return NULL;
     }
 
