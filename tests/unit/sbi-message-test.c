@@ -1359,6 +1359,84 @@ static void sbi_message_test14(abts_case *tc, void *data)
     }
 }
 
+/*
+ * Issue #5327: a BitRate from another NF must be validated, and a value
+ * that does not fit in the NGAP BitRate must be capped.
+ */
+static void sbi_bitrate_test(abts_case *tc, void *data)
+{
+    static const struct {
+        const char *str;
+        bool valid;
+        uint64_t bitrate;
+    } cases[] = {
+        { "0 bps", true, 0 },
+        { "1 bps", true, 1 },
+        { "100 Kbps", true, 100000ULL },
+        { "1.5 Kbps", true, 1500ULL },
+        { "1.5 Mbps", true, 1500000ULL },
+        { "1.0009 Kbps", true, 1000ULL },       /* below 1 bps dropped */
+        { "10 Gbps", true, 10000000000ULL },
+        { "4 Tbps", true, OGS_MAX_BITRATE_NGAP },
+        { "5 Tbps", true, OGS_MAX_BITRATE_NGAP },   /* capped */
+        { "99999999999999999999999 bps", true, OGS_MAX_BITRATE_NGAP },
+
+        { "nan Mbps", false, 0 },
+        { "inf Gbps", false, 0 },
+        { "-1 Mbps", false, 0 },
+        { "+1 Mbps", false, 0 },
+        { " 1 Mbps", false, 0 },
+        { "1e3 Mbps", false, 0 },
+        { "0x10 Mbps", false, 0 },
+        { "1. Mbps", false, 0 },
+        { ".5 Mbps", false, 0 },
+        { "0.5 bps", false, 0 },                /* positive, below 1 bps */
+        { "1 mbps", false, 0 },
+        { "1 Mbps ", false, 0 },
+        { "1  Mbps", false, 0 },
+        { "1", false, 0 },
+        { "Mbps", false, 0 },
+        { "", false, 0 },
+    };
+    ogs_bitrate_t ambr;
+    uint64_t bitrate;
+    int id = ogs_log_get_domain_id("sbi");
+    ogs_log_level_e level = ogs_log_get_domain_level(id);
+    bool quiet = level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG;
+    int i;
+
+    for (i = 0; i < (int)OGS_ARRAY_SIZE(cases); i++) {
+        if (!cases[i].valid && quiet)
+            ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+        bitrate = 12345;
+        ABTS_INT_EQUAL(tc, cases[i].valid,
+                ogs_sbi_parse_bitrate(&bitrate, cases[i].str));
+        if (cases[i].valid) {
+            ABTS_TRUE(tc, bitrate == cases[i].bitrate);
+        } else {
+            ABTS_TRUE(tc, bitrate == 12345); /* untouched on error */
+        }
+        /* Validation only */
+        ABTS_INT_EQUAL(tc, cases[i].valid,
+                ogs_sbi_parse_bitrate(NULL, cases[i].str));
+        if (!cases[i].valid && quiet)
+            ogs_log_set_domain_level(id, level);
+    }
+
+    if (quiet)
+        ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+    ABTS_TRUE(tc, !ogs_sbi_parse_bitrate(&bitrate, NULL));
+
+    /* AMBR is updated only when both directions are valid */
+    ambr.uplink = 1;
+    ambr.downlink = 2;
+    ABTS_TRUE(tc, !ogs_sbi_parse_ambr(&ambr, "1 Mbps", "nan Mbps"));
+    ogs_log_set_domain_level(id, level);
+    ABTS_TRUE(tc, ambr.uplink == 1 && ambr.downlink == 2);
+    ABTS_TRUE(tc, ogs_sbi_parse_ambr(&ambr, "1 Mbps", "0 bps"));
+    ABTS_TRUE(tc, ambr.uplink == 1000000ULL && ambr.downlink == 0);
+}
+
 abts_suite *test_sbi_message(abts_suite *suite)
 {
     size_t i;
@@ -1389,6 +1467,7 @@ abts_suite *test_sbi_message(abts_suite *suite)
     abts_run_test(suite, sbi_message_test12, NULL);
     abts_run_test(suite, sbi_message_test13, NULL);
     abts_run_test(suite, sbi_message_test14, NULL);
+    abts_run_test(suite, sbi_bitrate_test, NULL);
 
     return suite;
 }

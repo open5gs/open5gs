@@ -128,6 +128,61 @@ static void pcf_media_arp_from_af(ogs_media_component_t *media_component,
 }
 
 /*
+ * Convert the bandwidths of a MediaComponent from the AF (TS 29.514).
+ * Create and update use different OpenAPI types, so the strings are
+ * passed one by one.
+ *
+ * Issue #5327: a malformed rate such as "nan Mbps" or "-1 Mbps" used to be
+ * converted with atof() and passed on as the MBR/GBR of a PCC rule. Check
+ * every rate first, then store them, so a rejected request does not leave
+ * the media component half updated.
+ */
+static bool pcf_media_bandwidth_from_af(ogs_media_component_t *media_component,
+        const char *mar_bw_dl, const char *mar_bw_ul,
+        const char *mir_bw_dl, const char *mir_bw_ul,
+        const char *rr_bw, const char *rs_bw)
+{
+    struct {
+        const char *name;
+        const char *str;
+        uint64_t *bitrate;
+    } bw[] = {
+        { "AF marBwDl", mar_bw_dl,
+            &media_component->max_requested_bandwidth_dl },
+        { "AF marBwUl", mar_bw_ul,
+            &media_component->max_requested_bandwidth_ul },
+        { "AF mirBwDl", mir_bw_dl,
+            &media_component->min_requested_bandwidth_dl },
+        { "AF mirBwUl", mir_bw_ul,
+            &media_component->min_requested_bandwidth_ul },
+        { "AF rrBw", rr_bw, &media_component->rr_bandwidth },
+        { "AF rsBw", rs_bw, &media_component->rs_bandwidth },
+    };
+    uint64_t parsed[OGS_ARRAY_SIZE(bw)];
+    int i;
+
+    ogs_assert(media_component);
+
+    memset(parsed, 0, sizeof(parsed));
+
+    for (i = 0; i < (int)OGS_ARRAY_SIZE(bw); i++) {
+        if (bw[i].str &&
+            !ogs_sbi_parse_bitrate(&parsed[i], bw[i].str)) {
+            ogs_error("Invalid %s [%s] in MediaComponent",
+                    bw[i].name, bw[i].str);
+            return false;
+        }
+    }
+
+    for (i = 0; i < (int)OGS_ARRAY_SIZE(bw); i++) {
+        if (bw[i].str)
+            *bw[i].bitrate = parsed[i];
+    }
+
+    return true;
+}
+
+/*
  * Media component that carries ARP and neither bandwidth, flow status
  * nor sub components. Field presence is checked on the parsed model,
  * so an unmapped resPrio or "0 bps" is still recognized correctly.
@@ -921,24 +976,21 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
                         MediaComponent->res_prio,
                         MediaComponent->preempt_cap,
                         MediaComponent->preempt_vuln);
-                if (MediaComponent->mar_bw_dl)
-                    media_component->max_requested_bandwidth_dl =
-                        ogs_sbi_bitrate_from_string(MediaComponent->mar_bw_dl);
-                if (MediaComponent->mar_bw_ul)
-                    media_component->max_requested_bandwidth_ul =
-                        ogs_sbi_bitrate_from_string(MediaComponent->mar_bw_ul);
-                if (MediaComponent->mir_bw_dl)
-                    media_component->min_requested_bandwidth_dl =
-                        ogs_sbi_bitrate_from_string(MediaComponent->mir_bw_dl);
-                if (MediaComponent->mir_bw_ul)
-                    media_component->min_requested_bandwidth_ul =
-                        ogs_sbi_bitrate_from_string(MediaComponent->mir_bw_ul);
-                if (MediaComponent->rr_bw)
-                    media_component->rr_bandwidth =
-                        ogs_sbi_bitrate_from_string(MediaComponent->rr_bw);
-                if (MediaComponent->rs_bw)
-                    media_component->rs_bandwidth =
-                        ogs_sbi_bitrate_from_string(MediaComponent->rs_bw);
+                if (!pcf_media_bandwidth_from_af(media_component,
+                            MediaComponent->mar_bw_dl,
+                            MediaComponent->mar_bw_ul,
+                            MediaComponent->mir_bw_dl,
+                            MediaComponent->mir_bw_ul,
+                            MediaComponent->rr_bw, MediaComponent->rs_bw)) {
+                    strerror = ogs_msprintf("[%s:%d] Invalid bandwidth in "
+                            "MediaComponent [%d]", pcf_ue_sm->supi, sess->psi,
+                            MediaComponent->med_comp_n);
+                    status = OGS_SBI_HTTP_STATUS_BAD_REQUEST;
+                    ogs_free(fqdn);
+                    ogs_freeaddrinfo(addr);
+                    ogs_freeaddrinfo(addr6);
+                    goto cleanup;
+                }
                 media_component->flow_status = MediaComponent->f_status;
 
                 SubComponentList = MediaComponent->med_sub_comps;
@@ -1475,24 +1527,18 @@ bool pcf_npcf_policyauthorization_handle_update(
                         MediaComponent->res_prio,
                         MediaComponent->preempt_cap,
                         MediaComponent->preempt_vuln);
-                if (MediaComponent->mar_bw_dl)
-                    media_component->max_requested_bandwidth_dl =
-                        ogs_sbi_bitrate_from_string(MediaComponent->mar_bw_dl);
-                if (MediaComponent->mar_bw_ul)
-                    media_component->max_requested_bandwidth_ul =
-                        ogs_sbi_bitrate_from_string(MediaComponent->mar_bw_ul);
-                if (MediaComponent->mir_bw_dl)
-                    media_component->min_requested_bandwidth_dl =
-                        ogs_sbi_bitrate_from_string(MediaComponent->mir_bw_dl);
-                if (MediaComponent->mir_bw_ul)
-                    media_component->min_requested_bandwidth_ul =
-                        ogs_sbi_bitrate_from_string(MediaComponent->mir_bw_ul);
-                if (MediaComponent->rr_bw)
-                    media_component->rr_bandwidth =
-                        ogs_sbi_bitrate_from_string(MediaComponent->rr_bw);
-                if (MediaComponent->rs_bw)
-                    media_component->rs_bandwidth =
-                        ogs_sbi_bitrate_from_string(MediaComponent->rs_bw);
+                if (!pcf_media_bandwidth_from_af(media_component,
+                            MediaComponent->mar_bw_dl,
+                            MediaComponent->mar_bw_ul,
+                            MediaComponent->mir_bw_dl,
+                            MediaComponent->mir_bw_ul,
+                            MediaComponent->rr_bw, MediaComponent->rs_bw)) {
+                    strerror = ogs_msprintf("[%s:%d] Invalid bandwidth in "
+                            "MediaComponent [%d]", pcf_ue_sm->supi, sess->psi,
+                            MediaComponent->med_comp_n);
+                    status = OGS_SBI_HTTP_STATUS_BAD_REQUEST;
+                    goto cleanup;
+                }
                 media_component->flow_status = MediaComponent->f_status;
 
                 SubComponentList = MediaComponent->med_sub_comps;

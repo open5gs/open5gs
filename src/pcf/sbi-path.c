@@ -376,13 +376,18 @@ bool pcf_sbi_send_smpolicycontrol_create_response(
     SessionRule->sess_rule_id = (char *)"1";
 
     if (sess->subscribed_sess_ambr) {
-        ogs_bitrate_t subscribed_sess_ambr;
+        ogs_bitrate_t subscribed_sess_ambr = { 0, 0 };
 
-        subscribed_sess_ambr.uplink = ogs_sbi_bitrate_from_string(
-                sess->subscribed_sess_ambr->uplink);
-        subscribed_sess_ambr.downlink = ogs_sbi_bitrate_from_string(
-                sess->subscribed_sess_ambr->downlink);
-        if (((subscribed_sess_ambr.uplink / 1000) !=
+        /*
+         * The subscribed Session-AMBR from the SMF only decides whether
+         * SE_AMBR_CH is needed. Issue #5327: if it cannot be parsed,
+         * request the change, so the SMF gets the PCF's own Session-AMBR
+         * instead of keeping the malformed one.
+         */
+        if (!ogs_sbi_parse_ambr(&subscribed_sess_ambr,
+                    sess->subscribed_sess_ambr->uplink,
+                    sess->subscribed_sess_ambr->downlink) ||
+            ((subscribed_sess_ambr.uplink / 1000) !=
              (session->ambr.uplink / 1000)) ||
             ((subscribed_sess_ambr.downlink / 1000) !=
              (session->ambr.downlink / 1000))) {

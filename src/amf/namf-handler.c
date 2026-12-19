@@ -907,7 +907,12 @@ static int update_ambr_check_one(cJSON *obj, uint64_t *limit,
         ogs_error("Invalid type of subscribedUeAmbr");
         return OGS_ERROR;
     }
-    *limit = ogs_sbi_bitrate_from_string(obj->valuestring);
+    /* Issue #5327: reject a malformed rate instead of storing it */
+    if (!ogs_sbi_parse_bitrate(limit, obj->valuestring)) {
+        ogs_error("Invalid subscribedUeAmbr [%s] in SDM change notification",
+                obj->valuestring);
+        return OGS_ERROR;
+    }
     *ambr_changed = true;
     return OGS_OK;
 }
@@ -1064,16 +1069,27 @@ int amf_namf_callback_handle_sdm_data_change_notify(
         SWITCH(res_name)
         CASE(OGS_SBI_RESOURCE_NAME_AM_DATA)
             OpenAPI_lnode_t *node_ci;
+            /*
+             * Issue #5327: uplink and downlink can arrive as separate
+             * change items, and a malformed rate is now rejected. Apply
+             * UE-AMBR only after every change item has been accepted,
+             * so that a rejected notification does not leave one
+             * direction updated.
+             */
+            ogs_bitrate_t ue_ambr;
+
+            memcpy(&ue_ambr, &amf_ue->ue_ambr, sizeof(ue_ambr));
 
             OpenAPI_list_for_each(item->changes, node_ci) {
                 OpenAPI_change_item_t *change_item = node_ci->data;
                 if (update_rat_res(change_item, amf_ue->rat_restrictions) ||
-                        update_ambr(change_item, &amf_ue->ue_ambr,
+                        update_ambr(change_item, &ue_ambr,
                             &ambr_changed)) {
                     status = OGS_SBI_HTTP_STATUS_BAD_REQUEST;
                     goto cleanup;
                 }
             }
+            memcpy(&amf_ue->ue_ambr, &ue_ambr, sizeof(amf_ue->ue_ambr));
             break;
         DEFAULT
             status = OGS_SBI_HTTP_STATUS_BAD_REQUEST;
@@ -1364,6 +1380,7 @@ int amf_namf_comm_handle_ue_context_transfer_response(
         ogs_sbi_message_t *recvmsg, amf_ue_t *amf_ue)
 {
     OpenAPI_ue_context_t *UeContext = NULL;
+    ogs_bitrate_t ue_ambr = { 0, 0 };
 
     if (!recvmsg->UeContextTransferRspData) {
         ogs_error("No UeContextTransferRspData");
@@ -1382,6 +1399,18 @@ int amf_namf_comm_handle_ue_context_transfer_response(
         return OGS_ERROR;
     }
 
+    /*
+     * Issue #5327: validate subUeAmbr before the UE context is changed.
+     * On OGS_ERROR the caller falls back to the normal registration
+     * procedure, as for the other errors above.
+     */
+    if (UeContext->sub_ue_ambr &&
+        !ogs_sbi_parse_ambr(&ue_ambr,
+            UeContext->sub_ue_ambr->uplink, UeContext->sub_ue_ambr->downlink)) {
+        ogs_error("[%s] Invalid subUeAmbr in UE context", UeContext->supi);
+        return OGS_ERROR;
+    }
+
     amf_ue_set_supi(amf_ue, UeContext->supi);
     if (!UeContext->supi_unauth_ind){
         amf_ue->auth_result = OpenAPI_auth_result_AUTHENTICATION_SUCCESS;
@@ -1393,12 +1422,9 @@ int amf_namf_comm_handle_ue_context_transfer_response(
         amf_ue->pei = ogs_strdup(UeContext->pei);
     }
 
-    if (UeContext->sub_ue_ambr) {
-        amf_ue->ue_ambr.downlink =
-            ogs_sbi_bitrate_from_string(UeContext->sub_ue_ambr->downlink);
-        amf_ue->ue_ambr.uplink =
-            ogs_sbi_bitrate_from_string(UeContext->sub_ue_ambr->uplink);
-    }
+    /* Parsed and validated above */
+    if (UeContext->sub_ue_ambr)
+        memcpy(&amf_ue->ue_ambr, &ue_ambr, sizeof(amf_ue->ue_ambr));
 
     if (UeContext->seaf_data) {
         if (UeContext->seaf_data->ng_ksi->tsc != OpenAPI_sc_type_NULL) {
