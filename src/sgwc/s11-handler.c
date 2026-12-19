@@ -490,6 +490,7 @@ void sgwc_s11_handle_modify_bearer_request(
         ogs_pkbuf_t *gtpbuf, ogs_gtp2_message_t *message)
 {
     int rv, i, num_bearers;
+    uint32_t ebi_seen = 0;
     uint16_t decoded;
     uint8_t cause_value = 0;
 
@@ -543,6 +544,8 @@ void sgwc_s11_handle_modify_bearer_request(
 
     /* Validate the entire list before changing any bearer or PFCP state. */
     for (i = 0; i < OGS_BEARER_PER_UE; i++) {
+        uint8_t ebi;
+
         if (req->bearer_contexts_to_be_modified[i].presence == 0)
             break;
 
@@ -564,11 +567,24 @@ void sgwc_s11_handle_modify_bearer_request(
             goto cleanup;
         }
 
-        bearers[i] = sgwc_bearer_find_by_ue_ebi(sgwc_ue,
-                    req->bearer_contexts_to_be_modified[i].eps_bearer_id.u8);
+        ebi = req->bearer_contexts_to_be_modified[i].eps_bearer_id.u8;
+        if (!sgwc_ebi_is_valid(ebi)) {
+            ogs_error("Invalid EPS Bearer ID in Modify Bearer Request "
+                    "[bearer-index:%d, EBI:%d]", i, ebi);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            goto cleanup;
+        }
+        if (ebi_seen & (1u << ebi)) {
+            ogs_error("Duplicate EPS Bearer ID in Modify Bearer Request "
+                    "[bearer-index:%d, EBI:%d]", i, ebi);
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            goto cleanup;
+        }
+        ebi_seen |= (1u << ebi);
+
+        bearers[i] = sgwc_bearer_find_by_ue_ebi(sgwc_ue, ebi);
         if (!bearers[i]) {
-            ogs_error("Unknown EPS Bearer ID[%d]",
-                    req->bearer_contexts_to_be_modified[i].eps_bearer_id.u8);
+            ogs_error("Unknown EPS Bearer ID[%d]", ebi);
             cause_value = OGS_GTP2_CAUSE_CONTEXT_NOT_FOUND;
             goto cleanup;
         }
