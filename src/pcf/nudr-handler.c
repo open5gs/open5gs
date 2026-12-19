@@ -92,14 +92,18 @@ bool pcf_nudr_dr_handle_query_am_data(
         if (OGS_SBI_FEATURES_IS_SET(pcf_ue_am->am_policy_control_features,
                     OGS_SBI_NPCF_AM_POLICY_CONTROL_UE_AMBR_AUTHORIZATION)) {
             if (pcf_ue_am->subscribed_ue_ambr) {
-                ogs_bitrate_t subscribed_ue_ambr;
+                ogs_bitrate_t subscribed_ue_ambr = { 0, 0 };
 
-                subscribed_ue_ambr.uplink = ogs_sbi_bitrate_from_string(
-                        pcf_ue_am->subscribed_ue_ambr->uplink);
-                subscribed_ue_ambr.downlink = ogs_sbi_bitrate_from_string(
-                        pcf_ue_am->subscribed_ue_ambr->downlink);
-
-                if (((subscribed_ue_ambr.uplink / 1000) !=
+                /*
+                 * The subscribed UE-AMBR from the AMF only decides whether
+                 * UE_AMBR_CH is needed. Issue #5327: if it cannot be
+                 * parsed, request the change, so the AMF gets the PCF's
+                 * own UE-AMBR instead of keeping the malformed one.
+                 */
+                if (!ogs_sbi_parse_ambr(&subscribed_ue_ambr,
+                            pcf_ue_am->subscribed_ue_ambr->uplink,
+                            pcf_ue_am->subscribed_ue_ambr->downlink) ||
+                    ((subscribed_ue_ambr.uplink / 1000) !=
                      (subscription_data.ambr.uplink / 1000)) ||
                     ((subscribed_ue_ambr.downlink / 1000) !=
                      (subscription_data.ambr.downlink / 1000))) {

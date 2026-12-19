@@ -1726,6 +1726,7 @@ bool smf_nsmf_handle_created_data_in_vsmf(
 
         OpenAPI_tunnel_info_t *hcnTunnelInfo = NULL;
         OpenAPI_ambr_t *sessionAmbr = NULL;
+        ogs_bitrate_t session_ambr = { 0, 0 };
         OpenAPI_list_t *qosFlowsSetupList = NULL;
         OpenAPI_qos_flow_profile_t *qosFlowProfile = NULL;
         OpenAPI_lnode_t *node = NULL;
@@ -1747,6 +1748,36 @@ bool smf_nsmf_handle_created_data_in_vsmf(
         ogs_assert(ogs_list_next(qos_flow) == NULL);
 
         PduSessionCreatedData = recvmsg->PduSessionCreatedData;
+
+        /*
+         * Issue #5327: this V-SMF sends the H-SMF Session-AMBR to the gNB
+         * and to the UPF. Check it before any session state is changed,
+         * so that a malformed rate fails the PDU session here instead of
+         * failing the NGAP encoder later.
+         */
+        sessionAmbr = PduSessionCreatedData->session_ambr;
+        if (sessionAmbr) {
+            if (!ogs_sbi_parse_ambr(&session_ambr,
+                        sessionAmbr->uplink, sessionAmbr->downlink)) {
+                ogs_error("[%s:%d] Invalid sessionAmbr "
+                        "in PduSessionCreatedData", smf_ue->supi, sess->psi);
+                return false;
+            }
+
+            /*
+             * TS 24.501 9.11.4.14: after the PFCP modification, this V-SMF
+             * builds the PDU Session Establishment Accept itself
+             * (smf_5gc_n4_handle_session_modification_response() calls
+             * gsm_build_pdu_session_establishment_accept()), and
+             * ogs_nas_bitrate_from_uint64() asserts on a zero rate.
+             */
+            if (!session_ambr.uplink || !session_ambr.downlink) {
+                ogs_error("[%s:%d] Zero sessionAmbr [UL:%s, DL:%s] "
+                        "in PduSessionCreatedData", smf_ue->supi, sess->psi,
+                        sessionAmbr->uplink, sessionAmbr->downlink);
+                return false;
+            }
+        }
 
         n1SmInfoToUe = PduSessionCreatedData->n1_sm_info_to_ue;
         if (!n1SmInfoToUe || !n1SmInfoToUe->content_id) {
@@ -2012,15 +2043,10 @@ bool smf_nsmf_handle_created_data_in_vsmf(
         CLEAR_QOS_FLOWS_SETUP_LIST(sess->h_smf_qos_flows_setup_list);
         sess->h_smf_qos_flows_setup_list = qosFlowsSetupList;
 
-        sessionAmbr = PduSessionCreatedData->session_ambr;
-        if (sessionAmbr) {
-            if (sessionAmbr->uplink)
-                sess->session.ambr.uplink =
-                    ogs_sbi_bitrate_from_string(sessionAmbr->uplink);
-            if (sessionAmbr->downlink)
-                sess->session.ambr.downlink =
-                    ogs_sbi_bitrate_from_string(sessionAmbr->downlink);
-        }
+        /* Parsed and validated above */
+        if (sessionAmbr)
+            memcpy(&sess->session.ambr, &session_ambr,
+                    sizeof(sess->session.ambr));
 
         if (sess->h_smf_id)
             ogs_free(sess->h_smf_id);
@@ -2507,6 +2533,19 @@ bool smf_nsmf_handle_update_data_in_vsmf(
                 }
 
                 qosFlowProfile = src->qos_flow_profile;
+                /* Issue #5327: see smf_ngap_parse_gbr_qos_flow_info() */
+                if (qosFlowProfile->gbr_qos_flow_info &&
+                    !smf_ngap_parse_gbr_qos_flow_info(NULL,
+                        qosFlowProfile->gbr_qos_flow_info)) {
+                    ogs_error("[%s:%d] Invalid gbrQosFlowInfo [QFI:%d]",
+                            smf_ue->supi, sess->psi, src->qfi);
+                    smf_sbi_send_vsmf_update_error(stream,
+                            OGS_SBI_HTTP_STATUS_BAD_REQUEST,
+                            OGS_SBI_APP_ERRNO_NULL,
+                            OGS_5GSM_CAUSE_INVALID_MANDATORY_INFORMATION,
+                            "Invalid gbrQosFlowInfo", smf_ue->supi, NULL);
+                    return false;
+                }
                 if (!qosFlowProfile->_5qi ||
                     !qosFlowProfile->arp ||
                     !qosFlowProfile->arp->priority_level ||

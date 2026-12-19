@@ -26,6 +26,9 @@
 extern "C" {
 #endif
 
+bool smf_ngap_parse_gbr_qos_flow_info(ogs_qos_t *qos,
+        OpenAPI_gbr_qos_flow_information_t *gbrQosFlowInfo);
+
 ogs_pkbuf_t *ngap_build_pdu_session_resource_setup_request_transfer(
         smf_sess_t *sess);
 

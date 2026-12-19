@@ -734,43 +734,177 @@ char *ogs_sbi_bitrate_to_string(uint64_t bitrate, int unit)
     return ogs_msprintf("%lld bps", (long long)bitrate);
 }
 
-uint64_t ogs_sbi_bitrate_from_string(const char *str)
+/*
+ * Parse a BitRate string (TS 29.571 Table 5.5.2-1)
+ *
+ *   pattern: '^\d+(\.\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$'
+ *
+ * Issue #5327: the previous ogs_sbi_bitrate_from_string() used atof().
+ * It accepted "nan Mbps", "-1 Mbps" or "inf Gbps" from another NF, and
+ * converting such a double to uint64_t is undefined. The value did not fit
+ * in the NGAP BitRate (TS 38.413 9.3.1.4), so the NGAP encoder failed and
+ * the AMF or the SMF aborted on the assertion that followed. It also had
+ * no way to report a failure, because 0 is a valid result.
+ *
+ * The number is converted with integer arithmetic only. A floating point
+ * check cannot be used: Open5GS is built with -ffast-math, which allows
+ * the compiler to assume NaN and Inf never occur, and strtod() depends on
+ * the locale.
+ *
+ * Every BitRate received on the SBI ends up as an NGAP BitRate, a NAS
+ * bit rate or a PFCP MBR/GBR, so the result is capped at
+ * OGS_MAX_BITRATE_NGAP. Digits below 1 bps are dropped.
+ *
+ * If 'bitrate' is NULL, the string is only validated. This lets a caller
+ * check a whole message before changing any state, and the cap warning is
+ * logged once, when the value is actually stored.
+ *
+ * Every failure is logged here with its reason. The caller logs which
+ * field and message it was, on the line where it returns.
+ */
+bool ogs_sbi_parse_bitrate(uint64_t *bitrate, const char *str)
 {
-    const char *unit = NULL;
-    double bitrate = 0;
-    ogs_assert(str);
-    uint64_t mul = 1;
+    static const char *const units[] = {
+        "bps", "Kbps", "Mbps", "Gbps", "Tbps"
+    };
+    const uint64_t limit = OGS_MAX_BITRATE_NGAP;
 
-    unit = strrchr(str, ' ');
-    bitrate = atof(str);
+    const char *space = NULL, *dot = NULL, *p = NULL;
+    int unit, scale;
+    bool capped = false, nonzero = false;
+    uint64_t value = 0, digit;
 
-    if (!unit) {
-        ogs_error("No Unit [%s]", str);
-        return bitrate;
+    if (!str) {
+        ogs_error("No BitRate");
+        return false;
     }
 
-    SWITCH(unit+1)
-    CASE("Kbps")
-        mul = 1000ul;
-        break;
-    CASE("Mbps")
-        mul = 1000ul * 1000ul;
-        break;
-    CASE("Gbps")
-        mul = 1000ul * 1000ul * 1000ul;
-        break;
-    CASE("Tbps")
-        mul = 1000ul * 1000ul * 1000ul * 1000ul;
-        break;
-    DEFAULT
-    END
+    /* Unit: exactly one space followed by one of the units above */
+    space = strchr(str, ' ');
+    if (!space) {
+        ogs_error("Invalid BitRate [%s]: no unit", str);
+        return false;
+    }
+    for (unit = 0; unit < (int)OGS_ARRAY_SIZE(units); unit++) {
+        if (!strcmp(space + 1, units[unit]))
+            break;
+    }
+    if (unit == (int)OGS_ARRAY_SIZE(units)) {
+        ogs_error("Invalid BitRate [%s]: unknown unit", str);
+        return false;
+    }
 
-    if (bitrate >= (INT64_MAX / mul))
-        return INT64_MAX;
-    else
-        bitrate *= mul;
+    /*
+     * Number: '\d+(\.\d+)?'
+     *
+     * This rejects a sign, "nan", "inf", an exponent, hex digits and
+     * leading or doubled spaces, all of which atof() used to accept.
+     */
+    for (p = str; p < space && *p >= '0' && *p <= '9'; p++)
+        ;
+    if (p == str) {
+        ogs_error("Invalid BitRate [%s]: no leading digit", str);
+        return false;
+    }
+    if (p < space && *p == '.') {
+        dot = p;
+        for (p++; p < space && *p >= '0' && *p <= '9'; p++)
+            ;
+        if (p == dot + 1) {
+            ogs_error("Invalid BitRate [%s]: no digit after '.'", str);
+            return false;
+        }
+    }
+    if (p != space) {
+        ogs_error("Invalid BitRate [%s]: unexpected character [%c]",
+                str, *p);
+        return false;
+    }
 
-    return (uint64_t) bitrate;
+    /*
+     * Convert to bps. Each unit step moves the decimal point three digits
+     * to the right, e.g. "1.5 Kbps" is read as 1500 and "2 Mbps" as 2000000.
+     */
+    scale = 3 * unit;
+    for (p = str; p < space && !capped; p++) {
+        if (p == dot)
+            continue;
+        if (*p != '0')
+            nonzero = true;
+        if (dot && p > dot) {
+            if (scale == 0)
+                break; /* Below 1 bps */
+            scale--;
+        }
+
+        digit = *p - '0';
+        if (value > (limit - digit) / 10)
+            capped = true;
+        else
+            value = value * 10 + digit;
+    }
+    for (; !capped && scale > 0; scale--) {
+        if (value > limit / 10)
+            capped = true;
+        else
+            value *= 10;
+    }
+    /* The conversion loop may stop early, so look at every digit */
+    for (p = str; !nonzero && p < space; p++) {
+        if (*p >= '1' && *p <= '9')
+            nonzero = true;
+    }
+
+    /*
+     * Do not turn a positive rate such as "0.5 bps" into 0. Open5GS treats
+     * a zero UE-AMBR as "no limit" when it builds some NGAP messages.
+     */
+    if (nonzero && !capped && value == 0) {
+        ogs_error("Invalid BitRate [%s]: less than 1 bps", str);
+        return false;
+    }
+
+    if (bitrate) {
+        if (capped) {
+            ogs_warn("BitRate [%s] exceeds the NGAP maximum, use %llu bps",
+                    str, (unsigned long long)limit);
+            value = limit;
+        }
+        *bitrate = value;
+    }
+
+    return true;
+}
+
+/*
+ * Parse both directions of an Ambr (TS 29.571 5.5.4.2).
+ *
+ * 'ambr' is changed only when both uplink and downlink are valid, so a
+ * failure never leaves a half-updated AMBR behind.
+ *
+ * A zero rate is a valid BitRate and is accepted here. A caller that
+ * cannot use zero, such as the SMF for Session-AMBR, checks it itself.
+ */
+bool ogs_sbi_parse_ambr(ogs_bitrate_t *ambr,
+        const char *uplink, const char *downlink)
+{
+    ogs_bitrate_t parsed = { 0, 0 };
+
+    ogs_assert(ambr);
+
+    if (!ogs_sbi_parse_bitrate(&parsed.uplink, uplink)) {
+        ogs_error("Invalid AMBR uplink [%s]", uplink ? uplink : "(null)");
+        return false;
+    }
+    if (!ogs_sbi_parse_bitrate(&parsed.downlink, downlink)) {
+        ogs_error("Invalid AMBR downlink [%s]",
+                downlink ? downlink : "(null)");
+        return false;
+    }
+
+    memcpy(ambr, &parsed, sizeof(*ambr));
+
+    return true;
 }
 
 #define MAX_TIMESTR_LEN 128

@@ -80,7 +80,9 @@ char *ogs_sbi_client_resolve(
 #define OGS_SBI_BITRATE_GBPS    3
 #define OGS_SBI_BITRATE_TBPS    4
 char *ogs_sbi_bitrate_to_string(uint64_t bitrate, int unit);
-uint64_t ogs_sbi_bitrate_from_string(const char *str);
+bool ogs_sbi_parse_bitrate(uint64_t *bitrate, const char *str);
+bool ogs_sbi_parse_ambr(ogs_bitrate_t *ambr,
+        const char *uplink, const char *downlink);
 
 int ogs_strftimezone(char *str, size_t size, int tm_gmtoff);
 char *ogs_sbi_localtime_string(ogs_time_t time);

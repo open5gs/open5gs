@@ -39,6 +39,7 @@ bool smf_nudm_sdm_handle_get(smf_sess_t *sess, ogs_sbi_stream_t *stream,
     OpenAPI_ssc_modes_t *sscModeList = NULL;
     OpenAPI_subscribed_default_qos_t *_5gQoSProfile = NULL;
     OpenAPI_ambr_t *sessionAmbr = NULL;
+    ogs_bitrate_t session_ambr = { 0, 0 };
     OpenAPI_list_t *staticIpAddress = NULL;
     OpenAPI_ip_address_t *ipAddress = NULL;
     OpenAPI_list_t *ipv4FrameRouteList = NULL;
@@ -218,10 +219,47 @@ bool smf_nudm_sdm_handle_get(smf_sess_t *sess, ogs_sbi_stream_t *stream,
                 continue;
             }
 
-            sess->session.ambr.uplink =
-                ogs_sbi_bitrate_from_string(sessionAmbr->uplink);
-            sess->session.ambr.downlink =
-                ogs_sbi_bitrate_from_string(sessionAmbr->downlink);
+            /*
+             * Issue #5327: the Session-AMBR is sent to the UE (NAS) and
+             * to the gNB (NGAP). A malformed or zero rate would make the
+             * encoder fail or assert later, so reject the PDU session here.
+             * Do not just skip this DNN: SSC mode has already been set
+             * from it, and the session would go on with no Session-AMBR.
+             */
+            if (!ogs_sbi_parse_ambr(&session_ambr,
+                        sessionAmbr->uplink, sessionAmbr->downlink)) {
+                strerror = ogs_msprintf("[%s:%d] Invalid sessionAmbr "
+                        "in DNN [%s]", smf_ue->supi, sess->psi,
+                        dnnConfigurationMap->key);
+            } else if (!session_ambr.uplink || !session_ambr.downlink) {
+                /*
+                 * TS 24.501 9.11.4.14: this SMF sends the Session-AMBR to
+                 * the UE in the PDU Session Establishment Accept, and
+                 * ogs_nas_bitrate_from_uint64() asserts on a zero rate.
+                 */
+                strerror = ogs_msprintf("[%s:%d] Zero sessionAmbr "
+                        "[UL:%s, DL:%s] in DNN [%s]", smf_ue->supi, sess->psi,
+                        sessionAmbr->uplink, sessionAmbr->downlink,
+                        dnnConfigurationMap->key);
+            }
+
+            if (strerror) {
+
+                n1smbuf = gsm_build_pdu_session_establishment_reject(sess,
+                    OGS_5GSM_CAUSE_REQUEST_REJECTED_UNSPECIFIED);
+                ogs_assert(n1smbuf);
+
+                ogs_error("%s", strerror);
+                smf_sbi_send_sm_context_create_error(stream,
+                        OGS_SBI_HTTP_STATUS_INTERNAL_SERVER_ERROR,
+                        OGS_SBI_APP_ERRNO_NULL, strerror, NULL, n1smbuf);
+                ogs_free(strerror);
+
+                return false;
+            }
+
+            memcpy(&sess->session.ambr, &session_ambr,
+                    sizeof(sess->session.ambr));
 
             _5gQoSProfile = dnnConfiguration->_5g_qos_profile;
             if (_5gQoSProfile) {

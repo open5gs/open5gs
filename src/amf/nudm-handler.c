@@ -47,6 +47,24 @@ static int amf_nudm_sdm_handle_provisioned_internal(
                 recvmsg->AccessAndMobilitySubscriptionData->rat_restrictions;
 
             OpenAPI_lnode_t *node = NULL;
+            ogs_bitrate_t ue_ambr = { 0, 0 };
+
+            /*
+             * Issue #5327: validate Subscribed-UE-AMBR before any
+             * subscription data is replaced. A malformed rate such as
+             * "nan Mbps" used to be stored as is, and the NGAP encoder
+             * failed on it later.
+             */
+            if (SubscribedUeAmbr &&
+                !ogs_sbi_parse_ambr(&ue_ambr,
+                    SubscribedUeAmbr->uplink, SubscribedUeAmbr->downlink)) {
+                ogs_error("[%s] Invalid Subscribed-UE-AMBR", amf_ue->supi);
+                r = nas_5gs_send_gmm_reject_from_sbi(
+                        amf_ue, OGS_SBI_HTTP_STATUS_INTERNAL_SERVER_ERROR);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+                return OGS_ERROR;
+            }
 
             /* Clear MSISDN */
             for (i = 0; i < amf_ue->num_of_msisdn; i++) {
@@ -101,12 +119,10 @@ static int amf_nudm_sdm_handle_provisioned_internal(
             amf_ue->ue_ambr.uplink = 0;
             amf_ue->ue_ambr.downlink = 0;
 
-            if (SubscribedUeAmbr) {
-                amf_ue->ue_ambr.uplink =
-                    ogs_sbi_bitrate_from_string(SubscribedUeAmbr->uplink);
-                amf_ue->ue_ambr.downlink =
-                    ogs_sbi_bitrate_from_string(SubscribedUeAmbr->downlink);
-            }
+            /* Parsed and validated above */
+            if (SubscribedUeAmbr)
+                memcpy(&amf_ue->ue_ambr, &ue_ambr,
+                        sizeof(amf_ue->ue_ambr));
 
             if (NSSAI) {
                 OpenAPI_list_t *DefaultSingleNssaiList = NULL;
