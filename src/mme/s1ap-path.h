@@ -116,6 +116,7 @@ int s1ap_send_error_indication2(
 int s1ap_send_s1_reset_ack(
         mme_enb_t *enb,
         S1AP_UE_associatedLogicalS1_ConnectionListRes_t *partOfS1_Interface);
+int s1ap_send_completed_s1_reset_ack(mme_enb_t *enb);
 
 #ifdef __cplusplus
 }

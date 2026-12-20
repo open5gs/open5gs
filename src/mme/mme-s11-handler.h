@@ -26,6 +26,7 @@
 extern "C" {
 #endif
 
+void mme_s11_complete_partial_s1_reset(enb_ue_t *enb_ue, mme_ue_t *mme_ue);
 void mme_s11_handle_echo_request(
         ogs_gtp_xact_t *xact, ogs_gtp2_echo_request_t *req);
 void mme_s11_handle_echo_response(

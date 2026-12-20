@@ -5170,7 +5170,8 @@ void s1ap_handle_s1_reset(
     S1AP_ResetType_t *ResetType = NULL;
     S1AP_UE_associatedLogicalS1_ConnectionListRes_t *partOfS1_Interface = NULL;
 
-    enb_ue_t *iter = NULL;
+    mme_s1_reset_t *s1_reset = NULL;
+    ogs_pkbuf_t *s1apbuf = NULL;
 
     ogs_assert(enb);
     ogs_assert(enb->sctp.sock);
@@ -5262,12 +5263,34 @@ void s1ap_handle_s1_reset(
             return;
         }
 
-        if (enb->s1_reset_ack)
-            ogs_pkbuf_free(enb->s1_reset_ack);
+        /*
+         * [Issue #5337] Keep a separate acknowledgement for each partial
+         * S1 Reset. An earlier partial S1 Reset may still be waiting for
+         * the SGW-C, and replacing its acknowledgement here would leave
+         * that request without RESET ACKNOWLEDGE.
+         *
+         * Reject a new request when too many are already pending, before
+         * releasing any eNB UE context it lists. Earlier requests are kept.
+         */
+        if (ogs_list_count(&enb->s1_reset_list) >=
+                MME_MAX_NUM_OF_PENDING_S1_RESET) {
+            ogs_error("Too many pending partial S1 Resets [%d] [eNB-ID:%llu]",
+                    ogs_list_count(&enb->s1_reset_list),
+                    (unsigned long long)enb->id);
+            return;
+        }
 
-        enb->s1_reset_ack = ogs_s1ap_build_s1_reset_ack(partOfS1_Interface);
-        if (!enb->s1_reset_ack) {
+        s1apbuf = ogs_s1ap_build_s1_reset_ack(partOfS1_Interface);
+        if (!s1apbuf) {
             ogs_error("ogs_s1ap_build_s1_reset_ack() failed");
+            return;
+        }
+
+        s1_reset = mme_s1_reset_add(enb, s1apbuf);
+        if (!s1_reset) {
+            ogs_error("mme_s1_reset_add() failed [eNB-ID:%llu]",
+                    (unsigned long long)enb->id);
+            ogs_pkbuf_free(s1apbuf);
             return;
         }
 
@@ -5327,8 +5350,26 @@ void s1ap_handle_s1_reset(
                 continue;
             }
 
+            /*
+             * [Issue #5337] An earlier partial S1 Reset already listed this
+             * eNB UE and its release is in progress. Leave it to that
+             * release: do not send Release Access Bearers Request again.
+             *
+             * The eNB UE keeps the earlier ID. Because
+             * s1ap_send_completed_s1_reset_ack() acknowledges S1 Resets in
+             * arrival order, this S1 Reset is still not acknowledged before
+             * the eNB UE context is removed.
+             */
+            if (enb_ue->s1_reset_id != MME_S1_RESET_ID_NONE) {
+                ogs_warn("eNB UE already in partial S1 Reset "
+                        "MME_UE_S1AP_ID[%lld] ENB_UE_S1AP_ID[%lld]",
+                        (long long)enb_ue->mme_ue_s1ap_id,
+                        (long long)enb_ue->enb_ue_s1ap_id);
+                continue;
+            }
+
             /* ENB_UE Context where PartOfS1_interface was requested */
-            enb_ue->part_of_s1_reset_requested = true;
+            enb_ue->s1_reset_id = s1_reset->id;
 
             mme_ue = mme_ue_find_by_id(enb_ue->mme_ue_id);
             if (mme_ue) {
@@ -5352,26 +5393,14 @@ void s1ap_handle_s1_reset(
          * the UE S1AP IDs for all indicated UE associations which can be used
          * for new UE-associated logical S1-connections over the S1 interface,
          * the MME shall respond with the RESET ACKNOWLEDGE message.
+         *
+         * Send RESET ACKNOWLEDGE now if no listed eNB UE context remains.
+         * Otherwise it is sent when the Release Access Bearers exchange of
+         * the last one finishes (mme_s11_complete_partial_s1_reset()).
          */
-        ogs_list_for_each(&enb->enb_ue_list, iter) {
-            if (iter->part_of_s1_reset_requested == true) {
-                /* The ENB_UE context
-                 * where PartOfS1_interface was requested
-                 * still remains */
-                return;
-            }
-        }
-
-        /* All ENB_UE context
-         * where PartOfS1_interface was requested
-         * REMOVED */
-        ogs_assert(enb->s1_reset_ack);
-        r = s1ap_send_to_enb(enb, enb->s1_reset_ack, S1AP_NON_UE_SIGNALLING);
+        r = s1ap_send_completed_s1_reset_ack(enb);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
-
-        /* Clear S1-Reset Ack Buffer */
-        enb->s1_reset_ack = NULL;
         break;
     default:
         ogs_warn("Invalid ResetType[%d]", ResetType->present);
