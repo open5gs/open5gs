@@ -1816,49 +1816,54 @@ void mme_s11_handle_release_access_bearers_response(
         }
 
     } else if (action == OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_RESET_PARTIAL) {
-        enb_ue_t *iter = NULL;
-
-        if (enb_ue) {
-            mme_enb_t *enb = NULL;
-
-            enb = mme_enb_find_by_id(enb_ue->enb_id);
-
-            enb_ue_deassociate_mme_ue(enb_ue, mme_ue);
-            enb_ue_remove(enb_ue);
-
-            if (enb) {
-                ogs_list_for_each(&enb->enb_ue_list, iter) {
-                    if (iter->part_of_s1_reset_requested == true) {
-                        /* The ENB_UE context
-                         * where PartOfS1_interface was requested
-                         * still remains */
-                        return;
-                    }
-                }
-
-                /* All ENB_UE context
-                 * where PartOfS1_interface was requested
-                 * REMOVED */
-                if (enb->s1_reset_ack) {
-                    r = s1ap_send_to_enb(
-                            enb, enb->s1_reset_ack, S1AP_NON_UE_SIGNALLING);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-
-                    /* Clear S1-Reset Ack Buffer */
-                    enb->s1_reset_ack = NULL;
-                } else {
-                    ogs_error("No S1-Reset Ack buffer [eNB-ID:%llu]",
-                            (unsigned long long)enb->id);
-                }
-            }
-        } else {
-            ogs_error("ENB-S1 Context has already been removed");
-        }
+        /*
+         * [Issue #5337] Release the eNB UE context even if the SGW-C did
+         * not accept the request (the cause is logged above). The eNB has
+         * already reset this S1 connection.
+         */
+        mme_s11_complete_partial_s1_reset(enb_ue, mme_ue);
 
     } else {
         ogs_fatal("Invalid action = %d", action);
         ogs_assert_if_reached();
+    }
+}
+
+/*
+ * [Issue #5337] Release the eNB UE context listed by a partial S1 Reset
+ * once the Release Access Bearers exchange for it has finished.
+ *
+ * The SGW-C response, whatever its cause, and the GTP timeout both end
+ * here, so that a failed exchange cannot keep the eNB UE (and therefore
+ * every later RESET ACKNOWLEDGE of this eNB) waiting forever. The eNB has
+ * already reset the S1 connection, so it is released locally in every case.
+ */
+void mme_s11_complete_partial_s1_reset(enb_ue_t *enb_ue, mme_ue_t *mme_ue)
+{
+    int r;
+    mme_enb_t *enb = NULL;
+
+    ogs_assert(mme_ue);
+
+    if (!enb_ue) {
+        ogs_error("ENB-S1 Context has already been removed");
+        return;
+    }
+
+    enb = mme_enb_find_by_id(enb_ue->enb_id);
+
+    enb_ue_deassociate_mme_ue(enb_ue, mme_ue);
+    enb_ue_remove(enb_ue);
+
+    /*
+     * Acknowledge the partial S1 Resets whose listed eNB UE contexts are
+     * now all removed. s1ap_send_completed_s1_reset_ack() alone decides
+     * which acknowledgements can be sent.
+     */
+    if (enb) {
+        r = s1ap_send_completed_s1_reset_ack(enb);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
     }
 }
 

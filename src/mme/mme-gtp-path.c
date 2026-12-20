@@ -25,6 +25,7 @@
 #include "mme-path.h"
 #include "s1ap-path.h"
 #include "mme-s11-build.h"
+#include "mme-s11-handler.h"
 #include "mme-sm.h"
 
 static void _gtpv1v2_c_recv_cb(short when, ogs_socket_t fd, void *data)
@@ -206,6 +207,47 @@ static void timeout(ogs_gtp_xact_t *xact, void *data)
         break;
     case OGS_GTP2_BEARER_RESOURCE_COMMAND_TYPE:
         /* Nothing to do */
+        break;
+    case OGS_GTP2_RELEASE_ACCESS_BEARERS_REQUEST_TYPE:
+        if (xact->release_action ==
+                OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_RESET_PARTIAL) {
+            /*
+             * [Issue #5337] No SGW-C answer for a partial S1 Reset.
+             * The eNB has already reset this S1 connection, so release
+             * the eNB UE listed in the request (xact->enb_ue_id), which
+             * may differ from the UE's current one, instead of tearing
+             * down the sessions. Later RESET ACKNOWLEDGEs wait for it.
+             */
+            ogs_error("[%s] No SGW-C answer to partial S1 Reset",
+                    mme_ue->imsi_bcd);
+
+            /*
+             * Do what the Release Access Bearers Response handler does:
+             * forget the eNB S1-U TEIDs of the reset connection, then
+             * release the eNB UE. Otherwise a stale TEID would make
+             * MME_HAVE_ENB_S1U_PATH() report a path that no longer exists.
+             *
+             * The timeout can come after the UE has already moved to a new
+             * S1 connection. Its TEIDs then belong to that connection, so
+             * clear them only while the reset one is still the current.
+             */
+            if (mme_ue->enb_ue_id == xact->enb_ue_id) {
+                ogs_list_for_each(&mme_ue->sess_list, sess) {
+                    ogs_list_for_each(&sess->bearer_list, bearer) {
+                        CLEAR_ENB_S1U_PATH(bearer);
+                    }
+                }
+            }
+
+            mme_s11_complete_partial_s1_reset(
+                    enb_ue_find_by_id(xact->enb_ue_id), mme_ue);
+            break;
+        }
+
+        if (enb_ue)
+            mme_send_delete_session_or_mme_ue_context_release(enb_ue, mme_ue);
+        else
+            ogs_error("No S1 Context");
         break;
     default:
         if (enb_ue)
