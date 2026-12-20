@@ -3630,6 +3630,53 @@ void ngap_handle_handover_required(
 
     amf_ue->ho_attempted++;
 
+    /*
+     * Check every PSI before creating the target or sending PREPARING.
+     * Rejecting a later PSI after sending the first request would leave
+     * the SMF preparing a handover with no target left to cancel it.
+     */
+    for (i = 0; i < OGS_ASN_LIST_COUNT(PDUSessionList); i++) {
+        PDUSessionItem = (NGAP_PDUSessionResourceItemHORqd_t *)
+            OGS_ASN_LIST_GET(PDUSessionList, i);
+
+        if (!PDUSessionItem) {
+            ogs_error("No PDUSessionResourceItemHORqd");
+            r = ngap_send_error_indication2(source_ue,
+                    NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return;
+        }
+
+        /*
+         * [Issue #5333]
+         *
+         * TS 24.007 Table 11.2.3.1c.1: a UE assigns PDU session identities
+         * 1 to 15 in 5GS NAS. 16 to 255 are reserved or used only inside
+         * the core network (TS 29.571 PduSessionId).
+         *
+         * The PSI of every session sent PREPARING below is recorded in the
+         * 16-bit target_ue->psimask.handover_requested, so that a later
+         * HANDOVER FAILURE cancels exactly these sessions in the SMF. A PSI
+         * above 15 cannot be represented there, so it is rejected here
+         * together with the unassigned value 0.
+         */
+        if (PDUSessionItem->pDUSessionID ==
+                OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED ||
+            PDUSessionItem->pDUSessionID >
+                OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX) {
+            ogs_error("[%s] Invalid PDU Session Identity [%ld] "
+                    "in Handover Required (allowed 1-%d)",
+                    amf_ue->supi, (long)PDUSessionItem->pDUSessionID,
+                    OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX);
+            r = ngap_send_error_indication2(source_ue,
+                    NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return;
+        }
+    }
+
     target_ue = ran_ue_find_by_id(source_ue->target_ue_id);
     if (target_ue) {
     /*
@@ -3712,32 +3759,9 @@ void ngap_handle_handover_required(
         PDUSessionItem = (NGAP_PDUSessionResourceItemHORqd_t *)
             OGS_ASN_LIST_GET(PDUSessionList, i);
 
-        if (!PDUSessionItem) {
-            ogs_error("No PDUSessionResourceItemHORqd");
-            r = ngap_send_error_indication2(source_ue,
-                    NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            source_ue_deassociate_target_ue(target_ue);
-            ran_ue_remove(target_ue);
-            return;
-        }
-
         transfer = &PDUSessionItem->handoverRequiredTransfer;
         if (!transfer) {
             ogs_error("No handoverRequiredTransfer");
-            r = ngap_send_error_indication2(source_ue,
-                    NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-            source_ue_deassociate_target_ue(target_ue);
-            ran_ue_remove(target_ue);
-            return;
-        }
-
-        if (PDUSessionItem->pDUSessionID ==
-                OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED) {
-            ogs_error("PDU Session Identity is unassigned");
             r = ngap_send_error_indication2(source_ue,
                     NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
             ogs_expect(r == OGS_OK);
@@ -3789,11 +3813,27 @@ void ngap_handle_handover_required(
                 source_ue, sess,
                 AMF_UPDATE_SM_CONTEXT_HANDOVER_REQUIRED, &param);
         ogs_pkbuf_free(param.n2smbuf);
-        if (r == OGS_OK)
+        if (r == OGS_OK) {
             smf_update_sent = true;
-        else
+            /*
+             * [Issue #5333]
+             *
+             * The source NG-RAN may hand over only some of the UE's PDU
+             * sessions. Remember the ones whose PREPARING was actually sent
+             * for this attempt; ngap_handle_handover_failure() cancels only
+             * these in the SMF.
+             *
+             * The mask lives in target_ue, which is created for each
+             * handover attempt and freed with it, so no reset is needed on
+             * success, cancel or a new HANDOVER REQUIRED.
+             *
+             * sess->psi is 1 to 15 here (checked above).
+             */
+            target_ue->psimask.handover_requested |= (1U << sess->psi);
+        } else {
             ogs_error("[%s:%d] Failed to send Handover Required "
                     "to SMF [%d]", amf_ue->supi, sess->psi, r);
+        }
     }
 
     /* Advance the Next Hop only if an SMF reply can continue this procedure. */
@@ -4112,8 +4152,12 @@ void ngap_handle_handover_failure(
     char buf[OGS_ADDRSTRLEN];
     int i, r;
 
+    amf_ue_t *amf_ue = NULL;
+    amf_sess_t *sess = NULL;
     ran_ue_t *source_ue = NULL, *target_ue = NULL;
     uint64_t amf_ue_ngap_id;
+    uint16_t requested_psi_mask;
+    amf_nsmf_pdusession_sm_context_param_t param;
 
     NGAP_UnsuccessfulOutcome_t *unsuccessfulOutcome = NULL;
     NGAP_HandoverFailure_t *HandoverFailure = NULL;
@@ -4250,10 +4294,21 @@ void ngap_handle_handover_failure(
     ogs_debug("    Cause[Group:%d Cause:%d]",
             Cause->present, (int)Cause->choice.radioNetwork);
 
-    if (source_ue->amf_ue_id != OGS_INVALID_POOL_ID) {
-        amf_ue_t *failed_ue = amf_ue_find_by_id(source_ue->amf_ue_id);
-        if (failed_ue) failed_ue->ho_rejected++;
-    }
+    if (source_ue->amf_ue_id != OGS_INVALID_POOL_ID)
+        amf_ue = amf_ue_find_by_id(source_ue->amf_ue_id);
+    if (amf_ue) amf_ue->ho_rejected++;
+
+    /*
+     * [Issue #5333]
+     *
+     * Take the sessions sent PREPARING for this target and clear the mask.
+     * target_ue stays until UEContextReleaseComplete (or the holding timer),
+     * and its RAN_UE_NGAP_ID is still unset, so a duplicated HANDOVER
+     * FAILURE passes the checks above again. Clearing the mask keeps the
+     * SMF from receiving the same cancel twice.
+     */
+    requested_psi_mask = target_ue->psimask.handover_requested;
+    target_ue->psimask.handover_requested = 0;
 
     r = ngap_send_handover_preparation_failure(source_ue, Cause);
     ogs_expect(r == OGS_OK);
@@ -4264,6 +4319,86 @@ void ngap_handle_handover_failure(
             NGAP_UE_CTX_REL_NG_HANDOVER_FAILURE, 0);
     ogs_expect(r == OGS_OK);
     ogs_assert(r != OGS_ERROR);
+
+    /*
+     * [Issue #5333]
+     *
+     * TS 29.502 5.2.2.3.4.2: if the handover preparation fails completely
+     * on the target NG-RAN (NGAP HANDOVER FAILURE), the AMF requests the
+     * SMF to cancel the handover as in 5.2.2.3.4.4, i.e. hoState CANCELLED
+     * with the cause, so that the SMF can release what it reserved for the
+     * target during the preparation.
+     *
+     * The NGAP side is complete above. AMF_UPDATE_SM_CONTEXT_HANDOVER_CANCEL
+     * is not reused because its response releases the target again and
+     * then answers the source with HANDOVER CANCEL ACKNOWLEDGE, while the
+     * source has already received HANDOVER PREPARATION FAILURE.
+     */
+    if (!amf_ue) {
+        ogs_error("Cannot find AMF-UE Context [%lld]; "
+                "SMF handover cancel not sent [PSI mask:0x%x]",
+                (long long)amf_ue_ngap_id, requested_psi_mask);
+        return;
+    }
+
+    if (!requested_psi_mask)
+        ogs_warn("[%s] No PDU session left to cancel in SMF for this "
+                "target (none sent PREPARING, or duplicated HANDOVER "
+                "FAILURE)", amf_ue->supi);
+
+    ogs_list_for_each(&amf_ue->sess_list, sess) {
+        if (sess->psi > OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX) {
+            /*
+             * The UE may hold a session whose PSI is above 15 (NAS accepts
+             * any non-zero value). It cannot be in the 16-bit mask, since
+             * Handover Required rejects such a PSI, and shifting by it is
+             * undefined, so skip it before testing the bit.
+             */
+            ogs_warn("[%s:%d] PSI out of 5GS NAS range (1-%d); "
+                    "not part of handover, skip cancel",
+                    amf_ue->supi, sess->psi,
+                    OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX);
+            continue;
+        }
+
+        if (!(requested_psi_mask & (1U << sess->psi))) {
+            /*
+             * Not part of this handover: CANCELLED would clear its
+             * handover state in the SMF (see psimask.handover_requested).
+             */
+            ogs_info("[%s:%d] Not in this handover; skip cancel",
+                    amf_ue->supi, sess->psi);
+            continue;
+        }
+
+        /*
+         * PREPARING was sent, but the SM context has since gone (e.g. the
+         * session was released meanwhile). There is nothing to cancel.
+         */
+        if (!SESSION_CONTEXT_IN_SMF(sess)) {
+            ogs_warn("[%s:%d] Session Context is not in SMF; "
+                    "skip handover cancel", amf_ue->supi, sess->psi);
+            continue;
+        }
+
+        ogs_info("[%s:%d] Request SMF to cancel handover after "
+                "HANDOVER FAILURE [Cause:%d:%d]", amf_ue->supi, sess->psi,
+                Cause->present, (int)Cause->choice.radioNetwork);
+
+        memset(&param, 0, sizeof(param));
+        param.hoState = OpenAPI_ho_state_CANCELLED;
+        param.ngApCause.group = Cause->present;
+        param.ngApCause.value = (int)Cause->choice.radioNetwork;
+
+        r = amf_sess_sbi_discover_and_send(
+                OpenAPI_service_name_nsmf_pdusession, NULL,
+                amf_nsmf_pdusession_build_update_sm_context,
+                source_ue, sess, AMF_UPDATE_SM_CONTEXT_HANDOVER_FAILURE, &param);
+        if (r != OGS_OK)
+            ogs_error("[%s:%d] Failed to send handover cancel to SMF "
+                    "after HANDOVER FAILURE [%d]; SMF may keep resources "
+                    "prepared for the target", amf_ue->supi, sess->psi, r);
+    }
 }
 
 void ngap_handle_handover_cancel(

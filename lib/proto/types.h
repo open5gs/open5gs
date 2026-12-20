@@ -151,6 +151,14 @@ extern "C" {
 /* 3GPP TS 24.007 Table 11.2.3.1c.1: */
 #define OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED 0
 #define OGS_NAS_PDU_SESSION_IDENTITY_MAX 255
+/*
+ * TS 24.007 Table 11.2.3.1c.1: PDU session identity values 1 to 15 are
+ * assigned by the UE in 5GS NAS; 16 to 255 are reserved or core network
+ * only. OGS_NAS_PDU_SESSION_IDENTITY_MAX above stays 255 because it checks
+ * the SBI PduSessionId range (TS 29.571) before narrowing to uint8_t.
+ * Use this one where a PSI must fit a 16-bit PSI mask.
+ */
+#define OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX 15
 
 bool ogs_pdu_session_id_is_valid(int psi);
 /* Return unassigned for malformed or out-of-range decimal input. */

@@ -296,6 +296,33 @@ int amf_nsmf_pdusession_handle_update_sm_context(
         return OGS_ERROR;
     }
 
+    if (state == AMF_UPDATE_SM_CONTEXT_HANDOVER_FAILURE) {
+        /*
+         * [Issue #5333]
+         *
+         * Handover cancel after NGAP HANDOVER FAILURE. The source NG-RAN
+         * already has HANDOVER PREPARATION FAILURE and the target is being
+         * released, so nothing waits on this answer. The generic handling
+         * below would answer an error with an Error Indication towards
+         * ran_ue, which is the source NG context the UE is still using.
+         *
+         * Discovery failure and timeout of this request are handled the
+         * same way in nnrf-handler.c.
+         */
+        if (recvmsg->res_status == OGS_SBI_HTTP_STATUS_NO_CONTENT ||
+            recvmsg->res_status == OGS_SBI_HTTP_STATUS_OK) {
+            ogs_info("[%s:%d] Handover cancelled after handover failure",
+                    amf_ue->supi, sess->psi);
+            return OGS_OK;
+        }
+
+        ogs_error("[%s:%d] SMF rejected handover cancel after "
+                "HANDOVER FAILURE [%d]; SMF may keep resources prepared "
+                "for the target", amf_ue->supi, sess->psi,
+                recvmsg->res_status);
+        return OGS_ERROR;
+    }
+
     if (recvmsg->res_status == OGS_SBI_HTTP_STATUS_NO_CONTENT ||
         recvmsg->res_status == OGS_SBI_HTTP_STATUS_OK) {
 

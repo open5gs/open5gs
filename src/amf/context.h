@@ -266,6 +266,22 @@ struct ran_ue_s {
 
     struct {
         uint16_t    activated; /* Activated PSI Mask */
+        /*
+         * [Issue #5333] Target ran_ue only: PSIs sent PREPARING to the SMF
+         * for this handover attempt.
+         *
+         * On HANDOVER FAILURE the AMF requests the SMF to cancel the
+         * handover (TS 29.502 5.2.2.3.4.2), and only for these sessions:
+         * the source may hand over just some of the UE's sessions, and
+         * CANCELLED is not a no-op in the SMF. It clears the handover
+         * prepared flags and, if an indirect forwarding tunnel exists,
+         * removes it from the UPF (smf/nsmf-handler.c). Sending it for a
+         * session outside this handover would change that session's state,
+         * e.g. remove an indirect tunnel left by a previous handover.
+         *
+         * 16 bits because 5GS NAS PSIs are 1 to 15 (TS 24.007).
+         */
+        uint16_t    handover_requested;
     } psimask;
 
     /* UEContextReleaseRequest or InitialContextSetupFailure */

@@ -272,6 +272,25 @@ void amf_nnrf_handle_nf_discover(
                         OGS_SBI_HTTP_STATUS_GATEWAY_TIMEOUT);
                 break;
             }
+
+            if (state == AMF_UPDATE_SM_CONTEXT_HANDOVER_FAILURE) {
+                /*
+                 * [Issue #5333]
+                 *
+                 * SMF discovery failed for the handover cancel sent after
+                 * NGAP HANDOVER FAILURE. The source NG-RAN already has
+                 * HANDOVER PREPARATION FAILURE and keeps serving the UE.
+                 * amf_nnrf_send_session_failure_to_ran() below would send
+                 * a NAS or NGAP error on that working connection, so only
+                 * log it. The cancel is not retried.
+                 */
+                ogs_error("[%s:%d] No SMF found for handover cancel after "
+                        "HANDOVER FAILURE [%s]; SMF may keep resources "
+                        "prepared for the target", amf_ue->supi, sess->psi,
+                        OpenAPI_service_name_ToString(service_name));
+                break;
+            }
+
             ogs_warn("[%d:%d] (NF discover) No [%s]", sess->psi, sess->pti,
                         OpenAPI_service_name_ToString(service_name));
 
@@ -419,6 +438,24 @@ void amf_nnrf_handle_failed_amf_discovery(
         amf_ue = amf_ue_find_by_id(sess->amf_ue_id);
         if (!amf_ue) {
             ogs_error("UE(amf_ue) Context has already been removed");
+            break;
+        }
+
+        if (state == AMF_UPDATE_SM_CONTEXT_HANDOVER_FAILURE) {
+            /*
+             * [Issue #5333]
+             *
+             * No answer (SBI timeout or failed discovery) to the handover
+             * cancel sent after NGAP HANDOVER FAILURE. As in the discovery
+             * case, the source NG-RAN already has HANDOVER PREPARATION
+             * FAILURE, so amf_nnrf_send_session_failure_to_ran() must not
+             * report an error on the connection the UE is still using.
+             * The cancel is not retried.
+             */
+            ogs_error("[%s:%d] No SMF answer to handover cancel after "
+                    "HANDOVER FAILURE (discovery failed or timed out); "
+                    "SMF may keep resources prepared for the target",
+                    amf_ue->supi, sess->psi);
             break;
         }
 
