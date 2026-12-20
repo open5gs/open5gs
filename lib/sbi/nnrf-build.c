@@ -642,6 +642,11 @@ static OpenAPI_nf_service_t *build_nf_service(
         OpenAPI_list_add(VersionList, NFServiceVersion);
     }
 
+    /*
+     * Local services add a version in each NF's sbi-path.c, and
+     * ogs_nnrf_nfm_handle_nf_profile() rejects received services without
+     * one (Issue #5332).
+     */
     ogs_assert(VersionList->count);
     NFService->versions = VersionList;
 

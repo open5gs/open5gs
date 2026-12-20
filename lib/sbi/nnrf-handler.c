@@ -19,6 +19,7 @@
 
 #include "ogs-sbi.h"
 
+static bool check_nf_service_versions(OpenAPI_nf_profile_t *NFProfile);
 static void handle_nf_service(
         ogs_sbi_nf_service_t *nf_service, OpenAPI_nf_service_t *NFService);
 static bool handle_smf_info(
@@ -83,6 +84,18 @@ bool ogs_nnrf_nfm_handle_nf_profile(
     ogs_assert(NFProfile->nf_instance_id);
     ogs_assert(NFProfile->nf_type);
     ogs_assert(NFProfile->nf_status);
+
+    /*
+     * Check before ogs_sbi_nf_instance_clear(). Discovery and notification
+     * handlers update an existing cache entry in place and keep it when
+     * this function fails, so a later rejection would leave a mix of the
+     * old and new profile (Issue #5332).
+     */
+    if (check_nf_service_versions(NFProfile) == false) {
+        ogs_error("[%s] NFService without versions",
+                NFProfile->nf_instance_id);
+        return false;
+    }
 
     ogs_sbi_nf_instance_clear(nf_instance);
 
@@ -339,6 +352,53 @@ bool ogs_nnrf_nfm_handle_nf_profile(
     if (NFProfile->sepp_info &&
             handle_sepp_info(nf_instance, NFProfile->sepp_info) == false)
         return false;
+
+    return true;
+}
+
+/*
+ * TS 29.510 defines NFService.versions with minItems: 1, and
+ * build_nf_service() asserts that every stored service has a version.
+ * The OpenAPI parser accepts "versions":[], so reject such a profile
+ * before any service is stored. Check both nfServices and nfServiceList.
+ */
+static bool check_nf_service_versions(OpenAPI_nf_profile_t *NFProfile)
+{
+    OpenAPI_lnode_t *node = NULL;
+
+    ogs_assert(NFProfile);
+
+    OpenAPI_list_for_each(NFProfile->nf_services, node) {
+        OpenAPI_nf_service_t *NFService = node->data;
+
+        /* A NULL entry is skipped by ogs_nnrf_nfm_handle_nf_profile() */
+        if (!NFService)
+            continue;
+
+        if (!NFService->versions || !NFService->versions->count) {
+            ogs_error("No NFService.versions [%s]",
+                    NFService->service_instance_id ?
+                        NFService->service_instance_id : "NULL");
+            return false;
+        }
+    }
+
+    OpenAPI_list_for_each(NFProfile->nf_service_list, node) {
+        OpenAPI_map_t *NFServiceMap = node->data;
+        OpenAPI_nf_service_t *NFService = NULL;
+
+        /* A NULL entry is skipped by ogs_nnrf_nfm_handle_nf_profile() */
+        if (!NFServiceMap || !NFServiceMap->value)
+            continue;
+
+        NFService = NFServiceMap->value;
+        if (!NFService->versions || !NFService->versions->count) {
+            ogs_error("No NFService.versions [%s]",
+                    NFService->service_instance_id ?
+                        NFService->service_instance_id : "NULL");
+            return false;
+        }
+    }
 
     return true;
 }
