@@ -1396,6 +1396,131 @@ static int reconfigure_packet_filter(smf_pf_t *pf, ogs_gtp2_tft_t *tft, int i)
     return j;
 }
 
+/*
+ * Build the i-th packet filter of the TFT into 'new_pf': its direction,
+ * its IPFW rule and the flow description that is sent to the UPF.
+ *
+ * 'new_pf' is a temporary packet filter that does not belong to any
+ * bearer, so a failure here never changes the bearer. See
+ * smf_s5c_handle_bearer_resource_command() for why every packet filter is
+ * built before the bearer is changed (Issue #5339).
+ *
+ * On success, the caller owns new_pf->flow_description. It is either moved
+ * to a bearer packet filter by apply_packet_filter() or released by
+ * discard_new_packet_filters().
+ */
+static int build_packet_filter(smf_pf_t *new_pf, ogs_gtp2_tft_t *tft, int i)
+{
+    ogs_assert(new_pf);
+    ogs_assert(tft);
+
+    if (reconfigure_packet_filter(new_pf, tft, i) < 0) {
+        ogs_error("Invalid packet filter component [identifier=%d]",
+                tft->pf[i].identifier);
+        return OGS_ERROR;
+    }
+
+/*
+ * Refer to lib/ipfw/ogs-ipfw.h
+ * Issue #338
+ *
+ * <DOWNLINK/BI-DIRECTIONAL>
+ * TFT : Local <UE_IP> <UE_PORT> REMOTE <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
+ * -->
+ * RULE : Source <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> Destination <UE_IP> <UE_PORT>
+ *
+ * <UPLINK>
+ * TFT : Local <UE_IP> <UE_PORT> REMOTE <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
+ * -->
+ * RULE : Source <UE_IP> <UE_PORT> Destination <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
+ */
+    if (new_pf->direction == OGS_FLOW_DOWNLINK_ONLY)
+        ogs_ipfw_rule_swap(&new_pf->ipfw_rule);
+
+/*
+ * Issue #338
+ *
+ * <DOWNLINK/BI-DIRECTIONAL>
+ * RULE : Source <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> Destination <UE_IP> <UE_PORT>
+ * -->
+ * GX : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
+ * PFCP : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
+ *
+ * <UPLINK>
+ * RULE : Source <UE_IP> <UE_PORT> Destination <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
+ * -->
+ * GX : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
+ * PFCP : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
+ */
+    if (new_pf->direction == OGS_FLOW_UPLINK_ONLY) {
+        ogs_ipfw_rule_t tmp;
+        ogs_ipfw_copy_and_swap(&tmp, &new_pf->ipfw_rule);
+        new_pf->flow_description = ogs_ipfw_encode_flow_description(&tmp);
+    } else {
+        new_pf->flow_description =
+            ogs_ipfw_encode_flow_description(&new_pf->ipfw_rule);
+    }
+
+    /*
+     * ogs_ipfw_encode_flow_description() returns NULL for a rule that
+     * cannot be written as a flow description, e.g. a non-contiguous
+     * IPv4 mask such as 255.0.255.0, or when memory allocation fails.
+     */
+    if (!new_pf->flow_description) {
+        ogs_error("Invalid packet filter [identifier=%d, pf-direction=%d]",
+                tft->pf[i].identifier, new_pf->direction);
+        return OGS_ERROR;
+    }
+
+    return OGS_OK;
+}
+
+/*
+ * Copy a packet filter built by build_packet_filter() into a packet filter
+ * of the bearer. This step cannot fail, so the bearer is never left with
+ * a half-updated packet filter.
+ *
+ * The flow description is moved, not copied. 'pf' takes ownership of the
+ * string, and new_pf->flow_description is cleared so that
+ * discard_new_packet_filters() does not free it a second time.
+ *
+ * The old flow description of 'pf' is freed here, but dl_pdr/ul_pdr->flow[]
+ * may still point to it. The caller must rebuild those references with
+ * smf_bearer_tft_update() before the PDRs are used again.
+ */
+static void apply_packet_filter(smf_pf_t *pf, smf_pf_t *new_pf)
+{
+    ogs_assert(pf);
+    ogs_assert(new_pf);
+    ogs_assert(new_pf->flow_description);
+
+    pf->direction = new_pf->direction;
+    memcpy(&pf->ipfw_rule, &new_pf->ipfw_rule, sizeof(pf->ipfw_rule));
+
+    if (pf->flow_description)
+        ogs_free(pf->flow_description);
+    pf->flow_description = new_pf->flow_description;
+    new_pf->flow_description = NULL;
+}
+
+/*
+ * Free the flow descriptions that were built but not moved to the bearer
+ * because the request is rejected.
+ */
+static void discard_new_packet_filters(smf_pf_t *new_pf, int num_of_new_pf)
+{
+    int i;
+
+    ogs_assert(new_pf);
+
+    for (i = 0; i < num_of_new_pf; i++) {
+        if (new_pf[i].flow_description) {
+            ogs_free(new_pf[i].flow_description);
+            new_pf[i].flow_description = NULL;
+        }
+    }
+}
+
 void smf_s5c_handle_bearer_resource_command(
         smf_sess_t *sess, ogs_gtp_xact_t *xact,
         ogs_gtp2_bearer_resource_command_t *cmd,
@@ -1413,6 +1538,11 @@ void smf_s5c_handle_bearer_resource_command(
 
     int16_t decoded;
     ogs_gtp2_tft_t tft;
+
+    /* Packet filters built from the TFT before the bearer is changed */
+    smf_pf_t new_pf[OGS_MAX_NUM_OF_FLOW_IN_GTP];
+    int num_of_new_pf = 0;
+    int num_of_pf_to_add = 0;
 
     int tft_update = 0;
     int qos_update = 0;
@@ -1539,6 +1669,89 @@ void smf_s5c_handle_bearer_resource_command(
         }
     }
 
+    /*
+     * Build every packet filter of the TFT before the bearer is changed.
+     *
+     * Building a packet filter can fail on UE input, e.g. an unknown
+     * component type or a non-contiguous IPv4 mask. Previously each packet
+     * filter of the bearer was changed while it was being built, so a
+     * rejected request could leave the bearer changed (Issue #5339):
+     *
+     * - A packet filter with a NULL flow description stayed in the bearer.
+     *   The next valid TFT update copied it into the PDR, and
+     *   ogs_pfcp_build_update_pdr() crashed in strlen().
+     * - Packet filters that came before the invalid one were already
+     *   changed, and CREATE_NEW_TFT had already removed the whole TFT.
+     *   Since the next TFT update sends all SDF filters of the PDR, these
+     *   changes would reach the UPF although the request was rejected.
+     *
+     * So the request is checked as a whole first. If any packet filter is
+     * invalid, the request is rejected and the bearer is left as it was.
+     */
+    memset(new_pf, 0, sizeof(new_pf));
+
+    if (tft.code == OGS_GTP2_TFT_CODE_CREATE_NEW_TFT ||
+        tft.code == OGS_GTP2_TFT_CODE_ADD_PACKET_FILTERS_TO_EXISTING_TFT ||
+        tft.code == OGS_GTP2_TFT_CODE_REPLACE_PACKET_FILTERS_IN_EXISTING) {
+        num_of_new_pf = ogs_min(
+                tft.num_of_packet_filter, OGS_MAX_NUM_OF_FLOW_IN_GTP);
+
+        for (i = 0; i < num_of_new_pf; i++) {
+            /*
+             * REPLACE ignores a packet filter whose identifier is not in
+             * the bearer (see below), so it is not checked here either.
+             */
+            if (tft.code ==
+                    OGS_GTP2_TFT_CODE_REPLACE_PACKET_FILTERS_IN_EXISTING &&
+                !smf_pf_find_by_identifier(bearer, tft.pf[i].identifier+1))
+                continue;
+
+            if (build_packet_filter(&new_pf[i], &tft, i) != OGS_OK) {
+                ogs_error("Reject TFT: invalid packet filter [index=%d]", i);
+                discard_new_packet_filters(new_pf, num_of_new_pf);
+                ogs_gtp2_send_error_message(
+                    xact, get_sender_f_teid(sess, sender_f_teid),
+                    OGS_GTP2_BEARER_RESOURCE_FAILURE_INDICATION_TYPE,
+                    OGS_GTP2_CAUSE_SEMANTIC_ERRORS_IN_PACKET_FILTER);
+                return;
+            }
+        }
+    }
+
+    /*
+     * ADD creates a new packet filter for each identifier that is not in
+     * the bearer yet. Check that the bearer has room for all of them now.
+     * Running out of room in the middle of the loop below would leave
+     * the earlier packet filters added although the request is rejected.
+     *
+     * CREATE_NEW_TFT does not need this check. It removes every packet
+     * filter of the bearer first, and a TFT never carries more packet
+     * filters (OGS_MAX_NUM_OF_FLOW_IN_GTP) than a bearer can hold
+     * (OGS_MAX_NUM_OF_FLOW_IN_BEARER).
+     */
+    if (tft.code == OGS_GTP2_TFT_CODE_ADD_PACKET_FILTERS_TO_EXISTING_TFT) {
+        for (i = 0; i < num_of_new_pf; i++) {
+            if (!smf_pf_find_by_identifier(bearer, tft.pf[i].identifier+1))
+                num_of_pf_to_add++;
+        }
+
+        if (num_of_pf_to_add > ogs_pool_avail(&bearer->pf_identifier_pool)) {
+            ogs_error("Overflow: PacketFilter in Bearer [add:%d, avail:%d]",
+                    num_of_pf_to_add,
+                    ogs_pool_avail(&bearer->pf_identifier_pool));
+            discard_new_packet_filters(new_pf, num_of_new_pf);
+            ogs_gtp2_send_error_message(
+                xact, get_sender_f_teid(sess, sender_f_teid),
+                OGS_GTP2_BEARER_RESOURCE_FAILURE_INDICATION_TYPE,
+                OGS_GTP2_CAUSE_NO_RESOURCES_AVAILABLE);
+            return;
+        }
+    }
+
+    /*
+     * From here on, every packet filter has been built successfully.
+     * Changing the bearer only moves the built packet filters into it.
+     */
     if (tft.code == OGS_GTP2_TFT_CODE_NO_TFT_OPERATION) {
         /* No operation */
     } else if (tft.code == OGS_GTP2_TFT_CODE_DELETE_EXISTING_TFT) {
@@ -1546,71 +1759,10 @@ void smf_s5c_handle_bearer_resource_command(
         tft_delete = 1;
     } else if (tft.code ==
             OGS_GTP2_TFT_CODE_REPLACE_PACKET_FILTERS_IN_EXISTING) {
-        for (i = 0; i < tft.num_of_packet_filter &&
-                    i < OGS_MAX_NUM_OF_FLOW_IN_GTP; i++) {
+        for (i = 0; i < num_of_new_pf; i++) {
             pf = smf_pf_find_by_identifier(bearer, tft.pf[i].identifier+1);
             if (pf) {
-                if (reconfigure_packet_filter(pf, &tft, i) < 0) {
-                    ogs_gtp2_send_error_message(
-                        xact, get_sender_f_teid(sess, sender_f_teid),
-                        OGS_GTP2_BEARER_RESOURCE_FAILURE_INDICATION_TYPE,
-                        OGS_GTP2_CAUSE_SEMANTIC_ERRORS_IN_PACKET_FILTER);
-                    return;
-                }
-/*
- * Refer to lib/ipfw/ogs-ipfw.h
- * Issue #338
- *
- * <DOWNLINK/BI-DIRECTIONAL>
- * TFT : Local <UE_IP> <UE_PORT> REMOTE <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- * -->
- * RULE : Source <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> Destination <UE_IP> <UE_PORT>
- *
- * <UPLINK>
- * TFT : Local <UE_IP> <UE_PORT> REMOTE <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- * -->
- * RULE : Source <UE_IP> <UE_PORT> Destination <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- */
-                if (pf->direction == OGS_FLOW_DOWNLINK_ONLY)
-                    ogs_ipfw_rule_swap(&pf->ipfw_rule);
-
-                if (pf->flow_description)
-                    ogs_free(pf->flow_description);
-/*
- * Issue #338
- *
- * <DOWNLINK/BI-DIRECTIONAL>
- * RULE : Source <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> Destination <UE_IP> <UE_PORT>
- * -->
- * GX : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- * PFCP : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- *
- * <UPLINK>
- * RULE : Source <UE_IP> <UE_PORT> Destination <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- * -->
- * GX : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- * PFCP : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- */
-                if (pf->direction == OGS_FLOW_UPLINK_ONLY) {
-                    ogs_ipfw_rule_t tmp;
-                    ogs_ipfw_copy_and_swap(&tmp, &pf->ipfw_rule);
-                    pf->flow_description =
-                        ogs_ipfw_encode_flow_description(&tmp);
-                } else {
-                    pf->flow_description =
-                        ogs_ipfw_encode_flow_description(&pf->ipfw_rule);
-                }
-
-                if (!pf->flow_description) {
-                    ogs_error("Invalid packet filter [pf-direction=%d]",
-                            pf->direction);
-                    ogs_gtp2_send_error_message(
-                        xact, get_sender_f_teid(sess, sender_f_teid),
-                        OGS_GTP2_BEARER_RESOURCE_FAILURE_INDICATION_TYPE,
-                        OGS_GTP2_CAUSE_SEMANTIC_ERRORS_IN_PACKET_FILTER);
-                    return;
-                }
-
+                apply_packet_filter(pf, &new_pf[i]);
                 tft_update = 1;
             }
         }
@@ -1620,8 +1772,7 @@ void smf_s5c_handle_bearer_resource_command(
         if (tft.code == OGS_GTP2_TFT_CODE_CREATE_NEW_TFT)
             smf_pf_remove_all(bearer);
 
-        for (i = 0; i < tft.num_of_packet_filter &&
-                    i < OGS_MAX_NUM_OF_FLOW_IN_GTP; i++) {
+        for (i = 0; i < num_of_new_pf; i++) {
             pf = smf_pf_find_by_identifier(bearer, tft.pf[i].identifier+1);
             if (!pf)
                 pf = smf_pf_add(bearer);
@@ -1630,9 +1781,21 @@ void smf_s5c_handle_bearer_resource_command(
              * OGS_MAX_NUM_OF_FLOW_IN_BEARER. The UE can exceed it by adding
              * packet filters that do not match an existing identifier,
              * so this is UE input, not an internal error.
+             *
+             * The room check above rejects such a request before the bearer
+             * is changed. This branch remains because smf_pf_add() can also
+             * fail on the per-session precedence pool.
              */
             if (!pf) {
                 ogs_error("Overflow: PacketFilter in Bearer");
+                /*
+                 * The packet filters before this one have already been
+                 * applied, and their old flow descriptions were freed.
+                 * Rebuild the PDR flow references so that they do not
+                 * point to the freed strings.
+                 */
+                smf_bearer_tft_update(bearer);
+                discard_new_packet_filters(new_pf, num_of_new_pf);
                 ogs_gtp2_send_error_message(
                     xact, get_sender_f_teid(sess, sender_f_teid),
                     OGS_GTP2_BEARER_RESOURCE_FAILURE_INDICATION_TYPE,
@@ -1640,68 +1803,7 @@ void smf_s5c_handle_bearer_resource_command(
                 return;
             }
 
-            if (reconfigure_packet_filter(pf, &tft, i) < 0) {
-                ogs_gtp2_send_error_message(
-                    xact, get_sender_f_teid(sess, sender_f_teid),
-                    OGS_GTP2_BEARER_RESOURCE_FAILURE_INDICATION_TYPE,
-                    OGS_GTP2_CAUSE_SEMANTIC_ERRORS_IN_PACKET_FILTER);
-                return;
-            }
-/*
- * Refer to lib/ipfw/ogs-ipfw.h
- * Issue #338
- *
- * <DOWNLINK/BI-DIRECTIONAL>
- * TFT : Local <UE_IP> <UE_PORT> REMOTE <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- * -->
- * RULE : Source <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> Destination <UE_IP> <UE_PORT>
- *
- * <UPLINK>
- * TFT : Local <UE_IP> <UE_PORT> REMOTE <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- * -->
- * RULE : Source <UE_IP> <UE_PORT> Destination <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- */
-            if (pf->direction == OGS_FLOW_DOWNLINK_ONLY)
-                ogs_ipfw_rule_swap(&pf->ipfw_rule);
-
-            if (pf->flow_description)
-                ogs_free(pf->flow_description);
-
-/*
- * Issue #338
- *
- * <DOWNLINK/BI-DIRECTIONAL>
- * RULE : Source <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> Destination <UE_IP> <UE_PORT>
- * -->
- * GX : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- * PFCP : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- *
- * <UPLINK>
- * RULE : Source <UE_IP> <UE_PORT> Destination <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- * -->
- * GX : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- * PFCP : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- */
-            if (pf->direction == OGS_FLOW_UPLINK_ONLY) {
-                ogs_ipfw_rule_t tmp;
-                ogs_ipfw_copy_and_swap(&tmp, &pf->ipfw_rule);
-                pf->flow_description =
-                    ogs_ipfw_encode_flow_description(&tmp);
-            } else {
-                pf->flow_description =
-                    ogs_ipfw_encode_flow_description(&pf->ipfw_rule);
-            }
-
-            if (!pf->flow_description) {
-                ogs_error("Invalid packet filter [pf-direction=%d]",
-                        pf->direction);
-                ogs_gtp2_send_error_message(
-                    xact, get_sender_f_teid(sess, sender_f_teid),
-                    OGS_GTP2_BEARER_RESOURCE_FAILURE_INDICATION_TYPE,
-                    OGS_GTP2_CAUSE_SEMANTIC_ERRORS_IN_PACKET_FILTER);
-                return;
-            }
-
+            apply_packet_filter(pf, &new_pf[i]);
             tft_update = 1;
         }
     } else if (tft.code ==
