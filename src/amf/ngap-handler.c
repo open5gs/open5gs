@@ -5281,7 +5281,8 @@ void ngap_handle_ng_reset(
     NGAP_ResetType_t *ResetType = NULL;
     NGAP_UE_associatedLogicalNG_connectionList_t *partOfNG_Interface = NULL;
 
-    ran_ue_t *iter = NULL;
+    amf_ng_reset_t *ng_reset = NULL;
+    ogs_pkbuf_t *ngapbuf = NULL;
 
     ogs_assert(gnb);
     ogs_assert(gnb->sctp.sock);
@@ -5382,12 +5383,34 @@ void ngap_handle_ng_reset(
         partOfNG_Interface = ResetType->choice.partOfNG_Interface;
         ogs_assert(partOfNG_Interface);
 
-        if (gnb->ng_reset_ack)
-            ogs_pkbuf_free(gnb->ng_reset_ack);
+        /*
+         * [Issue #5337] Keep a separate acknowledgement for each partial
+         * NG Reset. An earlier partial NG Reset may still be waiting for
+         * session deactivation, and replacing its acknowledgement here
+         * would leave that request without NG RESET ACKNOWLEDGE.
+         *
+         * Reject a new request when too many are already pending, before
+         * releasing any RAN UE context it lists. Earlier requests are kept.
+         */
+        if (ogs_list_count(&gnb->ng_reset_list) >=
+                AMF_MAX_NUM_OF_PENDING_NG_RESET) {
+            ogs_error("Too many pending partial NG Resets [%d] [gNB-ID:%llu]",
+                    ogs_list_count(&gnb->ng_reset_list),
+                    (unsigned long long)gnb->id);
+            return;
+        }
 
-        gnb->ng_reset_ack = ogs_ngap_build_ng_reset_ack(partOfNG_Interface);
-        if (!gnb->ng_reset_ack) {
+        ngapbuf = ogs_ngap_build_ng_reset_ack(partOfNG_Interface);
+        if (!ngapbuf) {
             ogs_error("ogs_ngap_build_ng_reset_ack() failed");
+            return;
+        }
+
+        ng_reset = amf_ng_reset_add(gnb, ngapbuf);
+        if (!ng_reset) {
+            ogs_error("amf_ng_reset_add() failed [gNB-ID:%llu]",
+                    (unsigned long long)gnb->id);
+            ogs_pkbuf_free(ngapbuf);
             return;
         }
 
@@ -5465,8 +5488,26 @@ void ngap_handle_ng_reset(
                 continue;
             }
 
+            /*
+             * [Issue #5337] An earlier partial NG Reset already listed this
+             * RAN UE and its release is in progress. Leave it to that
+             * release: do not send the SMF deactivation again.
+             *
+             * The RAN UE keeps the earlier ID. Because
+             * ngap_send_completed_ng_reset_ack() acknowledges NG Resets in
+             * arrival order, this NG Reset is still not acknowledged before
+             * the RAN UE context is removed.
+             */
+            if (ran_ue->ng_reset_id != AMF_NG_RESET_ID_NONE) {
+                ogs_warn("RAN UE already in partial NG Reset "
+                        "AMF_UE_NGAP_ID[%lld] RAN_UE_NGAP_ID[%lld]",
+                        (long long)ran_ue->amf_ue_ngap_id,
+                        (long long)ran_ue->ran_ue_ngap_id);
+                continue;
+            }
+
             /* RAN_UE Context where PartOfNG_interface was requested */
-            ran_ue->part_of_ng_reset_requested = true;
+            ran_ue->ng_reset_id = ng_reset->id;
 
             amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
             /*
@@ -5500,25 +5541,14 @@ void ngap_handle_ng_reset(
             }
         }
 
-        ogs_list_for_each(&gnb->ran_ue_list, iter) {
-            if (iter->part_of_ng_reset_requested == true) {
-                /* The GNB_UE context
-                 * where PartOfNG_interface was requested
-                 * still remains */
-                return;
-            }
-        }
-
-        /* All GNB_UE context
-         * where PartOfNG_interface was requested
-         * REMOVED */
-        ogs_assert(gnb->ng_reset_ack);
-        r = ngap_send_to_gnb(gnb, gnb->ng_reset_ack, NGAP_NON_UE_SIGNALLING);
+        /*
+         * Send NG RESET ACKNOWLEDGE now if no listed RAN UE context remains.
+         * Otherwise it is sent when session deactivation of the last one
+         * completes (AMF_REMOVE_S1_CONTEXT_BY_RESET_PARTIAL).
+         */
+        r = ngap_send_completed_ng_reset_ack(gnb);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
-
-        /* Clear NG-Reset Ack Buffer */
-        gnb->ng_reset_ack = NULL;
         break;
     default:
         ogs_warn("Invalid ResetType[%d]", ResetType->present);
