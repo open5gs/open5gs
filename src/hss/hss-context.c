@@ -1589,6 +1589,9 @@ int hss_handle_change_event(const bson_t *document)
     char *utf8 = NULL;
     uint32_t length = 0;
 
+    char mme_host[OGS_MAX_FQDN_LEN+1] = { 0 };
+    char mme_realm[OGS_MAX_FQDN_LEN+1] = { 0 };
+    bool purge_flag = false;
     bool send_clr_flag = false;
     bool send_idr_flag = false;
     uint32_t subdatamask = 0;
@@ -1615,6 +1618,19 @@ int hss_handle_change_event(const bson_t *document)
                 imsi_bcd = ogs_strndup(utf8,
                     ogs_min(length, OGS_MAX_IMSI_BCD_LEN) + 1);
                 ogs_assert(imsi_bcd);
+            } else if (!strcmp(key, OGS_MME_HOST_STRING) &&
+                    BSON_ITER_HOLDS_UTF8(&child1_iter)) {
+                utf8 = (char *)bson_iter_utf8(&child1_iter, &length);
+                if (length <= OGS_MAX_FQDN_LEN && strlen(utf8) == length)
+                    ogs_cpystrn(mme_host, utf8, sizeof(mme_host));
+            } else if (!strcmp(key, OGS_MME_REALM_STRING) &&
+                    BSON_ITER_HOLDS_UTF8(&child1_iter)) {
+                utf8 = (char *)bson_iter_utf8(&child1_iter, &length);
+                if (length <= OGS_MAX_FQDN_LEN && strlen(utf8) == length)
+                    ogs_cpystrn(mme_realm, utf8, sizeof(mme_realm));
+            } else if (!strcmp(key, OGS_PURGE_FLAG_STRING) &&
+                    BSON_ITER_HOLDS_BOOL(&child1_iter)) {
+                purge_flag = bson_iter_bool(&child1_iter);
             }
         }
     }
@@ -1682,9 +1698,20 @@ int hss_handle_change_event(const bson_t *document)
     }
 
     if (send_clr_flag) {
-        ogs_info("[%s] Cancel Location Requested", imsi_bcd);
-        hss_s6a_send_clr(imsi_bcd, NULL, NULL,
-            OGS_DIAM_S6A_CT_SUBSCRIPTION_WITHDRAWAL);
+        /*
+         * TS 29.272 7.2.7 requires both destination AVPs. A purge leaves
+         * the previous MME identity in the subscriber document.
+         */
+        if (purge_flag) {
+            ogs_warn("[%s] Skipping CLR: MME registration purged", imsi_bcd);
+        } else if (!mme_host[0] || !mme_realm[0]) {
+            ogs_warn("[%s] Skipping CLR: missing or invalid MME host or realm",
+                    imsi_bcd);
+        } else {
+            ogs_info("[%s] Cancel Location Requested", imsi_bcd);
+            hss_s6a_send_clr(imsi_bcd, mme_host, mme_realm,
+                OGS_DIAM_S6A_CT_SUBSCRIPTION_WITHDRAWAL);
+        }
     } else if (send_idr_flag) {
         ogs_info("[%s] Subscription-Data Changed", imsi_bcd);
         hss_s6a_send_idr(imsi_bcd, 0, subdatamask);
