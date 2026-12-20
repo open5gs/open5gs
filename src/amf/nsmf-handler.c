@@ -258,6 +258,97 @@ static bool update_sm_context_supersedes_stale_user_plane(int state)
     }
 }
 
+/*
+ * [Issue #5337] Release the RAN UE context listed by a partial NG Reset
+ * once every session deactivation requested for it has finished.
+ *
+ * The SMF answer, an SMF error and an SBI timeout all end here, so that
+ * a failed deactivation cannot keep the RAN UE (and therefore every later
+ * NG RESET ACKNOWLEDGE of this gNB) waiting forever. The gNB has already
+ * reset the NG connection, so it is released locally in every case.
+ *
+ * The caller must remove the SBI transaction before calling this,
+ * otherwise AMF_SESSION_SYNC_DONE() still counts it.
+ */
+void amf_nsmf_complete_partial_ng_reset(amf_ue_t *amf_ue, ran_ue_t *ran_ue)
+{
+    int r;
+    amf_gnb_t *gnb = NULL;
+
+    ogs_assert(amf_ue);
+
+    /* Other sessions of this UE are still being deactivated */
+    if (!AMF_SESSION_SYNC_DONE(amf_ue, AMF_REMOVE_S1_CONTEXT_BY_RESET_PARTIAL))
+        return;
+
+    if (ran_ue) {
+        gnb = amf_gnb_find_by_id(ran_ue->gnb_id);
+
+        ogs_debug("    SUPI[%s]", amf_ue->supi);
+        amf_ue_deassociate_ran_ue(amf_ue, ran_ue);
+        ran_ue_remove(ran_ue);
+
+        /*
+         * Acknowledge the partial NG Resets whose listed RAN UE contexts
+         * are now all removed.
+         *
+         * ngap_send_completed_ng_reset_ack() alone decides which
+         * acknowledgements can be sent. Do not return here while other
+         * listed RAN UE contexts remain: the code below must still start
+         * the mobile reachable timer for the UE released here.
+         */
+        if (gnb) {
+            r = ngap_send_completed_ng_reset_ack(gnb);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+        }
+    } else {
+        ogs_warn("[%s] RAN-NG Context has already been removed",
+                amf_ue->supi);
+    }
+
+    /*
+     * [Issue #5337] The SMF answer or the SBI timeout can arrive after
+     * the UE has already established a new NG connection. That
+     * connection stopped the mobile reachable timer, and it must not be
+     * started again while the UE is connected. If the released RAN UE was
+     * the current one, amf_ue_deassociate_ran_ue() above has cleared
+     * amf_ue->ran_ue_id, so the timer still starts in the normal case.
+     */
+    if (amf_ue->ran_ue_id != OGS_INVALID_POOL_ID)
+        return;
+
+    /*
+     * When AMF release the NAS signalling connection,
+     * ran_ue context is removed by ran_ue_remove() and
+     * amf_ue/ran_ue is de-associated by amf_ue_deassociate().
+     *
+     * In this case, implicit deregistration is attempted
+     * by the mobile reachable timer according to the standard document,
+     * and amf_ue will be removed by amf_ue_remove().
+     *
+     * TS 24.501
+     * 5.3.7 Handling of the periodic registration update timer and
+     *
+     * Start AMF_TIMER_MOBILE_REACHABLE
+     * mobile reachable timer
+     * The network supervises the periodic registration update procedure
+     * of the UE by means of the mobile reachable timer.
+     * If the UE is not registered for emergency services,
+     * the mobile reachable timer shall be longer than the value of timer
+     * T3512. In this case, by default, the mobile reachable timer is
+     * 4 minutes greater than the value of timer T3512.
+     * The mobile reachable timer shall be reset and started with the
+     * value as indicated above, when the AMF releases the NAS signalling
+     * connection for the UE.
+     *
+     * TODO: If the UE is registered for emergency services, the AMF shall
+     * set the mobile reachable timer with a value equal to timer T3512.
+     */
+    ogs_timer_start(amf_ue->mobile_reachable.timer,
+            ogs_time_from_sec(amf_self()->time.t3512.value + 240));
+}
+
 int amf_nsmf_pdusession_handle_update_sm_context(
         amf_ue_t *amf_ue, ran_ue_t *ran_ue, amf_sess_t *sess,
         int state, ogs_pool_id_t target_ue_id, ogs_sbi_message_t *recvmsg)
@@ -997,80 +1088,15 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                 }
 
             } else if (state == AMF_REMOVE_S1_CONTEXT_BY_RESET_PARTIAL) {
-                if (AMF_SESSION_SYNC_DONE(amf_ue, state)) {
-                    ran_ue_t *iter = NULL;
+                amf_nsmf_complete_partial_ng_reset(amf_ue, ran_ue);
 
-                    if (ran_ue) {
-                        amf_gnb_t *gnb = NULL;
-
-                        gnb = amf_gnb_find_by_id(ran_ue->gnb_id);
-
-                        ogs_debug("    SUPI[%s]", amf_ue->supi);
-                        amf_ue_deassociate_ran_ue(amf_ue, ran_ue);
-                        ran_ue_remove(ran_ue);
-
-                        if (gnb) {
-                            ogs_list_for_each(&gnb->ran_ue_list, iter) {
-                                if (iter->part_of_ng_reset_requested == true) {
-                                    /* The GNB_UE context
-                                     * where PartOfNG_interface was requested
-                                     * still remains */
-                                    return OGS_OK;
-                                }
-                            }
-
-                            /* All GNB_UE context
-                             * where PartOfNG_interface was requested
-                             * REMOVED */
-                            if (gnb->ng_reset_ack) {
-                                r = ngap_send_to_gnb(gnb, gnb->ng_reset_ack,
-                                        NGAP_NON_UE_SIGNALLING);
-                                ogs_expect(r == OGS_OK);
-                                ogs_assert(r != OGS_ERROR);
-
-                                /* Clear NG-Reset Ack Buffer */
-                                gnb->ng_reset_ack = NULL;
-                            } else {
-                                ogs_error("No NG-Reset Ack buffer "
-                                        "[gNB-ID:%llu]",
-                                        (unsigned long long)gnb->id);
-                            }
-                        }
-                    } else {
-                        ogs_warn("[%s] RAN-NG Context has already been removed",
-                                amf_ue->supi);
-                    }
-        /*
-         * When AMF release the NAS signalling connection,
-         * ran_ue context is removed by ran_ue_remove() and
-         * amf_ue/ran_ue is de-associated by amf_ue_deassociate().
-         *
-         * In this case, implicit deregistration is attempted
-         * by the mobile reachable timer according to the standard document,
-         * and amf_ue will be removed by amf_ue_remove().
-         *
-         * TS 24.501
-         * 5.3.7 Handling of the periodic registration update timer and
-         *
-         * Start AMF_TIMER_MOBILE_REACHABLE
-         * mobile reachable timer
-         * The network supervises the periodic registration update procedure
-         * of the UE by means of the mobile reachable timer.
-         * If the UE is not registered for emergency services,
-         * the mobile reachable timer shall be longer than the value of timer
-         * T3512. In this case, by default, the mobile reachable timer is
-         * 4 minutes greater than the value of timer T3512.
-         * The mobile reachable timer shall be reset and started with the
-         * value as indicated above, when the AMF releases the NAS signalling
-         * connection for the UE.
-         *
-         * TODO: If the UE is registered for emergency services, the AMF shall
-         * set the mobile reachable timer with a value equal to timer T3512.
-         */
-                    ogs_timer_start(amf_ue->mobile_reachable.timer,
-                            ogs_time_from_sec(
-                                amf_self()->time.t3512.value + 240));
-                }
+                /*
+                 * [Issue #5337] The completion above may have removed
+                 * 'ran_ue', and the code after this state branch still
+                 * reads it (e.g. the Issue #4741 stale user plane check).
+                 * Clear it so that those checks see "no RAN UE".
+                 */
+                ran_ue = NULL;
             } else {
                 ogs_error("Invalid STATE[%d]", state);
                 ogs_assert_if_reached();
@@ -1143,6 +1169,18 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                     NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
+            return OGS_ERROR;
+        }
+
+        if (state == AMF_REMOVE_S1_CONTEXT_BY_RESET_PARTIAL) {
+            /*
+             * [Issue #5337] The SMF rejected the deactivation for a partial
+             * NG Reset. The gNB has already reset this NG connection, so
+             * release it locally anyway. The SMF state is unconfirmed.
+             */
+            ogs_error("[%s:%d] Partial NG Reset deactivation failed [%d]",
+                    amf_ue->supi, sess->psi, recvmsg->res_status);
+            amf_nsmf_complete_partial_ng_reset(amf_ue, ran_ue);
             return OGS_ERROR;
         }
 

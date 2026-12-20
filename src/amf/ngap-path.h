@@ -98,6 +98,7 @@ int ngap_send_error_indication2(
 int ngap_send_ng_reset_ack(
         amf_gnb_t *gnb,
         NGAP_UE_associatedLogicalNG_connectionList_t *partOfNG_Interface);
+int ngap_send_completed_ng_reset_ack(amf_gnb_t *gnb);
 
 #ifdef __cplusplus
 }

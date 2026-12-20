@@ -1470,6 +1470,7 @@ amf_gnb_t *amf_gnb_add(ogs_sock_t *sock, ogs_sockaddr_t *addr)
     gnb->ostream_id = 0;
 
     ogs_list_init(&gnb->ran_ue_list);
+    ogs_list_init(&gnb->ng_reset_list);
 
     ogs_hash_set(self.gnb_addr_hash,
             gnb->sctp.addr, sizeof(ogs_sockaddr_t), gnb);
@@ -1501,6 +1502,7 @@ void amf_gnb_mark_setup_complete(amf_gnb_t *gnb)
 void amf_gnb_remove(amf_gnb_t *gnb)
 {
     amf_event_t e;
+    amf_ng_reset_t *ng_reset = NULL, *next_ng_reset = NULL;
 
     ogs_assert(gnb);
     ogs_assert(gnb->sctp.sock);
@@ -1512,6 +1514,14 @@ void amf_gnb_remove(amf_gnb_t *gnb)
     memset(&e, 0, sizeof(e));
     e.gnb_id = gnb->id;
     ogs_fsm_fini(&gnb->sm, &e);
+
+    /*
+     * [Issue #5337] Partial NG Resets still waiting for session
+     * deactivation can no longer be acknowledged once the gNB is gone.
+     * Release their unsent acknowledgements here.
+     */
+    ogs_list_for_each_safe(&gnb->ng_reset_list, next_ng_reset, ng_reset)
+        amf_ng_reset_remove(gnb, ng_reset);
 
     ogs_hash_set(self.gnb_addr_hash,
             gnb->sctp.addr, sizeof(ogs_sockaddr_t), NULL);
@@ -1532,6 +1542,54 @@ void amf_gnb_remove(amf_gnb_t *gnb)
     amf_metrics_inst_global_dec(AMF_METR_GLOB_GAUGE_GNB);
     ogs_info("[Removed] Number of gNBs is now %d",
             ogs_list_count(&self.gnb_list));
+}
+
+/*
+ * [Issue #5337] Track one partial NG Reset of the gNB.
+ *
+ * On success the new entry owns 'ack' and is appended to the end of
+ * gnb->ng_reset_list, so acknowledgements keep the order of the requests.
+ * On failure the caller keeps ownership of 'ack'.
+ */
+amf_ng_reset_t *amf_ng_reset_add(amf_gnb_t *gnb, ogs_pkbuf_t *ack)
+{
+    amf_ng_reset_t *ng_reset = NULL;
+
+    ogs_assert(gnb);
+    ogs_assert(ack);
+
+    ng_reset = ogs_calloc(1, sizeof(*ng_reset));
+    if (!ng_reset) {
+        ogs_error("ogs_calloc() failed for NG Reset [gNB-ID:%llu]",
+                (unsigned long long)gnb->id);
+        return NULL;
+    }
+
+    /* Skip AMF_NG_RESET_ID_NONE, which marks a RAN UE as not listed */
+    gnb->ng_reset_last_id++;
+    if (gnb->ng_reset_last_id == AMF_NG_RESET_ID_NONE)
+        gnb->ng_reset_last_id++;
+
+    ng_reset->id = gnb->ng_reset_last_id;
+    ng_reset->ack = ack;
+
+    ogs_list_add(&gnb->ng_reset_list, ng_reset);
+
+    return ng_reset;
+}
+
+/* Remove the entry and free its acknowledgement if it was not sent */
+void amf_ng_reset_remove(amf_gnb_t *gnb, amf_ng_reset_t *ng_reset)
+{
+    ogs_assert(gnb);
+    ogs_assert(ng_reset);
+
+    ogs_list_remove(&gnb->ng_reset_list, ng_reset);
+
+    if (ng_reset->ack)
+        ogs_pkbuf_free(ng_reset->ack);
+
+    ogs_free(ng_reset);
 }
 
 void amf_gnb_remove_all(void)

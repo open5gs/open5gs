@@ -945,3 +945,65 @@ int ngap_send_ng_reset_ack(
 
     return rv;
 }
+
+/*
+ * [Issue #5337] Check whether a RAN UE context listed by this partial
+ * NG Reset still exists, i.e. its release has not finished yet.
+ */
+static bool ng_reset_has_pending_ran_ue(
+        amf_gnb_t *gnb, amf_ng_reset_t *ng_reset)
+{
+    ran_ue_t *ran_ue = NULL;
+
+    ogs_list_for_each(&gnb->ran_ue_list, ran_ue) {
+        if (ran_ue->ng_reset_id == ng_reset->id)
+            return true;
+    }
+
+    return false;
+}
+
+/*
+ * [Issue #5337] Send the NG RESET ACKNOWLEDGE of each pending partial
+ * NG Reset whose listed RAN UE contexts have all been removed.
+ *
+ * Call this after a RAN UE context listed by a partial NG Reset is removed
+ * (ngap_handle_ng_reset() and the AMF_REMOVE_S1_CONTEXT_BY_RESET_PARTIAL
+ * completion in nsmf-handler.c).
+ *
+ * Pending NG Resets are acknowledged strictly in arrival order, so the scan
+ * stops at the first one that is still incomplete. This matters when a
+ * later NG Reset lists a RAN UE that an earlier one already listed: the
+ * RAN UE keeps the earlier ID, so without the ordering the later NG Reset
+ * could be acknowledged while that RAN UE is still being released.
+ */
+int ngap_send_completed_ng_reset_ack(amf_gnb_t *gnb)
+{
+    int rv;
+    amf_ng_reset_t *ng_reset = NULL, *next_ng_reset = NULL;
+    ogs_pkbuf_t *ngapbuf = NULL;
+
+    ogs_assert(gnb);
+
+    ogs_list_for_each_safe(&gnb->ng_reset_list, next_ng_reset, ng_reset) {
+        /* Keep arrival order: later NG Resets wait for this one */
+        if (ng_reset_has_pending_ran_ue(gnb, ng_reset))
+            break;
+
+        /* Take the acknowledgement before removing the entry
+         * so that amf_ng_reset_remove() does not free it. */
+        ngapbuf = ng_reset->ack;
+        ng_reset->ack = NULL;
+        amf_ng_reset_remove(gnb, ng_reset);
+
+        ogs_assert(ngapbuf);
+        rv = ngap_send_to_gnb(gnb, ngapbuf, NGAP_NON_UE_SIGNALLING);
+        if (rv != OGS_OK) {
+            ogs_error("ngap_send_to_gnb() failed for NG RESET ACKNOWLEDGE "
+                    "[gNB-ID:%llu]", (unsigned long long)gnb->id);
+            return rv;
+        }
+    }
+
+    return OGS_OK;
+}
