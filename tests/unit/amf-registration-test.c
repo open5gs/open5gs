@@ -276,6 +276,7 @@ void gmm_state_ue_context_will_remove(ogs_fsm_t *s, amf_event_t *e);
 void gmm_state_exception(ogs_fsm_t *s, amf_event_t *e);
 
 #define amf_nsmf_pdusession_handle_create_sm_context registration_create_context
+#define amf_nsmf_complete_partial_ng_reset registration_complete_partial_ng_reset
 #define amf_nsmf_pdusession_handle_update_sm_context registration_update_context
 #define amf_nsmf_pdusession_handle_release_sm_context registration_release_context
 #undef AMF_NSMF_HANDLER_H
