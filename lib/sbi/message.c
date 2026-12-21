@@ -1110,10 +1110,10 @@ int ogs_sbi_parse_request(
                     OGS_SBI_PARAM_REQUESTER_FEATURES)) {
             char *v = ogs_hash_this_val(hi);
             if (v) {
-                discovery_option->requester_features =
-                    ogs_uint64_from_string_hexadecimal(v);
-                if (ogs_errno == EINVAL || ogs_errno == ERANGE) {
-                    ogs_error("ogs_uint64_from_string_hexadecimal() failed");
+                if (ogs_sbi_supported_features_from_string(
+                            &discovery_option->requester_features,
+                            v) == false) {
+                    ogs_error("Invalid requester-features [%s]", v);
                     ogs_sbi_discovery_option_free(discovery_option);
                     return OGS_ERROR;
                 }
@@ -1301,11 +1301,20 @@ int ogs_sbi_parse_request(
                 if (item) {
                     tai = OpenAPI_tai_parseFromJSON(item);
                     if (tai && tai->plmn_id && tai->tac) {
-                        ogs_sbi_parse_plmn_id(
-                                &message->param.tai.plmn_id, tai->plmn_id);
-                        message->param.tai.tac =
-                            ogs_uint24_from_string_hexadecimal(tai->tac);
-                        message->param.tai_presence = true;
+                        if (ogs_uint24_from_string_hexadecimal(
+                                    &message->param.tai.tac,
+                                    tai->tac) == false) {
+                            ogs_error("Invalid tai TAC [%s]", tai->tac);
+                            OpenAPI_tai_free(tai);
+                            cJSON_Delete(item);
+                            ogs_sbi_discovery_option_free(discovery_option);
+                            return OGS_ERROR;
+                        } else {
+                            ogs_sbi_parse_plmn_id(
+                                    &message->param.tai.plmn_id,
+                                    tai->plmn_id);
+                            message->param.tai_presence = true;
+                        }
                         OpenAPI_tai_free(tai);
                     }
                     cJSON_Delete(item);
@@ -4247,8 +4256,15 @@ int ogs_sbi_discovery_option_parse_tai(
 
     if (Tai->plmn_id)
         ogs_sbi_parse_plmn_id(&parsed_tai.plmn_id, Tai->plmn_id);
-    if (Tai->tac)
-        parsed_tai.tac = ogs_uint24_from_string_hexadecimal(Tai->tac);
+    if (Tai->tac &&
+            ogs_uint24_from_string_hexadecimal(
+                &parsed_tai.tac, Tai->tac) == false) {
+        ogs_error("Invalid TAC [%s] in tai[%s]", Tai->tac, tai);
+        OpenAPI_tai_free(Tai);
+        cJSON_Delete(taiItem);
+        ogs_free(v);
+        return OGS_ERROR;
+    }
 
     ogs_sbi_discovery_option_set_tai(discovery_option, &parsed_tai);
 

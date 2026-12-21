@@ -524,12 +524,31 @@ static void fqdn_build_bounds(abts_case *tc, void *data)
     ogs_log_set_domain_level(id, level);
 }
 
+static void pdu_session_id_test(abts_case *tc, void *data)
+{
+    int core = ogs_log_get_domain_id("core");
+    ogs_log_level_e level = ogs_log_get_domain_level(core);
+
+    /* Unlike a resource index, a PSI can have leading zeros. */
+    ABTS_INT_EQUAL(tc, 17, ogs_pdu_session_id_from_string("017"));
+    ABTS_INT_EQUAL(tc, 255, ogs_pdu_session_id_from_string("255"));
+    ogs_log_set_domain_level(core, OGS_LOG_FATAL);
+    ABTS_INT_EQUAL(tc, OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED,
+            ogs_pdu_session_id_from_string("256"));
+    ABTS_INT_EQUAL(tc, OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED,
+            ogs_pdu_session_id_from_string("17tail"));
+    ABTS_INT_EQUAL(tc, OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED,
+            ogs_pdu_session_id_from_string("18446744073709551633"));
+    ogs_log_set_domain_level(core, level);
+}
+
 abts_suite *test_proto_message(abts_suite *suite)
 {
     size_t i;
 
     suite = ADD_SUITE(suite)
 
+    abts_run_test(suite, pdu_session_id_test, NULL);
     abts_run_test(suite, proto_message_test1, NULL);
     abts_run_test(suite, proto_message_test2, NULL);
     for (i = 0; i < OGS_ARRAY_SIZE(identity_cases); i++)

@@ -305,8 +305,10 @@ bool pcf_npcf_am_policy_control_handle_create(pcf_ue_am_t *pcf_ue_am,
     ogs_freeaddrinfo(addr);
     ogs_freeaddrinfo(addr6);
 
-    supported_features =
-        ogs_uint64_from_string_hexadecimal(
+    /* An invalid value leaves 0, so no optional feature is used */
+    if (ogs_sbi_supported_features_from_string(&supported_features,
+                PolicyAssociationRequest->supp_feat) == false)
+        ogs_error("Invalid PolicyAssociationRequest->suppFeat [%s]",
                 PolicyAssociationRequest->supp_feat);
     pcf_ue_am->am_policy_control_features &= supported_features;
 
@@ -531,8 +533,12 @@ bool pcf_npcf_smpolicycontrol_handle_create(pcf_sess_t *sess,
     }
 
     if (SmPolicyContextData->supp_feat) {
-        uint64_t supported_features =
-            ogs_uint64_from_string_hexadecimal(
+        uint64_t supported_features = 0;
+
+        /* An invalid value leaves 0, so no optional feature is used */
+        if (ogs_sbi_supported_features_from_string(&supported_features,
+                    SmPolicyContextData->supp_feat) == false)
+            ogs_error("Invalid SmPolicyContextData->suppFeat [%s]",
                     SmPolicyContextData->supp_feat);
         sess->smpolicycontrol_features &= supported_features;
     } else {
@@ -932,8 +938,10 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
         goto cleanup;
     }
 
-    supported_features = ogs_uint64_from_string_hexadecimal(
-            AscReqData->supp_feat);
+    /* An invalid value leaves 0, so no optional feature is used */
+    if (ogs_sbi_supported_features_from_string(
+                &supported_features, AscReqData->supp_feat) == false)
+        ogs_error("Invalid AscReqData->suppFeat [%s]", AscReqData->supp_feat);
 
     /*
      * Negotiate features for each application session. Do not narrow the

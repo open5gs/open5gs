@@ -1377,6 +1377,8 @@ static void sbi_resource_index_test(abts_case *tc, void *data)
     };
     int id = ogs_log_get_domain_id("sbi");
     ogs_log_level_e level = ogs_log_get_domain_level(id);
+    int core = ogs_log_get_domain_id("core");
+    ogs_log_level_e core_level = ogs_log_get_domain_level(core);
     char limit[32], above_limit[32];
     uint32_t index = 0;
     size_t i;
@@ -1396,12 +1398,15 @@ static void sbi_resource_index_test(abts_case *tc, void *data)
     /*
      * Seed the output with a value distinct from both zero and the prefix
      * 17. A failed conversion must neither clear it nor publish a partial
-     * result. Silence only the expected SBI errors during each call.
+     * result. Silence only the expected SBI and core errors during each
+     * call, since the decimal conversion itself is done in lib/core.
      */
     index = 42;
     ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+    ogs_log_set_domain_level(core, OGS_LOG_FATAL);
     ok = ogs_sbi_resource_index_from_string(&index, above_limit);
     ogs_log_set_domain_level(id, level);
+    ogs_log_set_domain_level(core, core_level);
     ABTS_TRUE(tc, !ok);
     ABTS_INT_EQUAL(tc, 42, index);
 
@@ -1410,13 +1415,64 @@ static void sbi_resource_index_test(abts_case *tc, void *data)
 
         index = 42;
         ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+        ogs_log_set_domain_level(core, OGS_LOG_FATAL);
         ok = ogs_sbi_resource_index_from_string(&index, invalid[i]);
         ogs_log_set_domain_level(id, level);
+        ogs_log_set_domain_level(core, core_level);
 
         ogs_snprintf(reason, sizeof(reason),
                 "Invalid resource ID case %u returned %d with index %u",
                 (unsigned)i, (int)ok, (unsigned)index);
         ABTS_ASSERT(tc, reason, !ok && index == 42);
+    }
+}
+
+/*
+ * SupportedFeatures (TS 29.571) allows an empty string, meaning no
+ * feature, and has no length limit. Only features 1-64 are kept.
+ */
+static void sbi_supported_features_test(abts_case *tc, void *data)
+{
+    static const char *invalid[] = {
+        NULL, " 1", "1 ", "+1", "0x1", "1g", "g0000000000000001",
+    };
+    int id = ogs_log_get_domain_id("sbi");
+    ogs_log_level_e level = ogs_log_get_domain_level(id);
+    int core = ogs_log_get_domain_id("core");
+    ogs_log_level_e core_level = ogs_log_get_domain_level(core);
+    uint64_t features = 0;
+    size_t i;
+    bool ok;
+
+    features = 42;
+    ABTS_TRUE(tc, ogs_sbi_supported_features_from_string(&features, ""));
+    ABTS_TRUE(tc, features == 0);
+
+    ABTS_TRUE(tc, ogs_sbi_supported_features_from_string(&features, "1f"));
+    ABTS_TRUE(tc, features == 0x1f);
+
+    /* Characters before the last 16 describe features 65 and above */
+    ABTS_TRUE(tc, ogs_sbi_supported_features_from_string(
+                &features, "f0000000000000001"));
+    ABTS_TRUE(tc, features == 1);
+    ABTS_TRUE(tc, ogs_sbi_supported_features_from_string(
+                &features, "1234ffffffffffffffff"));
+    ABTS_TRUE(tc, features == UINT64_MAX);
+
+    for (i = 0; i < OGS_ARRAY_SIZE(invalid); i++) {
+        char reason[128];
+
+        features = 42;
+        ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+        ogs_log_set_domain_level(core, OGS_LOG_FATAL);
+        ok = ogs_sbi_supported_features_from_string(&features, invalid[i]);
+        ogs_log_set_domain_level(id, level);
+        ogs_log_set_domain_level(core, core_level);
+
+        ogs_snprintf(reason, sizeof(reason),
+                "Invalid SupportedFeatures case %u returned %d",
+                (unsigned)i, (int)ok);
+        ABTS_ASSERT(tc, reason, !ok && features == 42);
     }
 }
 
@@ -1498,6 +1554,151 @@ static void sbi_bitrate_test(abts_case *tc, void *data)
     ABTS_TRUE(tc, ambr.uplink == 1000000ULL && ambr.downlink == 0);
 }
 
+/* A bad cell ID must not leave the new TAC paired with the old cell. */
+static void sbi_location_conversion_test(abts_case *tc, void *data)
+{
+    int core = ogs_log_get_domain_id("core");
+    int sbi = ogs_log_get_domain_id("sbi");
+    ogs_log_level_e core_level = ogs_log_get_domain_level(core);
+    ogs_log_level_e sbi_level = ogs_log_get_domain_level(sbi);
+    OpenAPI_nr_location_t location = { 0 };
+    OpenAPI_tai_t tai = { 0 };
+    OpenAPI_ncgi_t ncgi = { 0 };
+    ogs_5gs_tai_t parsed_tai = { 0 };
+    ogs_nr_cgi_t parsed_cgi = { 0 };
+    OpenAPI_plmn_id_t plmn = { 0 };
+
+    plmn.mcc = "001";
+    plmn.mnc = "01";
+    tai.plmn_id = &plmn;
+    ncgi.plmn_id = &plmn;
+    location.tai = &tai;
+    location.ncgi = &ncgi;
+    tai.tac = "000011";
+    ncgi.nr_cell_id = "fffffffff";
+    ABTS_TRUE(tc, ogs_sbi_parse_nr_location(
+                &parsed_tai, &parsed_cgi, &location));
+    ABTS_INT_EQUAL(tc, 17, parsed_tai.tac.v);
+    ABTS_TRUE(tc, parsed_cgi.cell_id == 0xfffffffffULL);
+
+    ogs_log_set_domain_level(core, OGS_LOG_FATAL);
+    ogs_log_set_domain_level(sbi, OGS_LOG_FATAL);
+    tai.tac = "000012";
+    ncgi.nr_cell_id = "1000000000";
+    ABTS_TRUE(tc, !ogs_sbi_parse_nr_location(
+                &parsed_tai, &parsed_cgi, &location));
+    ABTS_INT_EQUAL(tc, 17, parsed_tai.tac.v);
+    ABTS_TRUE(tc, parsed_cgi.cell_id == 0xfffffffffULL);
+    tai.tac = "1000000";
+    ncgi.nr_cell_id = "1";
+    ABTS_TRUE(tc, !ogs_sbi_parse_nr_location(
+                &parsed_tai, &parsed_cgi, &location));
+    ABTS_INT_EQUAL(tc, 17, parsed_tai.tac.v);
+    ABTS_TRUE(tc, parsed_cgi.cell_id == 0xfffffffffULL);
+    ogs_log_set_domain_level(sbi, sbi_level);
+    ogs_log_set_domain_level(core, core_level);
+}
+
+static void sbi_teid_test(abts_case *tc, void *data)
+{
+    static const char *invalid[] = {
+        NULL, "", "1", "0000001", "000000001", "100000001",
+        "0x000001", " 0000001", "+0000001", "0000001g"
+    };
+    int core = ogs_log_get_domain_id("core");
+    int sbi = ogs_log_get_domain_id("sbi");
+    ogs_log_level_e core_level = ogs_log_get_domain_level(core);
+    ogs_log_level_e sbi_level = ogs_log_get_domain_level(sbi);
+    uint32_t teid = 0;
+    size_t i;
+
+    ABTS_TRUE(tc, ogs_sbi_teid_from_string(&teid, "00000001"));
+    ABTS_INT_EQUAL(tc, 1, teid);
+    ABTS_TRUE(tc, ogs_sbi_teid_from_string(&teid, "aBcDeF01"));
+    ABTS_TRUE(tc, teid == 0xabcdef01U);
+    ABTS_TRUE(tc, ogs_sbi_teid_from_string(&teid, "ffffffff"));
+    ABTS_TRUE(tc, teid == UINT32_MAX);
+
+    /* Neither truncation nor partial conversion may replace the tunnel. */
+    ogs_log_set_domain_level(core, OGS_LOG_FATAL);
+    ogs_log_set_domain_level(sbi, OGS_LOG_FATAL);
+    for (i = 0; i < OGS_ARRAY_SIZE(invalid); i++) {
+        teid = 42;
+        ABTS_TRUE(tc, !ogs_sbi_teid_from_string(&teid, invalid[i]));
+        ABTS_INT_EQUAL(tc, 42, teid);
+    }
+    ogs_log_set_domain_level(sbi, sbi_level);
+    ogs_log_set_domain_level(core, core_level);
+}
+
+/*
+ * Rejection must precede cache replacement. Even a profile containing
+ * only one bad TAC must not become an unrestricted SMF advertisement.
+ */
+static void sbi_profile_tac_test(abts_case *tc, void *data)
+{
+    int core = ogs_log_get_domain_id("core");
+    int sbi = ogs_log_get_domain_id("sbi");
+    ogs_log_level_e core_level = ogs_log_get_domain_level(core);
+    ogs_log_level_e sbi_level = ogs_log_get_domain_level(sbi);
+    ogs_sbi_nf_instance_t cached = { 0 };
+    OpenAPI_nf_profile_t profile = { 0 };
+    OpenAPI_smf_info_t smf = { 0 };
+    OpenAPI_amf_info_t amf = { 0 };
+    OpenAPI_plmn_id_t plmn = { 0 };
+    OpenAPI_tai_t tai = { 0 };
+    OpenAPI_tai_range_t range = { 0 };
+    OpenAPI_tac_range_t endpoints = { 0 };
+    OpenAPI_map_t map = { 0 };
+
+    cached.priority = 17;
+    profile.is_priority = true;
+    profile.priority = 23;
+    profile.nf_instance_id = "0e1b3a0c-0000-4000-8000-000000000001";
+    profile.nf_type = OpenAPI_nf_type_SMF;
+    profile.nf_status = OpenAPI_nf_status_REGISTERED;
+    profile.smf_info = &smf;
+    plmn.mcc = "001";
+    plmn.mnc = "01";
+    tai.plmn_id = &plmn;
+    tai.tac = "1000000";
+    smf.tai_list = OpenAPI_list_create();
+    OpenAPI_list_add(smf.tai_list, &tai);
+
+    ogs_log_set_domain_level(core, OGS_LOG_FATAL);
+    ogs_log_set_domain_level(sbi, OGS_LOG_FATAL);
+    ABTS_TRUE(tc, !ogs_nnrf_nfm_handle_nf_profile(&cached, &profile));
+    ABTS_INT_EQUAL(tc, 17, cached.priority);
+
+    /* An AMF map entry must validate both endpoints independently. */
+    profile.smf_info = NULL;
+    profile.nf_type = OpenAPI_nf_type_AMF;
+    profile.amf_info_list = OpenAPI_list_create();
+    map.key = "amf";
+    map.value = &amf;
+    OpenAPI_list_add(profile.amf_info_list, &map);
+    amf.tai_range_list = OpenAPI_list_create();
+    range.plmn_id = &plmn;
+    range.tac_range_list = OpenAPI_list_create();
+    OpenAPI_list_add(amf.tai_range_list, &range);
+    OpenAPI_list_add(range.tac_range_list, &endpoints);
+    endpoints.start = "00001g";
+    endpoints.end = "000011";
+    ABTS_TRUE(tc, !ogs_nnrf_nfm_handle_nf_profile(&cached, &profile));
+    ABTS_INT_EQUAL(tc, 17, cached.priority);
+    endpoints.start = "000001";
+    endpoints.end = "1000011";
+    ABTS_TRUE(tc, !ogs_nnrf_nfm_handle_nf_profile(&cached, &profile));
+    ABTS_INT_EQUAL(tc, 17, cached.priority);
+    ogs_log_set_domain_level(sbi, sbi_level);
+    ogs_log_set_domain_level(core, core_level);
+
+    OpenAPI_list_free(range.tac_range_list);
+    OpenAPI_list_free(amf.tai_range_list);
+    OpenAPI_list_free(profile.amf_info_list);
+    OpenAPI_list_free(smf.tai_list);
+}
+
 abts_suite *test_sbi_message(abts_suite *suite)
 {
     size_t i;
@@ -1529,6 +1730,10 @@ abts_suite *test_sbi_message(abts_suite *suite)
     abts_run_test(suite, sbi_message_test13, NULL);
     abts_run_test(suite, sbi_message_test14, NULL);
     abts_run_test(suite, sbi_resource_index_test, NULL);
+    abts_run_test(suite, sbi_supported_features_test, NULL);
+    abts_run_test(suite, sbi_location_conversion_test, NULL);
+    abts_run_test(suite, sbi_teid_test, NULL);
+    abts_run_test(suite, sbi_profile_tac_test, NULL);
     abts_run_test(suite, sbi_bitrate_test, NULL);
 
     return suite;

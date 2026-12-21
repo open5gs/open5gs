@@ -1105,10 +1105,18 @@ int mme_context_parse_config(void)
                                                     v = ogs_yaml_iter_value(
                                                             &e_cell_id_iter);
                                                     if (v) {
-                                                        e_cell_id[
-                                                            num_of_e_cell_id] =
-                                                        ogs_uint64_from_string_hexadecimal(
-                                                                (char*)v);
+                                                        uint64_t cell_id = 0;
+
+                                                        /* E-UTRAN Cell Identity is 28 bits */
+                                                        if (ogs_uint64_from_string_hexadecimal(
+                                                                    &cell_id, v) == false ||
+                                                                cell_id > 0xfffffff) {
+                                                            ogs_error("Invalid e_cell_id [%s]",
+                                                                    v);
+                                                            return OGS_ERROR;
+                                                        }
+                                                        e_cell_id[num_of_e_cell_id] =
+                                                            (uint32_t)cell_id;
                                                         num_of_e_cell_id++;
                                                     }
                                                 } while (ogs_yaml_iter_type(
@@ -1360,10 +1368,18 @@ int mme_context_parse_config(void)
                                                     v = ogs_yaml_iter_value(
                                                             &e_cell_id_iter);
                                                     if (v) {
-                                                        e_cell_id[
-                                                            num_of_e_cell_id] =
-                                                        ogs_uint64_from_string_hexadecimal(
-                                                                (char*)v);
+                                                        uint64_t cell_id = 0;
+
+                                                        /* E-UTRAN Cell Identity is 28 bits */
+                                                        if (ogs_uint64_from_string_hexadecimal(
+                                                                    &cell_id, v) == false ||
+                                                                cell_id > 0xfffffff) {
+                                                            ogs_error("Invalid e_cell_id [%s]",
+                                                                    v);
+                                                            return OGS_ERROR;
+                                                        }
+                                                        e_cell_id[num_of_e_cell_id] =
+                                                            (uint32_t)cell_id;
                                                         num_of_e_cell_id++;
                                                     }
                                                 } while (ogs_yaml_iter_type(

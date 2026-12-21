@@ -226,6 +226,15 @@ static void conv_test7(abts_case *tc, void *data)
     ABTS_TRUE(tc, strcmp("", out) == 0);
 }
 
+/* Convert a hex string that the test expects to be valid */
+static uint64_t hex_to_uint64(abts_case *tc, const char *str)
+{
+    uint64_t value = 0;
+
+    ABTS_TRUE(tc, ogs_uint64_from_string_hexadecimal(&value, str));
+    return value;
+}
+
 static void conv_test8(abts_case *tc, void *data)
 {
     char *str = NULL;
@@ -239,108 +248,179 @@ static void conv_test8(abts_case *tc, void *data)
     ABTS_STR_EQUAL(tc, "0000000000000001", str);
     ogs_free(str);
 
+    /* Zero is written as "0" so that it can be read back */
     x = 0;
     str = ogs_uint64_to_string(0);
-    ABTS_STR_EQUAL(tc, "", str);
-    ABTS_INT_EQUAL(tc, x, ogs_uint64_from_string_hexadecimal(str));
-    ABTS_INT_EQUAL(tc, x, ogs_uint64_from_string_hexadecimal("0"));
+    ABTS_STR_EQUAL(tc, "0", str);
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 1;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "1", str);
-    ABTS_INT_EQUAL(tc, x, ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x12;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "12", str);
-    ABTS_INT_EQUAL(tc, x, ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x123;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "123", str);
-    ABTS_INT_EQUAL(tc, x, ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x1234;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "1234", str);
-    ABTS_INT_EQUAL(tc, x, ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x12345;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "12345", str);
-    ABTS_INT_EQUAL(tc, x, ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x123456;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "123456", str);
-    ABTS_INT_EQUAL(tc, x, ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x1234567;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "1234567", str);
-    ABTS_INT_EQUAL(tc, x, ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x12345678;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "12345678", str);
-    ABTS_INT_EQUAL(tc, x, ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x123456789;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "123456789", str);
-    ABTS_TRUE(tc, x == ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x123456789a;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "123456789a", str);
-    ABTS_TRUE(tc, x == ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x123456789ab;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "123456789ab", str);
-    ABTS_TRUE(tc, x == ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x123456789abc;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "123456789abc", str);
-    ABTS_TRUE(tc, x == ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x123456789abcd;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "123456789abcd", str);
-    ABTS_TRUE(tc, x == ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x123456789abcde;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "123456789abcde", str);
-    ABTS_TRUE(tc, x == ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x123456789abcdef;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "123456789abcdef", str);
-    ABTS_TRUE(tc, x == ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
 
     x = 0x120456789abcdef0;
     str = ogs_uint64_to_string(x);
     ABTS_STR_EQUAL(tc, "120456789abcdef0", str);
-    ABTS_TRUE(tc, x == ogs_uint64_from_string_hexadecimal(str));
+    ABTS_TRUE(tc, x == hex_to_uint64(tc, str));
     ogs_free(str);
+}
+
+/*
+ * ogs_uint64_from_string() and ogs_uint24_from_string() accept only a
+ * whole string of digits of the given base. On failure they must return
+ * false and leave the output unchanged.
+ */
+static void conv_test9(abts_case *tc, void *data)
+{
+    static const struct {
+        const char *in;
+        int base;
+        bool ok;
+        uint64_t value;
+    } cases[] = {
+        { "0", 10, true, 0 },
+        { "17", 10, true, 17 },
+        { "00017", 10, true, 17 },
+        { "18446744073709551615", 10, true, UINT64_MAX },
+        { "fF", 16, true, 0xff },
+        { "ffffffffffffffff", 16, true, UINT64_MAX },
+
+        { NULL, 10, false, 0 },
+        { "", 10, false, 0 },
+        { "+17", 10, false, 0 },
+        { "-17", 10, false, 0 },
+        { " 17", 10, false, 0 },
+        { "17 ", 10, false, 0 },
+        { "17\n", 10, false, 0 },
+        { "17tail", 10, false, 0 },
+        { "1a", 10, false, 0 },
+        { "0x11", 16, false, 0 },
+        { "fg", 16, false, 0 },
+        { "18446744073709551616", 10, false, 0 },   /* 2^64 */
+        { "10000000000000000", 16, false, 0 },      /* 2^64 */
+    };
+    ogs_log_level_e saved_log_level;
+    ogs_uint24_t x24;
+    uint64_t value;
+    size_t i;
+    bool ok;
+
+    saved_log_level = ogs_log_get_domain_level(OGS_LOG_DOMAIN);
+
+    for (i = 0; i < OGS_ARRAY_SIZE(cases); i++) {
+        char reason[128];
+
+        /* Seed the output so that a change on failure is visible */
+        value = 42;
+        ogs_log_set_domain_level(OGS_LOG_DOMAIN, OGS_LOG_FATAL);
+        ok = ogs_uint64_from_string(&value, cases[i].in, cases[i].base);
+        ogs_log_set_domain_level(OGS_LOG_DOMAIN, saved_log_level);
+
+        ogs_snprintf(reason, sizeof(reason),
+                "ogs_uint64_from_string() case %u returned %d",
+                (unsigned)i, (int)ok);
+        ABTS_ASSERT(tc, reason, ok == cases[i].ok);
+        ABTS_ASSERT(tc, reason,
+                value == (cases[i].ok ? cases[i].value : 42));
+    }
+
+    /* A 24-bit value must not be truncated */
+    ABTS_TRUE(tc, ogs_uint24_from_string_hexadecimal(&x24, "ffffff"));
+    ABTS_INT_EQUAL(tc, 0xffffff, x24.v);
+
+    x24.v = 42;
+    ogs_log_set_domain_level(OGS_LOG_DOMAIN, OGS_LOG_FATAL);
+    ok = ogs_uint24_from_string_hexadecimal(&x24, "1000001");
+    ogs_log_set_domain_level(OGS_LOG_DOMAIN, saved_log_level);
+    ABTS_TRUE(tc, !ok);
+    ABTS_INT_EQUAL(tc, 42, x24.v);
 }
 
 abts_suite *test_conv(abts_suite *suite)
@@ -355,6 +435,7 @@ abts_suite *test_conv(abts_suite *suite)
     abts_run_test(suite, conv_test6, NULL);
     abts_run_test(suite, conv_test7, NULL);
     abts_run_test(suite, conv_test8, NULL);
+    abts_run_test(suite, conv_test9, NULL);
 
     return suite;
 }

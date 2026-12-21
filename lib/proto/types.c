@@ -494,22 +494,20 @@ bool ogs_pdu_session_id_is_valid(int psi)
 
 int ogs_pdu_session_id_from_string(const char *str)
 {
-    int psi = OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED;
+    uint64_t psi = 0;
 
-    if (!str || !*str)
+    if (ogs_uint64_from_string_decimal(&psi, str) == false) {
+        ogs_error("PDU Session ID is not a decimal number [%s]",
+                str ? str : "NULL");
         return OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED;
-
-    for (; *str; str++) {
-        if (*str < '0' || *str > '9')
-            return OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED;
-
-        /* Bound each step so even an arbitrarily long input cannot overflow. */
-        psi = psi * 10 + (*str - '0');
-        if (psi > OGS_NAS_PDU_SESSION_IDENTITY_MAX)
-            return OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED;
     }
 
-    return psi;
+    if (psi > OGS_NAS_PDU_SESSION_IDENTITY_MAX) {
+        ogs_error("PDU Session ID is out of range [%s]", str);
+        return OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED;
+    }
+
+    return (int)psi;
 }
 
 /*
@@ -604,7 +602,17 @@ ogs_uint24_t ogs_s_nssai_sd_from_string(const char *hex)
     if (hex == NULL)
         return sd;
 
-    return ogs_uint24_from_string_hexadecimal((char *)hex);
+    /*
+     * Keep this function's interface, which has no failure result, and
+     * treat an invalid SD like an absent one instead of using a partial
+     * or truncated value. On failure 'sd' still holds NO_SD.
+     */
+    if (ogs_uint24_from_string_hexadecimal(&sd, hex) == false) {
+        ogs_error("Invalid SD [%s]", hex);
+        return sd;
+    }
+
+    return sd;
 }
 
 char *ogs_framed_route_build(const char *cidr)

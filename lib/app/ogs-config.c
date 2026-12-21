@@ -1181,10 +1181,18 @@ int ogs_app_parse_supi_range_conf(
                 return OGS_ERROR;
             }
 
-            supi_range->start[supi_range->num] =
-                ogs_uint64_from_string_decimal(start_str);
-            supi_range->end[supi_range->num] =
-                ogs_uint64_from_string_decimal(end_str);
+            if (ogs_uint64_from_string_decimal(
+                        &supi_range->start[supi_range->num],
+                        start_str) == false) {
+                ogs_error("Invalid supi_range starter bound: %s", start_str);
+                return OGS_ERROR;
+            }
+            if (ogs_uint64_from_string_decimal(
+                        &supi_range->end[supi_range->num],
+                        end_str) == false) {
+                ogs_error("Invalid supi_range upper bound: %s", end_str);
+                return OGS_ERROR;
+            }
 
             supi_range->num++;
         }
@@ -1779,7 +1787,8 @@ ogs_app_policy_conf_t *ogs_app_policy_conf_find(
 
     char *supi_type = NULL;
     char *supi_id = NULL;
-    uint64_t supi_decimal;
+    uint64_t supi_decimal = 0;
+    bool supi_decimal_valid;
 
     ogs_assert(supi);
 
@@ -1788,7 +1797,14 @@ ogs_app_policy_conf_t *ogs_app_policy_conf_find(
     supi_id = ogs_id_get_value(supi);
     ogs_assert(supi_id);
 
-    supi_decimal = ogs_uint64_from_string_decimal(supi_id);
+    /*
+     * A SUPI value that is not a decimal number (for example an NAI)
+     * cannot fall within any supi_range, so such policies are skipped.
+     */
+    supi_decimal_valid = ogs_uint64_from_string_decimal(&supi_decimal, supi_id);
+    if (supi_decimal_valid == false)
+        ogs_warn("SUPI is not decimal; skip policies with supi_range [%s]",
+                supi);
 
     ogs_free(supi_type);
     ogs_free(supi_id);
@@ -1799,6 +1815,10 @@ ogs_app_policy_conf_t *ogs_app_policy_conf_find(
          */
         if (policy_conf->supi_range.num > 0) {
             int in_range = 0;
+
+            if (supi_decimal_valid == false)
+                continue;
+
             for (i = 0; i < policy_conf->supi_range.num; i++) {
                 if ((supi_decimal >= policy_conf->supi_range.start[i]) &&
                     (supi_decimal <= policy_conf->supi_range.end[i])) {

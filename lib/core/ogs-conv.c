@@ -251,69 +251,98 @@ char *ogs_uint64_to_0string(uint64_t x)
 
 char *ogs_uint64_to_string(uint64_t x)
 {
-    /* A zero value is represented by an empty string. */
-    return ogs_msprintf("%.0llx", (unsigned long long)x);
+    /*
+     * Zero is written as "0", not as an empty string, so that the result
+     * can always be read back with ogs_uint64_from_string().
+     */
+    return ogs_msprintf("%llx", (unsigned long long)x);
 }
 
-ogs_uint24_t ogs_uint24_from_string(char *str, int base)
+/* Return the value of one digit in the given base, or -1 if it is not one */
+static int digit_value(char ch, int base)
 {
-    ogs_uint24_t x;
+    int value;
 
-    ogs_assert(str);
+    /*
+     * Compare characters explicitly instead of using isdigit()/isxdigit(),
+     * which depend on the locale.
+     */
+    if (ch >= '0' && ch <= '9')
+        value = ch - '0';
+    else if (ch >= 'a' && ch <= 'f')
+        value = ch - 'a' + 10;
+    else if (ch >= 'A' && ch <= 'F')
+        value = ch - 'A' + 10;
+    else
+        return -1;
 
-    x.v = ogs_uint64_from_string(str, base);
-    return x;
+    if (value >= base)
+        return -1;
+
+    return value;
 }
 
-uint64_t ogs_uint64_from_string(char *str, int base)
+bool ogs_uint64_from_string(uint64_t *out, const char *in, int base)
 {
-    char *end = NULL;
-    unsigned long long v;
+    const char *p = NULL;
+    uint64_t value = 0;
 
-    ogs_assert(str);
+    ogs_assert(out);
+    /* Only the bases used by Open5GS are supported */
+    ogs_assert(base == 10 || base == 16);
 
-    if (str[0] == '\0') {
-    /* SupportedFeatures/OpenAPI allows empty string; treat as success(0). */
-        errno = 0;
-        return 0;
+    if (!in || !*in) {
+        ogs_error("Missing or empty input string");
+        return false;
     }
 
-    /* reject negative for uint64 */
-    if (str[0] == '-') {
-        errno = EINVAL;
-        ogs_log_message(OGS_LOG_ERROR, ogs_errno,
-                "strtoull() failed (negative) [%s]", str);
-        return 0;
+    /*
+     * strtoull() is not used because it skips leading whitespace and
+     * accepts a sign and a "0x" prefix. Received protocol fields must
+     * consist of digits only.
+     * Input may contain a SUPI. Report the position, never the value.
+     */
+    for (p = in; *p; p++) {
+        int digit = digit_value(*p, base);
+
+        if (digit < 0) {
+            ogs_error("Invalid base-%d digit at offset %zu",
+                    base, (size_t)(p - in));
+            return false;
+        }
+
+        /* Check before multiplying so that 'value' never overflows */
+        if (value > (UINT64_MAX - (uint64_t)digit) / (uint64_t)base) {
+            ogs_error("Base-%d value exceeds 64 bits", base);
+            return false;
+        }
+
+        value = value * (uint64_t)base + (uint64_t)digit;
     }
 
-    errno = 0;
-    v = strtoull(str, &end, base);
+    *out = value;
+    return true;
+}
 
-    /* no digits parsed */
-    if (end == str) {
-        errno = EINVAL;
-        ogs_log_message(OGS_LOG_ERROR, ogs_errno,
-                "strtoull() failed (no digits) [%s]", str);
-        return 0;
+bool ogs_uint24_from_string(ogs_uint24_t *out, const char *in, int base)
+{
+    uint64_t value = 0;
+
+    ogs_assert(out);
+
+    if (ogs_uint64_from_string(&value, in, base) == false) {
+        ogs_error("Invalid base-%d input for 24-bit conversion", base);
+        return false;
     }
 
-    /* trailing garbage */
-    if (*end != '\0') {
-        errno = EINVAL;
-        ogs_log_message(OGS_LOG_ERROR, ogs_errno,
-                "strtoull() failed (trailing) [%s]", str);
-        return 0;
+    /* Do not silently truncate a value such as "1000001" to 1 */
+    if (value > 0xffffff) {
+        ogs_error("Base-%d value exceeds 24 bits", base);
+        return false;
     }
 
-    /* overflow/underflow */
-    if (errno == ERANGE) {
-        ogs_log_message(OGS_LOG_ERROR, ogs_errno,
-                "strtoull() failed (range) [%s]", str);
-        return 0;
-    }
-
-    errno = 0;  /* success */
-    return (uint64_t)v;
+    out->v = (uint32_t)value;
+    return true;
 }
 
 double *ogs_alloc_double(double value)

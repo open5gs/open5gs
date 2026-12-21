@@ -139,8 +139,12 @@ bool sepp_n32c_handshake_handle_security_capability_request(
     }
 
     if (SecNegotiateReqData->supported_features) {
-        uint64_t supported_features =
-            ogs_uint64_from_string_hexadecimal(
+        uint64_t supported_features = 0;
+
+        /* An invalid value leaves 0, so no optional feature is used */
+        if (ogs_sbi_supported_features_from_string(&supported_features,
+                    SecNegotiateReqData->supported_features) == false)
+            ogs_error("Invalid SecNegotiateReqData->supportedFeatures [%s]",
                     SecNegotiateReqData->supported_features);
         sepp_node->supported_features &= supported_features;
     } else {
@@ -209,8 +213,12 @@ bool sepp_n32c_handshake_handle_security_capability_response(
     }
 
     if (SecNegotiateRspData->supported_features) {
-        uint64_t supported_features =
-            ogs_uint64_from_string_hexadecimal(
+        uint64_t supported_features = 0;
+
+        /* An invalid value leaves 0, so no optional feature is used */
+        if (ogs_sbi_supported_features_from_string(&supported_features,
+                    SecNegotiateRspData->supported_features) == false)
+            ogs_error("Invalid SecNegotiateRspData->supportedFeatures [%s]",
                     SecNegotiateRspData->supported_features);
         sepp_node->supported_features &= supported_features;
     } else {

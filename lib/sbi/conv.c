@@ -672,6 +672,31 @@ bool ogs_sbi_getpath_from_uri(char **path, const char *uri)
 }
 
 /*
+ * TS 29.502 encodes a GTP TEID as exactly eight hexadecimal digits.
+ * A range check alone would accept "000000001" and a cast would turn
+ * "100000001" into 1. Leave the previous tunnel ID intact on failure.
+ */
+bool ogs_sbi_teid_from_string(uint32_t *teid, const char *str)
+{
+    uint64_t value = 0;
+
+    ogs_assert(teid);
+
+    if (!str || strlen(str) != 8) {
+        ogs_error("GTP TEID is not eight hexadecimal digits [%s]",
+                str ? str : "NULL");
+        return false;
+    }
+    if (!ogs_uint64_from_string_hexadecimal(&value, str)) {
+        ogs_error("Invalid hexadecimal GTP TEID [%s]", str);
+        return false;
+    }
+
+    *teid = (uint32_t)value;
+    return true;
+}
+
+/*
  * Convert an SBI resource ID taken from a request URI path into the
  * pool index it was created from.
  *
@@ -692,41 +717,94 @@ bool ogs_sbi_getpath_from_uri(char **path, const char *uri)
  */
 bool ogs_sbi_resource_index_from_string(uint32_t *index, const char *str)
 {
-    const char *p = NULL;
     uint64_t value = 0;
 
     ogs_assert(index);
     ogs_assert(str);
 
-    /* An empty string, a sign, whitespace or a leading zero is rejected */
-    if (str[0] < '1' || str[0] > '9') {
-        ogs_error("Resource ID does not start with 1-9 [%s]", str);
+    /*
+     * ogs_uint64_from_string() accepts leading zeros, but an ID printed
+     * with "%d" never has one. Reject them so that "017" or "0" cannot
+     * name the same context as "17".
+     */
+    if (str[0] == '0') {
+        ogs_error("Resource ID starts with 0 [%s]", str);
         return false;
     }
 
-    /*
-     * Compare characters explicitly instead of using isdigit(),
-     * which depends on the locale.
-     */
-    for (p = str; *p; p++) {
-        if (*p < '0' || *p > '9') {
-            ogs_error("Resource ID has a non-digit character [%s]", str);
-            return false;
-        }
+    if (ogs_uint64_from_string_decimal(&value, str) == false) {
+        ogs_error("Resource ID is not a decimal number [%s]", str);
+        return false;
+    }
 
-        value = value * 10 + (uint64_t)(*p - '0');
-
-        /*
-         * Check on every digit so that a very long string can never
-         * overflow 'value' before it is rejected.
-         */
-        if (value > OGS_MAX_POOL_ID) {
-            ogs_error("Resource ID is out of range [%s]", str);
-            return false;
-        }
+    /* An empty string was already rejected, so 'value' is at least 1 */
+    if (value > OGS_MAX_POOL_ID) {
+        ogs_error("Resource ID is out of range [%s]", str);
+        return false;
     }
 
     *index = (uint32_t)value;
+    return true;
+}
+
+/*
+ * Convert a SupportedFeatures string (TS 29.571 clause 5.2.2) into the
+ * feature bitmask used by Open5GS.
+ *
+ * Unlike ogs_uint64_from_string(), this accepts what the data type
+ * itself allows:
+ *
+ * - The pattern is '^[A-Fa-f0-9]*$', so an empty string is valid.
+ *   Features of characters that are not present are not supported,
+ *   so "" means that no feature is supported.
+ *
+ * - The pattern has no length limit. Open5GS keeps only features 1-64
+ *   in a uint64_t, which are the last 16 characters. Characters before
+ *   them describe features that Open5GS does not know, and an unknown
+ *   feature is never negotiated (TS 29.500 clause 6.6), so they are
+ *   checked for valid hex digits but otherwise ignored.
+ *
+ * Returns true and stores the bitmask on success. On failure (NULL or a
+ * non-hex character), logs the reason and returns false without
+ * changing *features.
+ */
+bool ogs_sbi_supported_features_from_string(
+        uint64_t *features, const char *str)
+{
+    /* Two hex characters per byte: features 1-64 */
+    const size_t max_len = sizeof(uint64_t) * 2;
+    size_t len, i;
+
+    ogs_assert(features);
+
+    if (!str) {
+        ogs_error("No SupportedFeatures");
+        return false;
+    }
+
+    len = strlen(str);
+    if (len == 0) {
+        *features = 0;
+        return true;
+    }
+
+    if (len > max_len) {
+        for (i = 0; i < len - max_len; i++) {
+            if (!((str[i] >= '0' && str[i] <= '9') ||
+                  (str[i] >= 'a' && str[i] <= 'f') ||
+                  (str[i] >= 'A' && str[i] <= 'F'))) {
+                ogs_error("Invalid SupportedFeatures [%s]", str);
+                return false;
+            }
+        }
+        str += len - max_len;
+    }
+
+    if (ogs_uint64_from_string_hexadecimal(features, str) == false) {
+        ogs_error("Invalid SupportedFeatures [%s]", str);
+        return false;
+    }
+
     return true;
 }
 
@@ -1286,7 +1364,10 @@ bool ogs_sbi_s_nssai_from_string(ogs_s_nssai_t *s_nssai, const char *str)
             ogs_error("ogs_strdup[%s:%s] failed", str, token);
             goto cleanup;
         }
-        s_nssai->sd = ogs_uint24_from_string_hexadecimal(sd);
+        if (ogs_uint24_from_string_hexadecimal(&s_nssai->sd, sd) == false) {
+            ogs_error("Invalid SD [%s:%s]", str, sd);
+            goto cleanup;
+        }
     }
 
     rc = true;
@@ -1629,27 +1710,49 @@ bool ogs_sbi_parse_nr_location(ogs_5gs_tai_t *tai, ogs_nr_cgi_t *nr_cgi,
 {
     OpenAPI_tai_t *Tai = NULL;
     OpenAPI_ncgi_t *Ncgi = NULL;
+    ogs_uint24_t tac;
+    uint64_t cell_id = 0;
 
     ogs_assert(tai);
     ogs_assert(nr_cgi);
     ogs_assert(NrLocation);
 
     Tai = NrLocation->tai;
+    Ncgi = NrLocation->ncgi;
+
+    /*
+     * Convert both numbers before changing anything. If either is invalid,
+     * return false with *tai and *nr_cgi untouched, so that the caller
+     * keeps its previous location instead of a mix of old and new fields.
+     */
+    tac.v = 0;
+    if (Tai && Tai->tac &&
+            ogs_uint24_from_string_hexadecimal(&tac, Tai->tac) == false) {
+        ogs_error("Invalid NrLocation TAC [%s]", Tai->tac);
+        return false;
+    }
+
+    /* NR Cell Identity is 36 bits (TS 38.413) */
+    if (Ncgi && Ncgi->nr_cell_id &&
+            (ogs_uint64_from_string_hexadecimal(
+                &cell_id, Ncgi->nr_cell_id) == false ||
+             cell_id > 0xfffffffffULL)) {
+        ogs_error("Invalid NrLocation NR Cell ID [%s]", Ncgi->nr_cell_id);
+        return false;
+    }
+
     if (Tai) {
         if (Tai->plmn_id)
             ogs_sbi_parse_plmn_id(&tai->plmn_id, Tai->plmn_id);
         if (Tai->tac)
-            tai->tac = ogs_uint24_from_string_hexadecimal(Tai->tac);
+            tai->tac.v = tac.v;
     }
 
-    Ncgi = NrLocation->ncgi;
     if (Ncgi) {
         if (Ncgi->plmn_id)
             ogs_sbi_parse_plmn_id(&nr_cgi->plmn_id, Ncgi->plmn_id);
         if (Ncgi->nr_cell_id)
-            nr_cgi->cell_id = ogs_uint64_from_string_hexadecimal(
-                    Ncgi->nr_cell_id);
-
+            nr_cgi->cell_id = cell_id;
     }
 
     return true;

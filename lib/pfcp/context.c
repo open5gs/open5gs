@@ -765,10 +765,20 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                     }
                                                     v = ogs_yaml_iter_value(
                                                             &e_cell_id_iter);
-                                                    e_cell_id[
-                                                        num_of_e_cell_id] =
-                                                    ogs_uint64_from_string_hexadecimal(
-                                                            (char*)v);
+                                                    {
+                                                        uint64_t cell_id = 0;
+
+                                                        /* E-UTRAN Cell Identity is 28 bits */
+                                                        if (ogs_uint64_from_string_hexadecimal(
+                                                                    &cell_id, v) == false ||
+                                                                cell_id > 0xfffffff) {
+                                                            ogs_error("Invalid e_cell_id [%s]",
+                                                                    v ? v : "NULL");
+                                                            return OGS_ERROR;
+                                                        }
+                                                        e_cell_id[num_of_e_cell_id] =
+                                                            (uint32_t)cell_id;
+                                                    }
                                                     num_of_e_cell_id++;
                                                 } while (ogs_yaml_iter_type(
                                                             &e_cell_id_iter) ==
@@ -808,10 +818,20 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                                     }
                                                     v = ogs_yaml_iter_value(
                                                             &nr_cell_id_iter);
-                                                    nr_cell_id[
-                                                        num_of_nr_cell_id] =
-                                                    ogs_uint64_from_string_hexadecimal(
-                                                            (char*)v);
+                                                    {
+                                                        uint64_t cell_id = 0;
+
+                                                        /* NR Cell Identity is 36 bits */
+                                                        if (ogs_uint64_from_string_hexadecimal(
+                                                                    &cell_id, v) == false ||
+                                                                cell_id > 0xfffffffffULL) {
+                                                            ogs_error("Invalid nr_cell_id [%s]",
+                                                                    v ? v : "NULL");
+                                                            return OGS_ERROR;
+                                                        }
+                                                        nr_cell_id[num_of_nr_cell_id] =
+                                                            (uint64_t)cell_id;
+                                                    }
                                                     num_of_nr_cell_id++;
                                                 } while (ogs_yaml_iter_type(
                                                         &nr_cell_id_iter) ==

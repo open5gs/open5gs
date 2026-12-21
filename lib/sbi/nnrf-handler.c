@@ -73,6 +73,56 @@ void ogs_nnrf_nfm_handle_nf_register(
     }
 }
 
+/*
+ * An SMF with no TAIs or ranges matches every TAI. Dropping a malformed
+ * entry can therefore widen the advertised service area. Check all numeric
+ * TACs before clearing the cached profile, including entries in info maps.
+ * Pattern-only ranges have no numeric endpoints to convert.
+ */
+static bool check_tai_lists(OpenAPI_list_t *tais, OpenAPI_list_t *ranges)
+{
+    OpenAPI_lnode_t *node, *child;
+    ogs_uint24_t tac;
+
+    OpenAPI_list_for_each(tais, node) {
+        OpenAPI_tai_t *tai = node->data;
+
+        if (!tai || !tai->plmn_id) {
+            ogs_error("Missing PLMN in taiList");
+            return false;
+        }
+        if (!ogs_uint24_from_string_hexadecimal(&tac, tai->tac)) {
+            ogs_error("Invalid TAC in taiList [%s]",
+                    tai->tac ? tai->tac : "NULL");
+            return false;
+        }
+    }
+    OpenAPI_list_for_each(ranges, node) {
+        OpenAPI_tai_range_t *range = node->data;
+        if (!range || !range->plmn_id || !range->tac_range_list) {
+            ogs_error("Missing PLMN or TAC ranges in taiRangeList");
+            return false;
+        }
+        OpenAPI_list_for_each(range->tac_range_list, child) {
+            OpenAPI_tac_range_t *item = child->data;
+            if (item && item->pattern && !item->start && !item->end)
+                continue;
+            if (!item) {
+                ogs_error("Missing TAC range in taiRangeList");
+                return false;
+            }
+            if (!ogs_uint24_from_string_hexadecimal(&tac, item->start) ||
+                    !ogs_uint24_from_string_hexadecimal(&tac, item->end)) {
+                ogs_error("Invalid TAC range in taiRangeList [%s-%s]",
+                        item->start ? item->start : "NULL",
+                        item->end ? item->end : "NULL");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool ogs_nnrf_nfm_handle_nf_profile(
         ogs_sbi_nf_instance_t *nf_instance, OpenAPI_nf_profile_t *NFProfile)
 {
@@ -95,6 +145,35 @@ bool ogs_nnrf_nfm_handle_nf_profile(
         ogs_error("[%s] NFService without versions",
                 NFProfile->nf_instance_id);
         return false;
+    }
+
+    if (NFProfile->smf_info && !check_tai_lists(
+                NFProfile->smf_info->tai_list,
+                NFProfile->smf_info->tai_range_list)) {
+        ogs_error("[%s] Invalid smfInfo TAI", NFProfile->nf_instance_id);
+        return false;
+    }
+    OpenAPI_list_for_each(NFProfile->smf_info_list, node) {
+        OpenAPI_map_t *map = node->data;
+        OpenAPI_smf_info_t *info = map ? map->value : NULL;
+        if (info && !check_tai_lists(info->tai_list, info->tai_range_list)) {
+            ogs_error("[%s] Invalid smfInfoList TAI", NFProfile->nf_instance_id);
+            return false;
+        }
+    }
+    if (NFProfile->amf_info && !check_tai_lists(
+                NFProfile->amf_info->tai_list,
+                NFProfile->amf_info->tai_range_list)) {
+        ogs_error("[%s] Invalid amfInfo TAI", NFProfile->nf_instance_id);
+        return false;
+    }
+    OpenAPI_list_for_each(NFProfile->amf_info_list, node) {
+        OpenAPI_map_t *map = node->data;
+        OpenAPI_amf_info_t *info = map ? map->value : NULL;
+        if (info && !check_tai_lists(info->tai_list, info->tai_range_list)) {
+            ogs_error("[%s] Invalid amfInfoList TAI", NFProfile->nf_instance_id);
+            return false;
+        }
     }
 
     ogs_sbi_nf_instance_clear(nf_instance);
@@ -613,8 +692,14 @@ static bool handle_smf_info(
 
             nr_tai = &nf_info->smf.nr_tai[nf_info->smf.num_of_nr_tai];
             ogs_assert(nr_tai);
+
+            if (ogs_uint24_from_string_hexadecimal(
+                        &nr_tai->tac, TaiItem->tac) == false) {
+                ogs_error("Invalid SmfInfo TAC [%s]", TaiItem->tac);
+                rv = false;
+                goto out;
+            }
             ogs_sbi_parse_plmn_id(&nr_tai->plmn_id, TaiItem->plmn_id);
-            nr_tai->tac = ogs_uint24_from_string_hexadecimal(TaiItem->tac);
 
             nf_info->smf.num_of_nr_tai++;
         }
@@ -654,16 +739,26 @@ static bool handle_smf_info(
                         break;
                     }
 
-                    nf_info->smf.nr_tai_range
-                        [nf_info->smf.num_of_nr_tai_range].
-                            start[tac_index] =
-                                ogs_uint24_from_string_hexadecimal(
-                                        TacRangeItem->start);
-                    nf_info->smf.nr_tai_range
-                        [nf_info->smf.num_of_nr_tai_range].
-                            end[tac_index] =
-                                ogs_uint24_from_string_hexadecimal(
-                                        TacRangeItem->end);
+                    if (ogs_uint24_from_string_hexadecimal(
+                                &nf_info->smf.nr_tai_range
+                                    [nf_info->smf.num_of_nr_tai_range].
+                                        start[tac_index],
+                                TacRangeItem->start) == false) {
+                        ogs_error("Invalid SmfInfo TAC range start [%s]",
+                                TacRangeItem->start);
+                        rv = false;
+                        goto out;
+                    }
+                    if (ogs_uint24_from_string_hexadecimal(
+                                &nf_info->smf.nr_tai_range
+                                    [nf_info->smf.num_of_nr_tai_range].
+                                        end[tac_index],
+                                TacRangeItem->end) == false) {
+                        ogs_error("Invalid SmfInfo TAC range end [%s]",
+                                TacRangeItem->end);
+                        rv = false;
+                        goto out;
+                    }
 
                     nf_info->smf.nr_tai_range
                         [nf_info->smf.num_of_nr_tai_range].
@@ -889,6 +984,7 @@ static bool handle_amf_info(
     OpenAPI_list_t *TacRangeList = NULL;
     OpenAPI_tac_range_t *TacRangeItem = NULL;
     OpenAPI_lnode_t *node = NULL, *node2 = NULL;
+    uint64_t amf_set_id = 0, amf_region_id = 0;
 
     ogs_assert(nf_instance);
     ogs_assert(AmfInfo);
@@ -900,10 +996,25 @@ static bool handle_amf_info(
         return false;
     }
 
-    nf_info->amf.amf_set_id = ogs_uint64_from_string_hexadecimal(
-            AmfInfo->amf_set_id);
-    nf_info->amf.amf_region_id = ogs_uint64_from_string_hexadecimal(
-            AmfInfo->amf_region_id);
+    /* AMF Set ID is 10 bits and AMF Region ID is 8 bits (TS 23.003) */
+    if (ogs_uint64_from_string_hexadecimal(
+                &amf_set_id, AmfInfo->amf_set_id) == false ||
+            amf_set_id > 0x3ff) {
+        ogs_error("Invalid AmfInfo->amfSetId [%s]",
+                AmfInfo->amf_set_id ? AmfInfo->amf_set_id : "NULL");
+        rv = false;
+        goto out;
+    }
+    if (ogs_uint64_from_string_hexadecimal(
+                &amf_region_id, AmfInfo->amf_region_id) == false ||
+            amf_region_id > 0xff) {
+        ogs_error("Invalid AmfInfo->amfRegionId [%s]",
+                AmfInfo->amf_region_id ? AmfInfo->amf_region_id : "NULL");
+        rv = false;
+        goto out;
+    }
+    nf_info->amf.amf_set_id = (uint16_t)amf_set_id;
+    nf_info->amf.amf_region_id = (uint8_t)amf_region_id;
 
     GuamiList = AmfInfo->guami_list;
     OpenAPI_list_for_each(GuamiList, node) {
@@ -949,8 +1060,13 @@ static bool handle_amf_info(
 
             nr_tai = &nf_info->amf.nr_tai[nf_info->amf.num_of_nr_tai];
 
+            if (ogs_uint24_from_string_hexadecimal(
+                        &nr_tai->tac, TaiItem->tac) == false) {
+                ogs_error("Invalid AmfInfo TAC [%s]", TaiItem->tac);
+                rv = false;
+                goto out;
+            }
             ogs_sbi_parse_plmn_id(&nr_tai->plmn_id, TaiItem->plmn_id);
-            nr_tai->tac = ogs_uint24_from_string_hexadecimal(TaiItem->tac);
             nf_info->amf.num_of_nr_tai++;
         }
     }
@@ -987,14 +1103,26 @@ static bool handle_amf_info(
                         break;
                     }
 
-                    nf_info->amf.nr_tai_range
-                        [nf_info->amf.num_of_nr_tai_range].start[tac_index] =
-                                ogs_uint24_from_string_hexadecimal(
-                                        TacRangeItem->start);
-                    nf_info->amf.nr_tai_range
-                        [nf_info->amf.num_of_nr_tai_range].end[tac_index] =
-                                ogs_uint24_from_string_hexadecimal(
-                                        TacRangeItem->end);
+                    if (ogs_uint24_from_string_hexadecimal(
+                                &nf_info->amf.nr_tai_range
+                                    [nf_info->amf.num_of_nr_tai_range].
+                                        start[tac_index],
+                                TacRangeItem->start) == false) {
+                        ogs_error("Invalid AmfInfo TAC range start [%s]",
+                                TacRangeItem->start);
+                        rv = false;
+                        goto out;
+                    }
+                    if (ogs_uint24_from_string_hexadecimal(
+                                &nf_info->amf.nr_tai_range
+                                    [nf_info->amf.num_of_nr_tai_range].
+                                        end[tac_index],
+                                TacRangeItem->end) == false) {
+                        ogs_error("Invalid AmfInfo TAC range end [%s]",
+                                TacRangeItem->end);
+                        rv = false;
+                        goto out;
+                    }
 
                     nf_info->amf.nr_tai_range
                         [nf_info->amf.num_of_nr_tai_range].num_of_tac_range++;
@@ -1192,8 +1320,12 @@ void ogs_nnrf_nfm_handle_nf_status_subscribe(
 
     /* SBI Features */
     if (SubscriptionData->nrf_supported_features) {
-        subscription_data->nrf_supported_features =
-            ogs_uint64_from_string_hexadecimal(
+        /* An invalid value leaves 0, so no optional feature is used */
+        subscription_data->nrf_supported_features = 0;
+        if (ogs_sbi_supported_features_from_string(
+                    &subscription_data->nrf_supported_features,
+                    SubscriptionData->nrf_supported_features) == false)
+            ogs_error("Invalid SubscriptionData->nrfSupportedFeatures [%s]",
                     SubscriptionData->nrf_supported_features);
     } else {
         subscription_data->nrf_supported_features = 0;

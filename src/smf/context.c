@@ -856,13 +856,16 @@ int smf_context_parse_config(void)
                                         int i;
 
                                         s_nssai->sst = atoi(sst);
-                                        if (sd)
-                                            s_nssai->sd =
-                                                ogs_uint24_from_string_hexadecimal(
-                                                        (char*)sd);
-                                        else
-                                            s_nssai->sd.v =
-                                                OGS_S_NSSAI_NO_SD_VALUE;
+                                        if (sd) {
+                                            if (ogs_uint24_from_string_hexadecimal(
+                                                        &s_nssai->sd, sd) == false) {
+                                                ogs_error("Invalid smf s_nssai.sd [%s]",
+                                                        sd);
+                                                return OGS_ERROR;
+                                            }
+                                        } else {
+                                            s_nssai->sd.v = OGS_S_NSSAI_NO_SD_VALUE;
+                                        }
 
                                         ogs_assert(num_of_dnn <
                                                 OGS_MAX_NUM_OF_DNN);

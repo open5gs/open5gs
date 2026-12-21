@@ -69,8 +69,13 @@ bool pcf_nbsf_management_handle_register(
 
     PcfBinding = recvmsg->PcfBinding;
     if (PcfBinding->supp_feat) {
-        uint64_t supported_features =
-            ogs_uint64_from_string_hexadecimal(PcfBinding->supp_feat);
+        uint64_t supported_features = 0;
+
+        /* An invalid value leaves 0, so no optional feature is used */
+        if (ogs_sbi_supported_features_from_string(
+                    &supported_features, PcfBinding->supp_feat) == false)
+            ogs_error("Invalid PcfBinding->suppFeat [%s]",
+                    PcfBinding->supp_feat);
         sess->management_features &= supported_features;
     }
 

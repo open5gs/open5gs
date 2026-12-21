@@ -83,17 +83,29 @@ char *ogs_uint36_to_0string(uint64_t x);
 char *ogs_uint64_to_0string(uint64_t x);
 char *ogs_uint64_to_string(uint64_t x);
 
-#define ogs_uint24_from_string_decimal(str) \
-    ogs_uint24_from_string((str), 10)
-#define ogs_uint24_from_string_hexadecimal(str) \
-    ogs_uint24_from_string((str), 16)
-ogs_uint24_t ogs_uint24_from_string(char *str, int base);
+/*
+ * Convert a whole string of decimal (base 10) or hexadecimal (base 16)
+ * digits to an integer.
+ *
+ * Only digits of the given base are accepted, so NULL, an empty string,
+ * a sign, whitespace, a "0x" prefix, a trailing character and a value
+ * that does not fit in the output type are all rejected. Leading zeros
+ * are allowed ("00017" is 17).
+ *
+ * Returns true and stores the value on success. On failure, logs the
+ * reason and returns false without changing *out.
+ */
+#define ogs_uint24_from_string_decimal(out, in) \
+    ogs_uint24_from_string((out), (in), 10)
+#define ogs_uint24_from_string_hexadecimal(out, in) \
+    ogs_uint24_from_string((out), (in), 16)
+bool ogs_uint24_from_string(ogs_uint24_t *out, const char *in, int base);
 
-#define ogs_uint64_from_string_decimal(str) \
-    ogs_uint64_from_string((str), 10)
-#define ogs_uint64_from_string_hexadecimal(str) \
-    ogs_uint64_from_string((str), 16)
-uint64_t ogs_uint64_from_string(char *str, int base);
+#define ogs_uint64_from_string_decimal(out, in) \
+    ogs_uint64_from_string((out), (in), 10)
+#define ogs_uint64_from_string_hexadecimal(out, in) \
+    ogs_uint64_from_string((out), (in), 16)
+bool ogs_uint64_from_string(uint64_t *out, const char *in, int base);
 
 double *ogs_alloc_double(double value);
 

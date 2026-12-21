@@ -373,9 +373,14 @@ static int request_handler(ogs_sbi_request_t *request, void *data)
             }
         } else if (!strcasecmp(key,
                     OGS_SBI_CUSTOM_DISCOVERY_REQUESTER_FEATURES)) {
-            if (val)
-                discovery_option->requester_features =
-                    ogs_uint64_from_string_hexadecimal(val);
+            if (val) {
+                /* An invalid value leaves 0, so no feature narrows discovery */
+                discovery_option->requester_features = 0;
+                if (ogs_sbi_supported_features_from_string(
+                            &discovery_option->requester_features,
+                            val) == false)
+                    ogs_error("Invalid requester-features [%s]", val);
+            }
         } else {
             /* ':scheme' and ':authority' will be automatically filled in later */
         }

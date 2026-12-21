@@ -133,8 +133,11 @@ void af_npcf_policyauthorization_handle_create(
 
     PCF_APP_SESSION_STORE(sess, header.uri, message.h.resource.component[1]);
 
-    supported_features = ogs_uint64_from_string_hexadecimal(
-            AscRespData->supp_feat);
+    /* An invalid value leaves 0, so no optional feature is used */
+    if (ogs_sbi_supported_features_from_string(
+                &supported_features, AscRespData->supp_feat) == false)
+        ogs_error("Invalid AscRespData->suppFeat [%s]",
+                AscRespData->supp_feat);
     sess->policyauthorization_features &= supported_features;
 
 cleanup:

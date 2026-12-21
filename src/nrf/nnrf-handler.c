@@ -633,8 +633,12 @@ bool nrf_nnrf_handle_nf_status_subscribe(
     }
 
     if (SubscriptionData->requester_features) {
-        subscription_data->requester_features =
-            ogs_uint64_from_string_hexadecimal(
+        /* An invalid value leaves 0, so no feature narrows notifications */
+        subscription_data->requester_features = 0;
+        if (ogs_sbi_supported_features_from_string(
+                    &subscription_data->requester_features,
+                    SubscriptionData->requester_features) == false)
+            ogs_error("Invalid SubscriptionData->requesterFeatures [%s]",
                     SubscriptionData->requester_features);
 
         /* No need to send SubscriptionData->requester_features to the NF */

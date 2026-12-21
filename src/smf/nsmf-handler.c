@@ -47,6 +47,8 @@ bool smf_nsmf_handle_create_sm_context(
 
     OpenAPI_sm_context_create_data_t *SmContextCreateData = NULL;
     OpenAPI_nr_location_t *NrLocation = NULL;
+    ogs_5gs_tai_t parsed_tai = { 0 };
+    ogs_nr_cgi_t parsed_cgi = { 0 };
     OpenAPI_snssai_t *sNssai = NULL;
     OpenAPI_plmn_id_nid_t *servingNetwork = NULL;
     OpenAPI_ref_to_binary_data_t *n1SmMsg = NULL;
@@ -196,13 +198,15 @@ bool smf_nsmf_handle_create_sm_context(
     if (!NrLocation->tai ||
         !NrLocation->tai->plmn_id || !NrLocation->tai->tac ||
         !NrLocation->ncgi ||
-        !NrLocation->ncgi->plmn_id || !NrLocation->ncgi->nr_cell_id) {
-        ogs_error("[%s:%d] No NrLocation", smf_ue->supi, sess->psi);
+        !NrLocation->ncgi->plmn_id || !NrLocation->ncgi->nr_cell_id ||
+        !ogs_sbi_parse_nr_location(&parsed_tai, &parsed_cgi, NrLocation)) {
+        ogs_error("[%s:%d] Missing or invalid NrLocation",
+                smf_ue->supi, sess->psi);
         n1smbuf = gsm_build_pdu_session_establishment_reject(sess,
             OGS_5GSM_CAUSE_INVALID_MANDATORY_INFORMATION);
         smf_sbi_send_sm_context_create_error(stream,
                 OGS_SBI_HTTP_STATUS_BAD_REQUEST, OGS_SBI_APP_ERRNO_NULL,
-                "No UeLocation", smf_ue->supi, n1smbuf);
+                "Missing or invalid NR location", smf_ue->supi, n1smbuf);
         return false;
     }
 
@@ -284,7 +288,8 @@ bool smf_nsmf_handle_create_sm_context(
     sess->an_type = SmContextCreateData->an_type;
     sess->sbi_rat_type = SmContextCreateData->rat_type;
 
-    ogs_sbi_parse_nr_location(&sess->nr_tai, &sess->nr_cgi, NrLocation);
+    memcpy(&sess->nr_tai, &parsed_tai, sizeof(parsed_tai));
+    memcpy(&sess->nr_cgi, &parsed_cgi, sizeof(parsed_cgi));
     if (NrLocation->ue_location_timestamp)
         ogs_sbi_time_from_string(&sess->ue_location_timestamp,
                 NrLocation->ue_location_timestamp);
@@ -642,22 +647,29 @@ bool smf_nsmf_handle_update_sm_context(
         SmContextUpdateData->ue_location->nr_location) {
         OpenAPI_nr_location_t *NrLocation =
             SmContextUpdateData->ue_location->nr_location;
-        if (NrLocation->tai &&
-            NrLocation->tai->plmn_id && NrLocation->tai->tac &&
-            NrLocation->ncgi &&
-            NrLocation->ncgi->plmn_id && NrLocation->ncgi->nr_cell_id) {
-
-            ogs_sbi_parse_nr_location(&sess->nr_tai, &sess->nr_cgi, NrLocation);
-            if (NrLocation->ue_location_timestamp)
-                ogs_sbi_time_from_string(&sess->ue_location_timestamp,
-                        NrLocation->ue_location_timestamp);
-
-            ogs_debug("    TAI[PLMN_ID:%06x,TAC:%d]",
-                ogs_plmn_id_hexdump(&sess->nr_tai.plmn_id), sess->nr_tai.tac.v);
-            ogs_debug("    NR_CGI[PLMN_ID:%06x,CELL_ID:0x%llx]",
-                ogs_plmn_id_hexdump(&sess->nr_cgi.plmn_id),
-                (long long)sess->nr_cgi.cell_id);
+        if (!NrLocation->tai ||
+            !NrLocation->tai->plmn_id || !NrLocation->tai->tac ||
+            !NrLocation->ncgi ||
+            !NrLocation->ncgi->plmn_id || !NrLocation->ncgi->nr_cell_id ||
+            !ogs_sbi_parse_nr_location(
+                &sess->nr_tai, &sess->nr_cgi, NrLocation)) {
+            ogs_error("[%s:%d] Invalid NR location",
+                    smf_ue->supi, sess->psi);
+            smf_sbi_send_sm_context_update_error_log(
+                    stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
+                    "Invalid NR location", smf_ue->supi);
+            return false;
         }
+
+        if (NrLocation->ue_location_timestamp)
+            ogs_sbi_time_from_string(&sess->ue_location_timestamp,
+                    NrLocation->ue_location_timestamp);
+
+        ogs_debug("    TAI[PLMN_ID:%06x,TAC:%d]",
+            ogs_plmn_id_hexdump(&sess->nr_tai.plmn_id), sess->nr_tai.tac.v);
+        ogs_debug("    NR_CGI[PLMN_ID:%06x,CELL_ID:0x%llx]",
+            ogs_plmn_id_hexdump(&sess->nr_cgi.plmn_id),
+            (long long)sess->nr_cgi.cell_id);
 
         sess->nsmf_param.ue_location = true;
         sess->nsmf_param.ue_timezone = true;
@@ -1205,13 +1217,13 @@ bool smf_nsmf_handle_release_sm_context(
             SmContextReleaseData->ue_location->nr_location) {
             OpenAPI_nr_location_t *NrLocation =
                 SmContextReleaseData->ue_location->nr_location;
+            /* A bad optional location must not prevent session release. */
             if (NrLocation->tai &&
                 NrLocation->tai->plmn_id && NrLocation->tai->tac &&
                 NrLocation->ncgi &&
-                NrLocation->ncgi->plmn_id && NrLocation->ncgi->nr_cell_id) {
-
+                NrLocation->ncgi->plmn_id && NrLocation->ncgi->nr_cell_id &&
                 ogs_sbi_parse_nr_location(
-                        &sess->nr_tai, &sess->nr_cgi, NrLocation);
+                    &sess->nr_tai, &sess->nr_cgi, NrLocation)) {
                 if (NrLocation->ue_location_timestamp)
                     ogs_sbi_time_from_string(&sess->ue_location_timestamp,
                             NrLocation->ue_location_timestamp);
@@ -1222,10 +1234,13 @@ bool smf_nsmf_handle_release_sm_context(
                 ogs_debug("    NR_CGI[PLMN_ID:%06x,CELL_ID:0x%llx]",
                     ogs_plmn_id_hexdump(&sess->nr_cgi.plmn_id),
                     (long long)sess->nr_cgi.cell_id);
-            }
 
-            sess->nsmf_param.ue_location = true;
-            sess->nsmf_param.ue_timezone = true;
+                sess->nsmf_param.ue_location = true;
+                sess->nsmf_param.ue_timezone = true;
+            } else {
+                ogs_error("[%s:%d] Ignoring invalid NR location during release",
+                        smf_ue->supi, sess->psi);
+            }
         }
 
         if (SmContextReleaseData->ng_ap_cause) {
@@ -1267,9 +1282,13 @@ bool smf_nsmf_handle_create_data_in_hsmf(
 
     OpenAPI_pdu_session_create_data_t *PduSessionCreateData = NULL;
     OpenAPI_nr_location_t *NrLocation = NULL;
+    ogs_5gs_tai_t parsed_tai = { 0 };
+    ogs_nr_cgi_t parsed_cgi = { 0 };
     OpenAPI_snssai_t *sNssai = NULL;
     OpenAPI_plmn_id_nid_t *servingNetwork = NULL;
     OpenAPI_ref_to_binary_data_t *n1SmInfoFromUe = NULL;
+    ogs_ip_t tunnel_ip = { 0 };
+    uint32_t tunnel_teid = 0;
     OpenAPI_tunnel_info_t *vcnTunnelInfo = NULL;
 
     ogs_assert(stream);
@@ -1425,12 +1444,14 @@ bool smf_nsmf_handle_create_data_in_hsmf(
     if (!NrLocation->tai ||
         !NrLocation->tai->plmn_id || !NrLocation->tai->tac ||
         !NrLocation->ncgi ||
-        !NrLocation->ncgi->plmn_id || !NrLocation->ncgi->nr_cell_id) {
-        ogs_error("[%s:%d] No NrLocation", smf_ue->supi, sess->psi);
+        !NrLocation->ncgi->plmn_id || !NrLocation->ncgi->nr_cell_id ||
+        !ogs_sbi_parse_nr_location(&parsed_tai, &parsed_cgi, NrLocation)) {
+        ogs_error("[%s:%d] Missing or invalid NrLocation",
+                smf_ue->supi, sess->psi);
         smf_sbi_send_pdu_session_create_error(stream,
                 OGS_SBI_HTTP_STATUS_BAD_REQUEST, OGS_SBI_APP_ERRNO_NULL,
                 OGS_5GSM_CAUSE_INVALID_MANDATORY_INFORMATION,
-                "No UeLocation", smf_ue->supi, NULL);
+                "Missing or invalid NR location", smf_ue->supi, NULL);
         return false;
     }
 
@@ -1475,10 +1496,20 @@ bool smf_nsmf_handle_create_data_in_hsmf(
         return false;
     }
 
-    memset(&sess->remote_dl_ip, 0, sizeof(sess->remote_dl_ip));
+    /* Commit the address and TEID only after both validate. */
+    if (!ogs_sbi_teid_from_string(&tunnel_teid, vcnTunnelInfo->gtp_teid)) {
+        ogs_error("[%s:%d] Invalid vcnTunnelInfo->gtpTeid [%s]",
+                smf_ue->supi, sess->psi, vcnTunnelInfo->gtp_teid);
+        smf_sbi_send_pdu_session_create_error(stream,
+                OGS_SBI_HTTP_STATUS_BAD_REQUEST, OGS_SBI_APP_ERRNO_NULL,
+                OGS_5GSM_CAUSE_SEMANTICALLY_INCORRECT_MESSAGE,
+                "Invalid gtpTeid", vcnTunnelInfo->gtp_teid, NULL);
+        return false;
+    }
+
     if (vcnTunnelInfo->ipv4_addr) {
         rv = ogs_ipv4_from_string(
-                &sess->remote_dl_ip.addr, vcnTunnelInfo->ipv4_addr);
+                &tunnel_ip.addr, vcnTunnelInfo->ipv4_addr);
         if (rv != OGS_OK) {
             ogs_error("ogs_ipv4_from_string() [%s] failed",
                     vcnTunnelInfo->ipv4_addr);
@@ -1489,12 +1520,12 @@ bool smf_nsmf_handle_create_data_in_hsmf(
                     vcnTunnelInfo->ipv4_addr, NULL);
             return false;
         }
-        sess->remote_dl_ip.ipv4 = 1;
-        sess->remote_dl_ip.len = OGS_IPV4_LEN;
+        tunnel_ip.ipv4 = 1;
+        tunnel_ip.len = OGS_IPV4_LEN;
     }
     if (vcnTunnelInfo->ipv6_addr) {
         rv = ogs_ipv6addr_from_string(
-                sess->remote_dl_ip.addr6, vcnTunnelInfo->ipv6_addr);
+                tunnel_ip.addr6, vcnTunnelInfo->ipv6_addr);
         if (rv != OGS_OK) {
             ogs_error("ogs_ipv6addr_from_string() [%s] failed",
                     vcnTunnelInfo->ipv6_addr);
@@ -1505,16 +1536,15 @@ bool smf_nsmf_handle_create_data_in_hsmf(
                     vcnTunnelInfo->ipv6_addr, NULL);
             return false;
         }
-        sess->remote_dl_ip.ipv6 = 1;
-        sess->remote_dl_ip.len = OGS_IPV6_LEN;
+        tunnel_ip.ipv6 = 1;
+        tunnel_ip.len = OGS_IPV6_LEN;
     }
 
-    if (sess->remote_dl_ip.ipv4 && sess->remote_dl_ip.ipv6)
-        sess->remote_dl_ip.len = OGS_IPV4V6_LEN;
+    if (tunnel_ip.ipv4 && tunnel_ip.ipv6)
+        tunnel_ip.len = OGS_IPV4V6_LEN;
 
-    if (vcnTunnelInfo->gtp_teid)
-        sess->remote_dl_teid =
-            ogs_uint64_from_string_hexadecimal(vcnTunnelInfo->gtp_teid);
+    memcpy(&sess->remote_dl_ip, &tunnel_ip, sizeof(tunnel_ip));
+    sess->remote_dl_teid = tunnel_teid;
     ogs_debug("vcnTunnelInfo->ipv4 = 0x%x", sess->remote_dl_ip.addr);
     ogs_log_hexdump(OGS_LOG_DEBUG, sess->remote_dl_ip.addr6, OGS_IPV6_LEN);
     ogs_debug("vcnTunnelInfo->gtp_teid = 0x%x", sess->remote_dl_teid);
@@ -1633,7 +1663,8 @@ bool smf_nsmf_handle_create_data_in_hsmf(
     sess->an_type = PduSessionCreateData->an_type;
     sess->sbi_rat_type = PduSessionCreateData->rat_type;
 
-    ogs_sbi_parse_nr_location(&sess->nr_tai, &sess->nr_cgi, NrLocation);
+    memcpy(&sess->nr_tai, &parsed_tai, sizeof(parsed_tai));
+    memcpy(&sess->nr_cgi, &parsed_cgi, sizeof(parsed_cgi));
     if (NrLocation->ue_location_timestamp)
         ogs_sbi_time_from_string(&sess->ue_location_timestamp,
                 NrLocation->ue_location_timestamp);
@@ -1724,6 +1755,8 @@ bool smf_nsmf_handle_created_data_in_vsmf(
         ogs_ip_t ue_ip;
         uint8_t prefixlen;
 
+        ogs_ip_t tunnel_ip = { 0 };
+        uint32_t tunnel_teid = 0;
         OpenAPI_tunnel_info_t *hcnTunnelInfo = NULL;
         OpenAPI_ambr_t *sessionAmbr = NULL;
         ogs_bitrate_t session_ambr = { 0, 0 };
@@ -1902,42 +1935,45 @@ bool smf_nsmf_handle_created_data_in_vsmf(
             return false;
         }
 
-        memset(&sess->remote_ul_ip, 0, sizeof(sess->remote_ul_ip));
+        /* Commit the address and TEID only after both validate. */
+        if (!ogs_sbi_teid_from_string(&tunnel_teid, hcnTunnelInfo->gtp_teid)) {
+            ogs_error("[%s:%d] Invalid hcnTunnelInfo->gtpTeid [%s]",
+                    smf_ue->supi, sess->psi, hcnTunnelInfo->gtp_teid);
+            return false;
+        }
 
         if (hcnTunnelInfo->ipv4_addr) {
             rv = ogs_ipv4_from_string(
-                    &sess->remote_ul_ip.addr, hcnTunnelInfo->ipv4_addr);
+                    &tunnel_ip.addr, hcnTunnelInfo->ipv4_addr);
             if (rv != OGS_OK) {
                 ogs_error("ogs_ipv4_from_string() [%s] failed",
                         hcnTunnelInfo->ipv4_addr);
                 return false;
             }
-            sess->remote_ul_ip.ipv4 = 1;
-            sess->remote_ul_ip.len = OGS_IPV4_LEN;
+            tunnel_ip.ipv4 = 1;
+            tunnel_ip.len = OGS_IPV4_LEN;
         }
         if (hcnTunnelInfo->ipv6_addr) {
             rv = ogs_ipv6addr_from_string(
-                    sess->remote_ul_ip.addr6, hcnTunnelInfo->ipv6_addr);
+                    tunnel_ip.addr6, hcnTunnelInfo->ipv6_addr);
             if (rv != OGS_OK) {
                 ogs_error("ogs_ipv6addr_from_string() [%s] failed",
                         hcnTunnelInfo->ipv6_addr);
                 return false;
             }
-            sess->remote_ul_ip.ipv6 = 1;
-            sess->remote_ul_ip.len = OGS_IPV6_LEN;
+            tunnel_ip.ipv6 = 1;
+            tunnel_ip.len = OGS_IPV6_LEN;
         }
 
-        if (sess->remote_ul_ip.ipv4 && sess->remote_ul_ip.ipv6)
-            sess->remote_ul_ip.len = OGS_IPV4V6_LEN;
+        if (tunnel_ip.ipv4 && tunnel_ip.ipv6)
+            tunnel_ip.len = OGS_IPV4V6_LEN;
 
-        if (hcnTunnelInfo->gtp_teid) {
-            sess->remote_ul_teid =
-                ogs_uint64_from_string_hexadecimal(hcnTunnelInfo->gtp_teid);
-            ogs_debug("hcnTunnelInfo->ipv4 = 0x%x", sess->remote_ul_ip.addr);
-            ogs_log_hexdump(OGS_LOG_DEBUG,
-                    sess->remote_ul_ip.addr6, OGS_IPV6_LEN);
-            ogs_debug("hcnTunnelInfo->gtp_teid = 0x%x", sess->remote_ul_teid);
-        }
+        memcpy(&sess->remote_ul_ip, &tunnel_ip, sizeof(tunnel_ip));
+        sess->remote_ul_teid = tunnel_teid;
+        ogs_debug("hcnTunnelInfo->ipv4 = 0x%x", sess->remote_ul_ip.addr);
+        ogs_log_hexdump(OGS_LOG_DEBUG,
+                sess->remote_ul_ip.addr6, OGS_IPV6_LEN);
+        ogs_debug("hcnTunnelInfo->gtp_teid = 0x%x", sess->remote_ul_teid);
 
         dl_pdr = qos_flow->dl_pdr;
         ogs_assert(dl_pdr);
@@ -2164,9 +2200,19 @@ bool smf_nsmf_handle_created_data_in_vsmf(
             return false;
         }
 
-        if (PduSessionCreateError->n1sm_cause)
-            gsm_cause = ogs_uint64_from_string_hexadecimal(
-                    PduSessionCreateError->n1sm_cause);
+        if (PduSessionCreateError->n1sm_cause) {
+            uint64_t value = 0;
+
+            /* The cause is only logged below; an invalid one stays 0 */
+            if (ogs_uint64_from_string_hexadecimal(
+                        &value, PduSessionCreateError->n1sm_cause) == false ||
+                    value > UINT8_MAX)
+                ogs_error("[%s:%d] Invalid n1smCause [%s]",
+                        smf_ue->supi, sess->psi,
+                        PduSessionCreateError->n1sm_cause);
+            else
+                gsm_cause = (ogs_nas_5gsm_cause_t)value;
+        }
 
         ogs_error("CreatePduSession() failed [%d] cause [%d]",
                 recvmsg->res_status, gsm_cause);
@@ -2262,12 +2308,26 @@ bool smf_nsmf_handle_update_data_in_hsmf(
             sess->nsmf_param.dl_ip.ipv6 = 1;
             sess->nsmf_param.dl_ip.len = OGS_IPV6_LEN;
         }
-        if (sess->remote_dl_ip.ipv4 && sess->remote_dl_ip.ipv6)
-            sess->remote_dl_ip.len = OGS_IPV4V6_LEN;
+        /*
+         * Set the length on nsmf_param.dl_ip, which was filled above.
+         * gsm-sm.c compares the whole structure with remote_dl_ip, so
+         * leaving the IPv6 length (16) on a dual-stack address would
+         * report a tunnel change and send an unneeded PFCP modification.
+         */
+        if (sess->nsmf_param.dl_ip.ipv4 && sess->nsmf_param.dl_ip.ipv6)
+            sess->nsmf_param.dl_ip.len = OGS_IPV4V6_LEN;
 
-        if (vcnTunnelInfo->gtp_teid)
-            sess->nsmf_param.dl_teid =
-                ogs_uint64_from_string_hexadecimal(vcnTunnelInfo->gtp_teid);
+        if (vcnTunnelInfo->gtp_teid &&
+                !ogs_sbi_teid_from_string(
+                    &sess->nsmf_param.dl_teid, vcnTunnelInfo->gtp_teid)) {
+            ogs_error("[%s:%d] Invalid vcnTunnelInfo->gtpTeid [%s]",
+                    smf_ue->supi, sess->psi, vcnTunnelInfo->gtp_teid);
+            smf_sbi_send_hsmf_update_error(stream,
+                    OGS_SBI_HTTP_STATUS_BAD_REQUEST, OGS_SBI_APP_ERRNO_NULL,
+                    OGS_5GSM_CAUSE_INVALID_MANDATORY_INFORMATION,
+                    "Invalid gtpTeid", vcnTunnelInfo->gtp_teid, NULL);
+            return false;
+        }
     }
 
     sess->nsmf_param.an_type = HsmfUpdateData->an_type;
@@ -2281,24 +2341,31 @@ bool smf_nsmf_handle_update_data_in_hsmf(
         HsmfUpdateData->ue_location->nr_location) {
         OpenAPI_nr_location_t *NrLocation =
             HsmfUpdateData->ue_location->nr_location;
-        if (NrLocation->tai &&
-            NrLocation->tai->plmn_id && NrLocation->tai->tac &&
-            NrLocation->ncgi &&
-            NrLocation->ncgi->plmn_id && NrLocation->ncgi->nr_cell_id) {
-
-            ogs_sbi_parse_nr_location(
-                    &sess->nr_tai, &sess->nr_cgi, NrLocation);
-            if (NrLocation->ue_location_timestamp)
-                ogs_sbi_time_from_string(&sess->ue_location_timestamp,
-                        NrLocation->ue_location_timestamp);
-
-            ogs_debug("    TAI[PLMN_ID:%06x,TAC:%d]",
-                ogs_plmn_id_hexdump(&sess->nr_tai.plmn_id),
-                sess->nr_tai.tac.v);
-            ogs_debug("    NR_CGI[PLMN_ID:%06x,CELL_ID:0x%llx]",
-                ogs_plmn_id_hexdump(&sess->nr_cgi.plmn_id),
-                (long long)sess->nr_cgi.cell_id);
+        if (!NrLocation->tai ||
+            !NrLocation->tai->plmn_id || !NrLocation->tai->tac ||
+            !NrLocation->ncgi ||
+            !NrLocation->ncgi->plmn_id || !NrLocation->ncgi->nr_cell_id ||
+            !ogs_sbi_parse_nr_location(
+                &sess->nr_tai, &sess->nr_cgi, NrLocation)) {
+            ogs_error("[%s:%d] Invalid NR location",
+                    smf_ue->supi, sess->psi);
+            smf_sbi_send_hsmf_update_error(stream,
+                    OGS_SBI_HTTP_STATUS_BAD_REQUEST, OGS_SBI_APP_ERRNO_NULL,
+                    OGS_5GSM_CAUSE_INVALID_MANDATORY_INFORMATION,
+                    "Invalid NR location", smf_ue->supi, NULL);
+            return false;
         }
+
+        if (NrLocation->ue_location_timestamp)
+            ogs_sbi_time_from_string(&sess->ue_location_timestamp,
+                    NrLocation->ue_location_timestamp);
+
+        ogs_debug("    TAI[PLMN_ID:%06x,TAC:%d]",
+            ogs_plmn_id_hexdump(&sess->nr_tai.plmn_id),
+            sess->nr_tai.tac.v);
+        ogs_debug("    NR_CGI[PLMN_ID:%06x,CELL_ID:0x%llx]",
+            ogs_plmn_id_hexdump(&sess->nr_cgi.plmn_id),
+            (long long)sess->nr_cgi.cell_id);
 
         sess->nsmf_param.ue_location = true;
         sess->nsmf_param.ue_timezone = true;
@@ -2801,13 +2868,13 @@ bool smf_nsmf_handle_release_data_in_hsmf(
             ReleaseData->ue_location->nr_location) {
             OpenAPI_nr_location_t *NrLocation =
                 ReleaseData->ue_location->nr_location;
+            /* A bad optional location must not prevent session release. */
             if (NrLocation->tai &&
                 NrLocation->tai->plmn_id && NrLocation->tai->tac &&
                 NrLocation->ncgi &&
-                NrLocation->ncgi->plmn_id && NrLocation->ncgi->nr_cell_id) {
-
+                NrLocation->ncgi->plmn_id && NrLocation->ncgi->nr_cell_id &&
                 ogs_sbi_parse_nr_location(
-                        &sess->nr_tai, &sess->nr_cgi, NrLocation);
+                    &sess->nr_tai, &sess->nr_cgi, NrLocation)) {
                 if (NrLocation->ue_location_timestamp)
                     ogs_sbi_time_from_string(&sess->ue_location_timestamp,
                             NrLocation->ue_location_timestamp);
@@ -2818,10 +2885,13 @@ bool smf_nsmf_handle_release_data_in_hsmf(
                 ogs_debug("    NR_CGI[PLMN_ID:%06x,CELL_ID:0x%llx]",
                     ogs_plmn_id_hexdump(&sess->nr_cgi.plmn_id),
                     (long long)sess->nr_cgi.cell_id);
-            }
 
-            sess->nsmf_param.ue_location = true;
-            sess->nsmf_param.ue_timezone = true;
+                sess->nsmf_param.ue_location = true;
+                sess->nsmf_param.ue_timezone = true;
+            } else {
+                ogs_error("[%s:%d] Ignoring invalid NR location during release",
+                        smf_ue->supi, sess->psi);
+            }
         }
 
         if (ReleaseData->ng_ap_cause) {
