@@ -129,10 +129,19 @@ static inline bool smf_uecm_anchor_in_vplmn(int state)
 ogs_sbi_xact_t *smf_namf_comm_create_n1_n2_message_xact(
         smf_sess_t *sess, ogs_sbi_stream_t *stream,
         smf_n1_n2_message_transfer_param_t *param);
-void smf_namf_comm_send_n1_n2_message_transfer(
+/*
+ * Send Namf_Communication_N1N2MessageTransfer.
+ *
+ * Returns true if the request was sent and its response will arrive.
+ * Returns false after logging the failure and removing the transaction;
+ * no response will arrive, so a caller waiting for one must finish its
+ * procedure itself.
+ */
+bool smf_namf_comm_send_n1_n2_message_transfer(
         smf_sess_t *sess, ogs_sbi_stream_t *stream,
         smf_n1_n2_message_transfer_param_t *param);
-void smf_namf_comm_send_n1_n2_pdu_establishment_reject(
+/* Send the PDU Session Establishment Reject. Returns as above. */
+bool smf_namf_comm_send_n1_n2_pdu_establishment_reject(
         smf_sess_t *sess, ogs_sbi_stream_t *stream);
 
 void smf_sbi_send_sm_context_created_data(
@@ -192,27 +201,34 @@ void smf_sbi_send_sm_context_update_error(
         OpenAPI_n2_sm_info_type_e n2_sm_info_type,
         OpenAPI_up_cnx_state_e up_cnx_state);
 
-/* Cleanup modes for session resources via SBI */
-typedef enum {
-    SMF_SBI_CLEANUP_MODE_POLICY_FIRST = 1,   /* Policy→Subscr→Context */
-    SMF_SBI_CLEANUP_MODE_SUBSCRIPTION_FIRST, /* Subscr→Context */
-    SMF_SBI_CLEANUP_MODE_CONTEXT_ONLY        /* Context only */
-} smf_sbi_cleanup_mode_t;
-
 /**
- * Send SBI request to clean up session resources.
+ * Release what the session holds at the PCF and UDM SDM, one request
+ * per call: delete the SM Policy first, then the SDM subscription.
+ * The response calls this again until nothing is left.
  *
  * @param sess   Session object pointer.
- * @param stream SBI stream object pointer.
- * @param state  State code for the cleanup action.
- * @param mode   Cleanup mode to select the workflow.
- * @return OGS_OK on success, else OGS_ERROR.
+ * @param stream SBI stream to answer with 504 if the request cannot be
+ *               sent, or NULL.
+ * @param state  State code stored in the SBI transaction.
+ * @return OGS_OK if a request was sent and its response will arrive.
+ *         OGS_DONE if neither is left, so the caller goes on to the
+ *         last step of its own procedure.
+ *         Otherwise the error of smf_sbi_discover_and_send(), which has
+ *         already logged it, removed the transaction and answered
+ *         'stream'; no response will arrive.
  */
-int smf_sbi_cleanup_session(
-    smf_sess_t              *sess,
-    ogs_sbi_stream_t        *stream,
-    int                      state,
-    smf_sbi_cleanup_mode_t   mode);
+int smf_sbi_send_policy_and_sdm_cleanup(
+        smf_sess_t *sess, ogs_sbi_stream_t *stream, int state);
+
+/**
+ * Deregister the session from UDM UECM, the last step of a session
+ * release. The response is handled in smf_state_operational().
+ *
+ * @return OGS_OK if the request was sent. Otherwise the error of
+ *         smf_sbi_discover_and_send(), as above.
+ */
+int smf_sbi_send_uecm_deregistration(
+        smf_sess_t *sess, ogs_sbi_stream_t *stream, int state);
 
 bool smf_sbi_send_sm_context_status_notify(smf_sess_t *sess);
 

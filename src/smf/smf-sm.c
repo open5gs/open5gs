@@ -1184,11 +1184,13 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
                 ogs_assert(strerror);
 
                 ogs_error("%s", strerror);
-                if (stream)
-                    ogs_assert(true ==
-                        ogs_sbi_server_send_error(stream,
-                            OGS_SBI_HTTP_STATUS_BAD_REQUEST,
-                            NULL, strerror, NULL, NULL));
+                if (stream &&
+                    ogs_sbi_server_send_error(stream,
+                        OGS_SBI_HTTP_STATUS_BAD_REQUEST,
+                        NULL, strerror, NULL, NULL) == false)
+                    ogs_error("[%s:%d] Cannot send 400 for UDM UECM "
+                            "response [state:%d]",
+                            smf_ue->supi, sess->psi, state);
                 ogs_free(strerror);
                 break;
             }
@@ -1269,16 +1271,26 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
  *    tracking, or context deduplication) that safely detects and removes
  *    stale SM Context entries outside of this path.
  */
-                /* SMF Deregistration */
-                if (stream)
-                    ogs_assert(true ==
-                            ogs_sbi_send_http_status_no_content(stream));
-                else
+                /*
+                 * SMF Deregistration
+                 *
+                 * The release is complete at this point. A failure to
+                 * answer or notify the AMF is logged, and the session is
+                 * still removed so that it does not stay forever.
+                 */
+                if (stream) {
+                    if (ogs_sbi_send_http_status_no_content(stream) == false)
+                        ogs_error("[%s:%d] Cannot send 204 for "
+                                "the session release",
+                                smf_ue->supi, sess->psi);
+                } else
                     ogs_error("Stream has already been removed");
 
                 SMF_SESS_CLEAR(sess);
             } else if (state == SMF_UECM_STATE_DEREG_BY_N1N2) {
-                ogs_assert(true == smf_sbi_send_sm_context_status_notify(sess));
+                if (smf_sbi_send_sm_context_status_notify(sess) == false)
+                    ogs_error("[%s:%d] Cannot send SM context status notify",
+                            smf_ue->supi, sess->psi);
                 SMF_SESS_CLEAR(sess);
             } else if (state == SMF_UECM_STATE_DEREG_BY_AMF_HR) {
     /*
@@ -1294,8 +1306,7 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
      * 7.  H: ogs_sbi_send_http_status_no_content
      * 8.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H*: SMF_SESS_CLEAR(sess)
      * 12. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
@@ -1314,8 +1325,7 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
      * 7.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
      * 8.  H: ogs_sbi_send_http_status_no_content
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H*: SMF_SESS_CLEAR(sess)
      * 12. V: smf_nsmf_handle_release_data_in_hsmf
@@ -1355,8 +1365,7 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
      * 20. V: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 21. H: case OGS_EVENT_SBI_CLIENT:
      * 22. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 23. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 23. H: start_session_release(SMF_UECM_STATE_DEREG_BY_N1N2_HR);
      * 24. H*: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
      * 25. V: case OGS_EVENT_SBI_SERVER:
      * 26. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
@@ -1364,7 +1373,9 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
      *        smf_sbi_send_sm_context_status_notify
      * 28. V: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
      */
-                ogs_assert(true == smf_sbi_send_status_notify(sess));
+                if (smf_sbi_send_status_notify(sess) == false)
+                    ogs_error("[%s:%d] Cannot send status notify to V-SMF",
+                            smf_ue->supi, sess->psi);
                 SMF_SESS_CLEAR(sess);
             }
 

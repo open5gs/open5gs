@@ -205,11 +205,12 @@ int smf_sbi_discover_and_send(
             (ogs_sbi_build_f)build, sess, data);
     if (!xact) {
         ogs_error("smf_sbi_discover_and_send() failed");
-        if (stream)
-            ogs_assert(true ==
-                ogs_sbi_server_send_error(stream,
-                    OGS_SBI_HTTP_STATUS_GATEWAY_TIMEOUT, NULL,
-                    "Cannot discover", smf_ue->supi, NULL));
+        if (stream &&
+            ogs_sbi_server_send_error(stream,
+                OGS_SBI_HTTP_STATUS_GATEWAY_TIMEOUT, NULL,
+                "Cannot discover", smf_ue->supi, NULL) == false)
+            ogs_error("[%s:%d] Cannot send 504 for the failed request",
+                    smf_ue->supi, sess->psi);
         return OGS_ERROR;
     }
 
@@ -226,11 +227,17 @@ int smf_sbi_discover_and_send(
         ogs_error("smf_sbi_discover_and_send() failed");
         ogs_sbi_xact_remove(xact);
 
-        if (stream)
-            ogs_assert(true ==
-                ogs_sbi_server_send_error(stream,
-                    OGS_SBI_HTTP_STATUS_GATEWAY_TIMEOUT, NULL,
-                    "Cannot discover", smf_ue->supi, NULL));
+        /*
+         * The request has already failed, so a failure to answer the
+         * stream must not terminate the SMF either. Log it and return
+         * the original error to the caller.
+         */
+        if (stream &&
+            ogs_sbi_server_send_error(stream,
+                OGS_SBI_HTTP_STATUS_GATEWAY_TIMEOUT, NULL,
+                "Cannot discover", smf_ue->supi, NULL) == false)
+            ogs_error("[%s:%d] Cannot send 504 for the failed request",
+                    smf_ue->supi, sess->psi);
         return r;
     }
 
@@ -315,7 +322,7 @@ ogs_sbi_xact_t *smf_namf_comm_create_n1_n2_message_xact(
     return xact;
 }
 
-void smf_namf_comm_send_n1_n2_message_transfer(
+bool smf_namf_comm_send_n1_n2_message_transfer(
         smf_sess_t *sess, ogs_sbi_stream_t *stream,
         smf_n1_n2_message_transfer_param_t *param)
 {
@@ -330,18 +337,26 @@ void smf_namf_comm_send_n1_n2_message_transfer(
     xact = smf_namf_comm_create_n1_n2_message_xact(sess, stream, param);
     if (!xact) {
         ogs_error("smf_namf_comm_create_n1_n2_message_xact() failed");
-        return;
+        return false;
     }
 
+    /*
+     * A failure to send is reported to the caller instead of asserted.
+     * It can be caused by the network, for example when no AMF can be
+     * discovered, and must not terminate the SMF.
+     */
     r = ogs_sbi_discover_and_send(xact);
     if (r != OGS_OK) {
-        ogs_error("smf_namf_comm_send_n1_n2_message_transfer() failed");
+        ogs_error("smf_namf_comm_send_n1_n2_message_transfer() failed [%d]",
+                r);
         ogs_sbi_xact_remove(xact);
-        ogs_assert(r != OGS_ERROR);
+        return false;
     }
+
+    return true;
 }
 
-void smf_namf_comm_send_n1_n2_pdu_establishment_reject(
+bool smf_namf_comm_send_n1_n2_pdu_establishment_reject(
         smf_sess_t *sess, ogs_sbi_stream_t *stream)
 {
     smf_n1_n2_message_transfer_param_t param;
@@ -352,7 +367,7 @@ void smf_namf_comm_send_n1_n2_pdu_establishment_reject(
         OGS_5GSM_CAUSE_NETWORK_FAILURE);
     ogs_assert(param.n1smbuf);
 
-    smf_namf_comm_send_n1_n2_message_transfer(sess, stream, &param);
+    return smf_namf_comm_send_n1_n2_message_transfer(sess, stream, &param);
 }
 
 void smf_sbi_send_sm_context_created_data(
@@ -908,16 +923,11 @@ static int client_notify_cb(
     return OGS_OK;
 }
 
-int smf_sbi_cleanup_session(
-    smf_sess_t              *sess,
-    ogs_sbi_stream_t        *stream,
-    int                      state,
-    smf_sbi_cleanup_mode_t   mode)
+int smf_sbi_send_policy_and_sdm_cleanup(
+        smf_sess_t *sess, ogs_sbi_stream_t *stream, int state)
 {
     smf_ue_t *smf_ue = NULL;
-    int r = OGS_ERROR;
-
-    ogs_assert(mode);
+    int r;
 
     ogs_assert(sess);
     smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
@@ -925,71 +935,53 @@ int smf_sbi_cleanup_session(
 
     ogs_assert(state);
 
-    switch (mode) {
-    case SMF_SBI_CLEANUP_MODE_POLICY_FIRST:
-        if (PCF_SM_POLICY_ASSOCIATED(sess)) {
-            r = smf_sbi_discover_and_send(
-                OpenAPI_service_name_npcf_smpolicycontrol,
-                NULL,
-                smf_npcf_smpolicycontrol_build_delete,
-                sess, stream, state, NULL);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-        } else if (UDM_SDM_SUBSCRIBED(sess)) {
-            ogs_error("[%s:%d] No PolicyAssociationId. Forcibly remove SESSION",
-                    smf_ue->supi, sess->psi);
-            r = smf_sbi_discover_and_send(
-                OpenAPI_service_name_nudm_sdm,
-                NULL,
-                smf_nudm_sdm_build_subscription_delete,
-                sess, stream, state, NULL);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-        } else {
-            ogs_error("[%s:%d] No UDM Subscription. Forcibly remove SESSION",
-                    smf_ue->supi, sess->psi);
-            r = smf_sbi_discover_and_send(
-                OpenAPI_service_name_nudm_uecm,
-                NULL,
-                smf_nudm_uecm_build_deregistration,
-                sess, stream, state, NULL);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-        }
-        break;
-
-    case SMF_SBI_CLEANUP_MODE_SUBSCRIPTION_FIRST:
-        if (UDM_SDM_SUBSCRIBED(sess)) {
-            r = smf_sbi_discover_and_send(
-                OpenAPI_service_name_nudm_sdm,
-                NULL,
-                smf_nudm_sdm_build_subscription_delete,
-                sess, stream, state, NULL);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-        } else {
-            ogs_error("[%s:%d] No UDM Subscription. Forcibly remove SESSION",
-                    smf_ue->supi, sess->psi);
-            r = smf_sbi_discover_and_send(
-                OpenAPI_service_name_nudm_uecm,
-                NULL,
-                smf_nudm_uecm_build_deregistration,
-                sess, stream, state, NULL);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-        }
-        break;
-
-    case SMF_SBI_CLEANUP_MODE_CONTEXT_ONLY:
+    if (PCF_SM_POLICY_ASSOCIATED(sess)) {
         r = smf_sbi_discover_and_send(
-            OpenAPI_service_name_nudm_uecm,
+            OpenAPI_service_name_npcf_smpolicycontrol,
             NULL,
-            smf_nudm_uecm_build_deregistration,
+            smf_npcf_smpolicycontrol_build_delete,
             sess, stream, state, NULL);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        break;
+        if (r != OGS_OK)
+            ogs_error("[%s:%d] Cannot delete SM policy [state:%d] [%d]",
+                    smf_ue->supi, sess->psi, state, r);
+        return r;
     }
+
+    if (UDM_SDM_SUBSCRIBED(sess)) {
+        r = smf_sbi_discover_and_send(
+            OpenAPI_service_name_nudm_sdm,
+            NULL,
+            smf_nudm_sdm_build_subscription_delete,
+            sess, stream, state, NULL);
+        if (r != OGS_OK)
+            ogs_error("[%s:%d] Cannot unsubscribe from UDM SDM "
+                    "[state:%d] [%d]", smf_ue->supi, sess->psi, state, r);
+        return r;
+    }
+
+    return OGS_DONE;
+}
+
+int smf_sbi_send_uecm_deregistration(
+        smf_sess_t *sess, ogs_sbi_stream_t *stream, int state)
+{
+    smf_ue_t *smf_ue = NULL;
+    int r;
+
+    ogs_assert(sess);
+    smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
+    ogs_assert(smf_ue);
+
+    ogs_assert(state);
+
+    r = smf_sbi_discover_and_send(
+        OpenAPI_service_name_nudm_uecm,
+        NULL,
+        smf_nudm_uecm_build_deregistration,
+        sess, stream, state, NULL);
+    if (r != OGS_OK)
+        ogs_error("[%s:%d] Cannot deregister from UDM UECM "
+                "[state:%d] [%d]", smf_ue->supi, sess->psi, state, r);
 
     return r;
 }

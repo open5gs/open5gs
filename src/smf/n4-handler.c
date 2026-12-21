@@ -624,8 +624,7 @@ void smf_5gc_n4_handle_session_modification_response(
      * 19. V: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 20. H: case OGS_EVENT_SBI_CLIENT:
      * 21. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 22. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 22. H: start_session_release(SMF_UECM_STATE_DEREG_BY_N1N2_HR);
      * 23. H: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
      * 24. V: case OGS_EVENT_SBI_SERVER:
      * 25. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
@@ -673,8 +672,7 @@ void smf_5gc_n4_handle_session_modification_response(
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
      * 7.  H: ogs_sbi_send_http_status_no_content
      * 8.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H: SMF_SESS_CLEAR(sess)
      * 12. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
@@ -705,8 +703,7 @@ void smf_5gc_n4_handle_session_modification_response(
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
      * 7.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
      * 8.  H: ogs_sbi_send_http_status_no_content
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H: SMF_SESS_CLEAR(sess)
      * 12. V: smf_nsmf_handle_release_data_in_hsmf

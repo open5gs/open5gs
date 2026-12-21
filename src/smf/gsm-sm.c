@@ -290,6 +290,156 @@ static void hsmf_update_send_bad_request(
     ogs_free(strerror);
 }
 
+/*
+ * Send the next SBI request of a 5GC session release:
+ *
+ *   1. Delete the SM Policy at the PCF, if associated.
+ *   2. Unsubscribe from UDM SDM, if subscribed.
+ *   3. Deregister from UDM UECM.
+ *
+ * The responses to steps 1 and 2 call this again from
+ * smf_gsm_state_5gc_session_will_deregister. The response to step 3 is
+ * handled in smf_state_operational(), which finishes the release.
+ *
+ * If the request cannot be sent, its response never arrives and the
+ * session would wait forever. smf_sbi_discover_and_send() has already
+ * logged the cause, removed the transaction and answered 'stream' if
+ * present, so notify the peer as the UECM response would have done and
+ * remove the session locally through smf_gsm_state_exception.
+ *
+ * Returns true if the request was sent, and false after the transition
+ * to smf_gsm_state_exception.
+ */
+static bool send_next_session_release_step(ogs_fsm_t *s, smf_sess_t *sess,
+        ogs_sbi_stream_t *stream, int state)
+{
+    smf_ue_t *smf_ue = NULL;
+    int r;
+
+    ogs_assert(s);
+    ogs_assert(sess);
+    smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
+    ogs_assert(smf_ue);
+
+    r = smf_sbi_send_policy_and_sdm_cleanup(sess, stream, state);
+    if (r == OGS_DONE)
+        r = smf_sbi_send_uecm_deregistration(sess, stream, state);
+
+    if (r != OGS_OK) {
+        ogs_error("[%s:%d] Remove the session locally: release request "
+                "not sent [state:%d] [%d]",
+                smf_ue->supi, sess->psi, state, r);
+
+        /*
+         * After the UECM response, smf_state_operational() tells the peer
+         * that a network-requested release is complete. That response
+         * will never arrive, so tell the peer here. Otherwise the AMF or
+         * V-SMF keeps a context for a session that no longer exists.
+         *
+         * SMF_UECM_STATE_DEREG_BY_AMF and SMF_UECM_STATE_DEREG_BY_AMF_HR
+         * need nothing more: the AMF or V-SMF request has already been
+         * answered, with 504 by smf_sbi_discover_and_send() or earlier.
+         */
+        if (state == SMF_UECM_STATE_DEREG_BY_N1N2) {
+            if (smf_sbi_send_sm_context_status_notify(sess) == false)
+                ogs_error("[%s:%d] Cannot send SM context status notify",
+                        smf_ue->supi, sess->psi);
+        } else if (state == SMF_UECM_STATE_DEREG_BY_N1N2_HR) {
+            if (smf_sbi_send_status_notify(sess) == false)
+                ogs_error("[%s:%d] Cannot send status notify to V-SMF",
+                        smf_ue->supi, sess->psi);
+        }
+
+        OGS_FSM_TRAN(s, smf_gsm_state_exception);
+        return false;
+    }
+
+    return true;
+}
+
+/*
+ * Start the SBI part of a 5GC session release and wait for its
+ * responses in smf_gsm_state_5gc_session_will_deregister. If the first
+ * request cannot be sent, send_next_session_release_step() has already
+ * moved to smf_gsm_state_exception instead.
+ */
+static void start_session_release(ogs_fsm_t *s, smf_sess_t *sess,
+        ogs_sbi_stream_t *stream, int state)
+{
+    smf_ue_t *smf_ue = NULL;
+
+    ogs_assert(sess);
+    smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
+    ogs_assert(smf_ue);
+
+    /*
+     * An established 5GC session holds both an SM Policy and an SDM
+     * subscription. Log the missing ones, because the release then
+     * skips them and removes the session with fewer steps.
+     */
+    if (!PCF_SM_POLICY_ASSOCIATED(sess)) {
+        if (UDM_SDM_SUBSCRIBED(sess))
+            ogs_error("[%s:%d] No PolicyAssociationId. "
+                    "Forcibly remove SESSION", smf_ue->supi, sess->psi);
+        else
+            ogs_error("[%s:%d] No UDM Subscription. "
+                    "Forcibly remove SESSION", smf_ue->supi, sess->psi);
+    }
+
+    if (send_next_session_release_step(s, sess, stream, state) == true)
+        OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
+}
+
+/*
+ * Send the next step of the PDU session establishment reject in
+ * smf_gsm_state_5gc_n1_n2_reject:
+ *
+ *   1. Delete the SM Policy at the PCF, if associated.
+ *   2. Unsubscribe from UDM SDM, if subscribed.
+ *   3. Send the PDU Session Establishment Reject to the AMF.
+ *
+ * UECM registration has not been done yet, so there is nothing to
+ * deregister. The responses to steps 1 and 2 call this again.
+ *
+ * If the request of step 1 or 2 cannot be sent, its response never
+ * arrives. Skip the remaining cleanup and send the reject now, so the
+ * UE is still told that the session was not established. The session
+ * is removed after the reject in smf_gsm_state_session_will_release.
+ *
+ * Returns true if a request was sent and its response will arrive.
+ * Returns false if even the reject could not be sent. Nothing is left to
+ * wait for then, so the caller must remove the session.
+ */
+static bool send_next_establishment_reject_step(smf_sess_t *sess)
+{
+    smf_ue_t *smf_ue = NULL;
+    int r;
+
+    ogs_assert(sess);
+    smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
+    ogs_assert(smf_ue);
+
+    r = smf_sbi_send_policy_and_sdm_cleanup(
+            sess, NULL, OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT);
+    if (r == OGS_OK)
+        return true;
+
+    if (r != OGS_DONE)
+        ogs_error("[%s:%d] Skip the remaining cleanup and send "
+                "the establishment reject [%d]",
+                smf_ue->supi, sess->psi, r);
+
+    if (smf_namf_comm_send_n1_n2_pdu_establishment_reject(
+                sess, NULL) == false) {
+        ogs_error("[%s:%d] Remove the session locally: "
+                "establishment reject not sent",
+                smf_ue->supi, sess->psi);
+        return false;
+    }
+
+    return true;
+}
+
 void smf_gsm_state_initial(ogs_fsm_t *s, smf_event_t *e)
 {
     int rv;
@@ -1315,8 +1465,7 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
      * 7.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
      * 8.  H: ogs_sbi_send_http_status_no_content
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H: SMF_SESS_CLEAR(sess)
      * 12. V: smf_nsmf_handle_release_data_in_hsmf
@@ -1570,8 +1719,7 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
      * 20. V: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 21. H: case OGS_EVENT_SBI_CLIENT:
      * 22. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 23. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 23. H: start_session_release(SMF_UECM_STATE_DEREG_BY_N1N2_HR);
      * 24. H: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
      * 25. V: case OGS_EVENT_SBI_SERVER:
      * 26. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
@@ -1596,8 +1744,7 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H*: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
      * 7.  H*: ogs_sbi_send_http_status_no_content
      * 8.  H*: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H: SMF_SESS_CLEAR(sess)
      * 12. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
@@ -1653,8 +1800,7 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H*: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
      * 7.  H*: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
      * 8.  H: ogs_sbi_send_http_status_no_content
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H: SMF_SESS_CLEAR(sess)
      * 12. V*: smf_nsmf_handle_release_data_in_hsmf
@@ -1748,8 +1894,7 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
      * 20. V: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 21. H: case OGS_EVENT_SBI_CLIENT:
      * 22. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 23. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 23. H: start_session_release(SMF_UECM_STATE_DEREG_BY_N1N2_HR);
      * 24. H: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
      * 25. V: case OGS_EVENT_SBI_SERVER:
      * 26. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
@@ -1870,8 +2015,7 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
      * 7.  H: ogs_sbi_send_http_status_no_content
      * 8.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H: SMF_SESS_CLEAR(sess)
      * 12. V*: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
@@ -2657,14 +2801,8 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
                      */
                     ogs_error("Session Released locally");
 
-                    r = smf_sbi_cleanup_session(
-                            sess, NULL,
-                            SMF_UECM_STATE_DEREG_BY_N1N2,
-                            SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-
-                    OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
+                    start_session_release(s, sess, NULL,
+                            SMF_UECM_STATE_DEREG_BY_N1N2);
 
                 } else if (trigger == OGS_PFCP_DELETE_TRIGGER_UE_REQUESTED) {
                     ogs_pkbuf_t *n1smbuf = NULL, *n2smbuf = NULL;
@@ -2699,8 +2837,7 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
      * 20. V: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 21. H: case OGS_EVENT_SBI_CLIENT:
      * 22. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 23. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 23. H: start_session_release(SMF_UECM_STATE_DEREG_BY_N1N2_HR);
      * 24. H: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
      * 25. V: case OGS_EVENT_SBI_SERVER:
      * 26. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
@@ -2753,8 +2890,7 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
      * 20. V: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 21. H: case OGS_EVENT_SBI_CLIENT:
      * 22. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 23. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 23. H: start_session_release(SMF_UECM_STATE_DEREG_BY_N1N2_HR);
      * 24. H: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
      * 25. V: case OGS_EVENT_SBI_SERVER:
      * 26. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
@@ -2853,7 +2989,7 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
                              * was never started.
                              *
                              * Take the local-only cleanup path through
-                             * smf_sbi_cleanup_session(POLICY_FIRST),
+                             * start_session_release(),
                              * which internally dispatches to PCF
                              * SmPolicy delete, UDM SDM unsubscribe, or
                              * UDM UECM deregistration depending on
@@ -2872,15 +3008,8 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
                                     "proceeding with local-only release",
                                     smf_ue->supi, sess->psi);
 
-                            r = smf_sbi_cleanup_session(
-                                    sess, NULL,
-                                    SMF_UECM_STATE_DEREG_BY_N1N2,
-                                    SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                            ogs_expect(r == OGS_OK);
-                            ogs_assert(r != OGS_ERROR);
-
-                            OGS_FSM_TRAN(s,
-                                    smf_gsm_state_5gc_session_will_deregister);
+                            start_session_release(s, sess, NULL,
+                                    SMF_UECM_STATE_DEREG_BY_N1N2);
                             break;
                         }
 
@@ -2926,8 +3055,7 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
      * 7.  H: ogs_sbi_send_http_status_no_content
      * 8.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 9.  H*: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                 SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H*: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H*: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H: SMF_SESS_CLEAR(sess)
      * 12. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
@@ -2935,15 +3063,8 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
      * 14. V: ogs_sbi_send_http_status_no_content
      * 15. V: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
      */
-                        r = smf_sbi_cleanup_session(
-                                sess, NULL,
-                                SMF_UECM_STATE_DEREG_BY_AMF_HR,
-                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
-
-                        OGS_FSM_TRAN(s,
-                                smf_gsm_state_5gc_session_will_deregister);
+                        start_session_release(s, sess, NULL,
+                                SMF_UECM_STATE_DEREG_BY_AMF_HR);
 
                     } else if (HOME_ROUTED_ROAMING_IN_VSMF(sess)) {
 
@@ -2960,8 +3081,7 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
      * 7.  H: ogs_sbi_send_http_status_no_content
      * 8.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H: SMF_SESS_CLEAR(sess)
      * 12. V: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT
@@ -2986,15 +3106,8 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
 
                     } else {
 
-                        r = smf_sbi_cleanup_session(
-                                sess, stream,
-                                SMF_UECM_STATE_DEREG_BY_AMF,
-                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
-
-                        OGS_FSM_TRAN(s,
-                                smf_gsm_state_5gc_session_will_deregister);
+                        start_session_release(s, sess, stream,
+                                SMF_UECM_STATE_DEREG_BY_AMF);
                     }
 
                 } else if (trigger ==
@@ -3019,8 +3132,7 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
      * 7.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
      * 8.  H*: ogs_sbi_send_http_status_no_content
-     * 9.  H*: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                 SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H*: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H*: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H*: SMF_SESS_CLEAR(sess)
      * 12. V: smf_nsmf_handle_release_data_in_hsmf
@@ -3037,15 +3149,8 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
                                     "SBI stream removed [trigger:%d]", trigger);
                         }
 
-                        r = smf_sbi_cleanup_session(
-                                sess, NULL,
-                                SMF_UECM_STATE_DEREG_BY_AMF_HR,
-                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
-
-                        OGS_FSM_TRAN(s,
-                                smf_gsm_state_5gc_session_will_deregister);
+                        start_session_release(s, sess, NULL,
+                                SMF_UECM_STATE_DEREG_BY_AMF_HR);
 
                     } else if (HOME_ROUTED_ROAMING_IN_VSMF(sess)) {
 
@@ -3061,8 +3166,7 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
      * 7.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
      * 8.  H: ogs_sbi_send_http_status_no_content
-     * 9.  H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H: SMF_SESS_CLEAR(sess)
      * 12. V: smf_nsmf_handle_release_data_in_hsmf
@@ -3082,15 +3186,8 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
 
                     } else {
 
-                        r = smf_sbi_cleanup_session(
-                                sess, stream,
-                                SMF_UECM_STATE_DEREG_BY_AMF,
-                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
-
-                        OGS_FSM_TRAN(s,
-                                smf_gsm_state_5gc_session_will_deregister);
+                        start_session_release(s, sess, stream,
+                                SMF_UECM_STATE_DEREG_BY_AMF);
                     }
 
                 } else if (trigger == OGS_PFCP_DELETE_TRIGGER_PCF_INITIATED) {
@@ -3550,8 +3647,6 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
     ogs_sbi_message_t *sbi_message = NULL;
     int service_name_id = OpenAPI_service_name_NULL;
 
-    int r;
-
     ogs_assert(s);
     ogs_assert(e);
 
@@ -3606,8 +3701,7 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
      * 6.  H: e->h.sbi.state = OGS_PFCP_DELETE_TRIGGER_AMF_RELEASE_SM_CONTEXT
      * 7.  H: OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion)
      * 8.  H*: ogs_sbi_send_http_status_no_content
-     * 9.  H*: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_AMF_HR
-     *                                 SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 9.  H*: start_session_release(SMF_UECM_STATE_DEREG_BY_AMF_HR);
      * 10. H*: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 11. H*: SMF_SESS_CLEAR(sess)
      * 12. V: smf_nsmf_handle_release_data_in_hsmf
@@ -3634,15 +3728,8 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
                                 "[PFCP-Delete-Trigger:%d]",
                             smf_ue->supi, sess->psi, e->h.sbi.state);
 
-                        r = smf_sbi_cleanup_session(
-                                sess, stream,
-                                SMF_UECM_STATE_DEREG_BY_AMF,
-                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
-
-                        OGS_FSM_TRAN(s,
-                                smf_gsm_state_5gc_session_will_deregister);
+                        start_session_release(s, sess, stream,
+                                SMF_UECM_STATE_DEREG_BY_AMF);
                     }
                     break;
                 DEFAULT
@@ -3699,8 +3786,7 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
      * 20. V: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 21. H: case OGS_EVENT_SBI_CLIENT:
      * 22. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 23. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 23. H: start_session_release(SMF_UECM_STATE_DEREG_BY_N1N2_HR);
      * 24. H: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
      * 25. V*: case OGS_EVENT_SBI_SERVER:
      * 26. V*: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
@@ -3708,16 +3794,20 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
      *         smf_sbi_send_sm_context_status_notify
      * 28. V*: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
      */
-                    ogs_assert(true ==
-                            ogs_sbi_send_http_status_no_content(stream));
+                    /* The release continues even if H-SMF is not answered. */
+                    if (ogs_sbi_send_http_status_no_content(stream) == false)
+                        ogs_error("[%s:%d] Cannot send 204 to H-SMF",
+                                smf_ue->supi, sess->psi);
 
                     sess->resource_status = OpenAPI_resource_status_RELEASED;
                     if (sess->n1_released == true &&
                         sess->n2_released == true &&
                         sess->resource_status ==
                             OpenAPI_resource_status_RELEASED) {
-                        ogs_assert(true ==
-                                smf_sbi_send_sm_context_status_notify(sess));
+                        if (smf_sbi_send_sm_context_status_notify(sess) ==
+                                false)
+                            ogs_error("[%s:%d] Cannot send SM context "
+                                    "status notify", smf_ue->supi, sess->psi);
                         OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
                     }
                 END
@@ -3850,8 +3940,7 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
      * 20. V: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 21. H*: case OGS_EVENT_SBI_CLIENT:
      * 22. H*: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 23. H*: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                 SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 23. H*: start_session_release(SMF_UECM_STATE_DEREG_BY_N1N2_HR);
      * 24. H: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
      * 25. V: case OGS_EVENT_SBI_SERVER:
      * 26. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
@@ -3859,15 +3948,8 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
      *        smf_sbi_send_sm_context_status_notify
      * 28. V: OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
      */
-                        r = smf_sbi_cleanup_session(
-                                sess, NULL,
-                                SMF_UECM_STATE_DEREG_BY_N1N2_HR,
-                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
-
-                        OGS_FSM_TRAN(s,
-                                smf_gsm_state_5gc_session_will_deregister);
+                        start_session_release(s, sess, NULL,
+                                SMF_UECM_STATE_DEREG_BY_N1N2_HR);
                         break;
                     DEFAULT
                         ogs_error("[%s:%d] Invalid resource name [%s]",
@@ -3909,13 +3991,8 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
                     sbi_message->N1N2MessageTransferRspData &&
                     sbi_message->N1N2MessageTransferRspData->cause ==
                         OpenAPI_n1_n2_message_transfer_cause_N1_MSG_NOT_TRANSFERRED) {
-                    r = smf_sbi_cleanup_session(sess, NULL,
-                            SMF_UECM_STATE_DEREG_BY_N1N2,
-                            SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-
-                    OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
+                    start_session_release(s, sess, NULL,
+                            SMF_UECM_STATE_DEREG_BY_N1N2);
                     break;
                 }
 
@@ -3953,11 +4030,8 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
 
                     UDM_SDM_CLEAR(sess);
 
-                    r = smf_sbi_cleanup_session(
-                            sess, stream, e->h.sbi.state,
-                            SMF_SBI_CLEANUP_MODE_CONTEXT_ONLY);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    send_next_session_release_step(s, sess, stream,
+                            e->h.sbi.state);
 
                     break;
 
@@ -4035,7 +4109,10 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
                 ngap_state == SMF_NGAP_STATE_DELETE_TRIGGER_PCF_INITIATED ||
                 ngap_state == SMF_NGAP_STATE_DELETE_TRIGGER_SMF_INITIATED) {
 
-                ogs_assert(true == ogs_sbi_send_http_status_no_content(stream));
+                /* The release continues even if the AMF cannot be answered. */
+                if (ogs_sbi_send_http_status_no_content(stream) == false)
+                    ogs_error("[%s:%d] Cannot send 204 to AMF",
+                            smf_ue->supi, sess->psi);
 
     /*
      * UE-requested PDU Session Release
@@ -4066,8 +4143,7 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
      * 20. V*: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 21. H: case OGS_EVENT_SBI_CLIENT:
      * 22. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 23. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 23. H: start_session_release(SMF_UECM_STATE_DEREG_BY_N1N2_HR);
      * 24. H: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
      * 25. V: case OGS_EVENT_SBI_SERVER:
      * 26. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
@@ -4086,9 +4162,10 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
                                     sess->vsmf_to_hsmf_release_stream_id);
 
                     if (vsmf_to_hsmf_release_stream) {
-                        ogs_assert(true ==
-                                ogs_sbi_send_http_status_no_content(
-                                    vsmf_to_hsmf_release_stream));
+                        if (ogs_sbi_send_http_status_no_content(
+                                vsmf_to_hsmf_release_stream) == false)
+                            ogs_error("[%s:%d] Cannot send 204 to H-SMF",
+                                    smf_ue->supi, sess->psi);
                         sess->vsmf_to_hsmf_release_stream_id =
                             OGS_INVALID_POOL_ID;
                     }
@@ -4097,21 +4174,16 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
                         sess->n2_released == true &&
                         sess->resource_status ==
                             OpenAPI_resource_status_RELEASED) {
-                        ogs_assert(true ==
-                                smf_sbi_send_sm_context_status_notify(sess));
+                        if (smf_sbi_send_sm_context_status_notify(sess) ==
+                                false)
+                            ogs_error("[%s:%d] Cannot send SM context "
+                                    "status notify", smf_ue->supi, sess->psi);
                         OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
                     }
                 } else if (sess->n1_released == true &&
                            sess->n2_released == true) {
-                    r = smf_sbi_cleanup_session(
-                            sess, NULL,
-                            SMF_UECM_STATE_DEREG_BY_N1N2,
-                            SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-
-                    OGS_FSM_TRAN(s,
-                            smf_gsm_state_5gc_session_will_deregister);
+                    start_session_release(s, sess, NULL,
+                            SMF_UECM_STATE_DEREG_BY_N1N2);
                 }
             } else {
                 ogs_fatal("Invalid state [%d]", ngap_state);
@@ -4139,7 +4211,10 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
 
         switch (nas_message->gsm.h.message_type) {
         case OGS_NAS_5GS_PDU_SESSION_RELEASE_COMPLETE:
-            ogs_assert(true == ogs_sbi_send_http_status_no_content(stream));
+            /* The release continues even if the AMF cannot be answered. */
+            if (ogs_sbi_send_http_status_no_content(stream) == false)
+                ogs_error("[%s:%d] Cannot send 204 to AMF",
+                        smf_ue->supi, sess->psi);
 
     /*
      * UE-requested PDU Session Release
@@ -4170,8 +4245,7 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
      * 20. V*: OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
      * 21. H: case OGS_EVENT_SBI_CLIENT:
      * 22. H: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
-     * 23. H: smf_sbi_cleanup_session(SMF_UECM_STATE_DEREG_BY_N1N2_HR
-     *                                SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
+     * 23. H: start_session_release(SMF_UECM_STATE_DEREG_BY_N1N2_HR);
      * 24. H: smf_sbi_send_status_notify+SMF_SESS_CLEAR(sess)
      * 25. V: case OGS_EVENT_SBI_SERVER:
      * 26. V: CASE(OGS_SBI_RESOURCE_NAME_VSMF_PDU_SESSIONS)
@@ -4189,28 +4263,24 @@ void smf_gsm_state_wait_5gc_n1_n2_release(ogs_fsm_t *s, smf_event_t *e)
                                 sess->vsmf_to_hsmf_release_stream_id);
 
                 if (vsmf_to_hsmf_release_stream) {
-                    ogs_assert(true ==
-                            ogs_sbi_send_http_status_no_content(
-                                vsmf_to_hsmf_release_stream));
+                    if (ogs_sbi_send_http_status_no_content(
+                            vsmf_to_hsmf_release_stream) == false)
+                        ogs_error("[%s:%d] Cannot send 204 to H-SMF",
+                                smf_ue->supi, sess->psi);
                     sess->vsmf_to_hsmf_release_stream_id = OGS_INVALID_POOL_ID;
                 }
 
                 if (sess->n1_released == true &&
                     sess->n2_released == true &&
                     sess->resource_status == OpenAPI_resource_status_RELEASED) {
-                    ogs_assert(true ==
-                            smf_sbi_send_sm_context_status_notify(sess));
+                    if (smf_sbi_send_sm_context_status_notify(sess) == false)
+                        ogs_error("[%s:%d] Cannot send SM context "
+                                "status notify", smf_ue->supi, sess->psi);
                     OGS_FSM_TRAN(s, smf_gsm_state_session_will_release);
                 }
             } else if (sess->n1_released == true && sess->n2_released == true) {
-                r = smf_sbi_cleanup_session(
-                        sess, NULL,
-                        SMF_UECM_STATE_DEREG_BY_N1N2,
-                        SMF_SBI_CLEANUP_MODE_POLICY_FIRST);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
-
-                OGS_FSM_TRAN(s, smf_gsm_state_5gc_session_will_deregister);
+                start_session_release(s, sess, NULL,
+                        SMF_UECM_STATE_DEREG_BY_N1N2);
             }
 
             break;
@@ -4239,7 +4309,6 @@ void smf_gsm_state_5gc_n1_n2_reject(ogs_fsm_t *s, smf_event_t *e)
     smf_sess_t *sess = NULL;
     ogs_sbi_message_t *sbi_message = NULL;
     int service_name_id = OpenAPI_service_name_NULL;
-    int r;
 
     ogs_assert(s);
     ogs_assert(e);
@@ -4254,27 +4323,25 @@ void smf_gsm_state_5gc_n1_n2_reject(ogs_fsm_t *s, smf_event_t *e)
         /*
          * Tear down in order: SM Policy -> UDM SDM subscription -> Reject.
          * UECM registration is not done yet at this point.
+         *
+         * The SM Policy delete reports the UE location and time zone
+         * from nsmf_param, so set them before the first step.
          */
         if (PCF_SM_POLICY_ASSOCIATED(sess)) {
             memset(&sess->nsmf_param, 0, sizeof(sess->nsmf_param));
 
             sess->nsmf_param.ue_location = true;
             sess->nsmf_param.ue_timezone = true;
+        }
 
-            r = smf_sbi_discover_and_send(
-                    OpenAPI_service_name_npcf_smpolicycontrol, NULL,
-                    smf_npcf_smpolicycontrol_build_delete,
-                    sess, NULL,
-                    OGS_PFCP_DELETE_TRIGGER_AMF_UPDATE_SM_CONTEXT, NULL);
-            ogs_expect(r == OGS_OK);
-        } else if (UDM_SDM_SUBSCRIBED(sess)) {
-            r = smf_sbi_discover_and_send(
-                    OpenAPI_service_name_nudm_sdm, NULL,
-                    smf_nudm_sdm_build_subscription_delete,
-                    sess, NULL, 0, NULL);
-            ogs_expect(r == OGS_OK);
-        } else {
-            smf_namf_comm_send_n1_n2_pdu_establishment_reject(sess, NULL);
+        if (send_next_establishment_reject_step(sess) == false) {
+            /*
+             * Do not use OGS_FSM_TRAN here. ogs_fsm_dispatch() runs the
+             * entry of only one new state per event, so the entry of
+             * smf_gsm_state_exception would never run and the session
+             * would stay. Remove it here as that entry would.
+             */
+            SMF_SESS_CLEAR(sess);
         }
         break;
     case OGS_FSM_EXIT_SIG:
@@ -4314,16 +4381,8 @@ void smf_gsm_state_5gc_n1_n2_reject(ogs_fsm_t *s, smf_event_t *e)
                                sessions. */
                         }
 
-                        if (UDM_SDM_SUBSCRIBED(sess)) {
-                            r = smf_sbi_discover_and_send(
-                                    OpenAPI_service_name_nudm_sdm, NULL,
-                                    smf_nudm_sdm_build_subscription_delete,
-                                    sess, NULL, 0, NULL);
-                            ogs_expect(r == OGS_OK);
-                        } else {
-                            smf_namf_comm_send_n1_n2_pdu_establishment_reject(
-                                    sess, NULL);
-                        }
+                        if (send_next_establishment_reject_step(sess) == false)
+                            OGS_FSM_TRAN(s, smf_gsm_state_exception);
                         break;
                     DEFAULT
                         ogs_error("[%s:%d] Unknown resource name [%s]",
@@ -4357,8 +4416,8 @@ void smf_gsm_state_5gc_n1_n2_reject(ogs_fsm_t *s, smf_event_t *e)
                        sessions. */
                 }
 
-                smf_namf_comm_send_n1_n2_pdu_establishment_reject(
-                        sess, NULL);
+                if (send_next_establishment_reject_step(sess) == false)
+                    OGS_FSM_TRAN(s, smf_gsm_state_exception);
                 break;
 
             DEFAULT
@@ -4416,8 +4475,6 @@ void smf_gsm_state_5gc_session_will_deregister(ogs_fsm_t *s, smf_event_t *e)
     ogs_pool_id_t stream_id = OGS_INVALID_POOL_ID;
     ogs_sbi_message_t *sbi_message = NULL;
     int service_name_id = OpenAPI_service_name_NULL;
-
-    int r;
 
     ogs_assert(s);
     ogs_assert(e);
@@ -4575,11 +4632,13 @@ void smf_gsm_state_5gc_session_will_deregister(ogs_fsm_t *s, smf_event_t *e)
                                sessions. */
                         }
 
-                        r = smf_sbi_cleanup_session(
-                                sess, stream, e->h.sbi.state,
-                                SMF_SBI_CLEANUP_MODE_SUBSCRIPTION_FIRST);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
+                        if (!UDM_SDM_SUBSCRIBED(sess))
+                            ogs_error("[%s:%d] No UDM Subscription. "
+                                    "Forcibly remove SESSION",
+                                    smf_ue->supi, sess->psi);
+
+                        send_next_session_release_step(s, sess, stream,
+                                e->h.sbi.state);
 
                         break;
 
@@ -4626,11 +4685,8 @@ void smf_gsm_state_5gc_session_will_deregister(ogs_fsm_t *s, smf_event_t *e)
 
                     UDM_SDM_CLEAR(sess);
 
-                    r = smf_sbi_cleanup_session(
-                            sess, stream, e->h.sbi.state,
-                            SMF_SBI_CLEANUP_MODE_CONTEXT_ONLY);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    send_next_session_release_step(s, sess, stream,
+                            e->h.sbi.state);
 
                     break;
 
