@@ -204,6 +204,15 @@ int ogs_app_global_conf_prepare(void);
 int ogs_app_parse_global_conf(ogs_yaml_iter_t *parent);
 int ogs_app_parse_local_conf(const char *local);
 
+/*
+ * Parse <local>.time.<name>.duration, a whole decimal number of
+ * milliseconds within min_msec..max_msec. On failure, log the reason and
+ * leave *duration unchanged.
+ */
+int ogs_app_parse_duration_msec(ogs_time_t *duration,
+        const char *local, const char *name, const char *v,
+        uint64_t min_msec, uint64_t max_msec);
+
 /* Parse lowercase allow/reject; a NULL value defaults to allow.
  * Leave the output unchanged on an invalid value. */
 int ogs_app_parse_eir_action(

@@ -23,12 +23,40 @@
 #include "nsmf-handler.h"
 
 /*
+ * Return true if s_nssai equals one of the first 'num' entries of 'list'.
+ *
+ * This is the only place that decides whether two slices are the same,
+ * so that both duplicate checks of POST /plmns use one rule:
+ * - is_duplicate_slice() against the slices already stored in amf_self()
+ * - a slice repeated within the same request, which is built in a local
+ *   array first and so cannot be seen by is_duplicate_slice()
+ *
+ * SST and SD must both be equal. An omitted SD is stored as
+ * OGS_S_NSSAI_NO_SD_VALUE, so it equals an explicit "ffffff".
+ */
+static bool is_slice_in_list(const ogs_s_nssai_t *s_nssai,
+        const ogs_s_nssai_t *list, int num)
+{
+    int i;
+
+    ogs_assert(s_nssai);
+    ogs_assert(list);
+
+    for (i = 0; i < num; i++) {
+        if (list[i].sst == s_nssai->sst && list[i].sd.v == s_nssai->sd.v)
+            return true;
+    }
+
+    return false;
+}
+
+/*
  * Returns true if duplicate found, false otherwise
  * Note: Multiple PLMNs can exist, but PLMN + SST + SD combinations must be unique
  */
 static bool is_duplicate_slice(const ogs_plmn_id_t *plmn_id, const ogs_s_nssai_t *s_nssai)
 {
-    int i, k;
+    int i;
 
     ogs_assert(plmn_id);
     ogs_assert(s_nssai);
@@ -41,14 +69,10 @@ static bool is_duplicate_slice(const ogs_plmn_id_t *plmn_id, const ogs_s_nssai_t
             continue;
 
         /* Same PLMN found, check all its S-NSSAIs */
-        for (k = 0; k < amf_self()->plmn_support[i].num_of_s_nssai; k++) {
-            ogs_s_nssai_t *existing = &amf_self()->plmn_support[i].s_nssai[k];
-
-            /* Check if SST and SD match */
-            if (existing->sst == s_nssai->sst && existing->sd.v == s_nssai->sd.v) {
-                return true;  /* Duplicate found */
-            }
-        }
+        if (is_slice_in_list(s_nssai,
+                    amf_self()->plmn_support[i].s_nssai,
+                    amf_self()->plmn_support[i].num_of_s_nssai))
+            return true;  /* Duplicate found */
     }
 
     return false;  /* No duplicate */
@@ -723,12 +747,22 @@ bool namf_oam_handle_plmns_post(
         return false;
     }
 
-    /* Check for duplicate PLMN + S-NSSAI combinations before adding */
+    /*
+     * Build every S-NSSAI of the request in s_nssai[] first, and reject the
+     * request on the first invalid or duplicate slice. Nothing in
+     * amf_self() is changed until all slices have been validated, so a
+     * rejected request leaves the configuration as it was. num_slices was
+     * checked above to fit in this array.
+     */
+    ogs_s_nssai_t s_nssai[OGS_MAX_NUM_OF_SLICE];
+
+    memset(s_nssai, 0, sizeof(s_nssai));
+
     for (i = 0; i < num_slices; i++) {
         cJSON *slice_obj = cJSON_GetArrayItem(s_nssai_array, i);
         cJSON *sst_obj = cJSON_GetObjectItem(slice_obj, "sst");
         cJSON *sd_obj = cJSON_GetObjectItem(slice_obj, "sd");
-        ogs_s_nssai_t temp_nssai;
+        ogs_s_nssai_t *nssai = &s_nssai[i];
         char plmn_id_str[OGS_PLMNIDSTRLEN];
 
         if (!sst_obj || !cJSON_IsNumber(sst_obj)) {
@@ -740,35 +774,77 @@ bool namf_oam_handle_plmns_post(
             return false;
         }
 
-        temp_nssai.sst = (uint8_t)sst_obj->valueint;
+        nssai->sst = (uint8_t)sst_obj->valueint;
 
-        if (sd_obj && cJSON_IsString(sd_obj)) {
-            temp_nssai.sd.v = strtoul(sd_obj->valuestring, NULL, 16);
-        } else {
-            temp_nssai.sd.v = OGS_S_NSSAI_NO_SD_VALUE;
+        /*
+         * SD is optional, but when present it must be a string of hex
+         * digits that fits in 24 bits. strtoul() was used before, which
+         * turned "zz" into SD 0 and "1000001" into a value that did not
+         * fit the 24-bit field, so a slice other than the requested one
+         * was added.
+         */
+        nssai->sd.v = OGS_S_NSSAI_NO_SD_VALUE;
+        if (sd_obj) {
+            if (!cJSON_IsString(sd_obj)) {
+                ogs_error("[OAM] Slice %d: 'sd' is not a string", i);
+                cJSON_Delete(root);
+                ogs_assert(true == ogs_sbi_server_send_error(
+                    stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
+                    message, "Slice 'sd' must be a hex string", NULL, NULL));
+                return false;
+            }
+            if (ogs_uint24_from_string_hexadecimal(
+                        &nssai->sd, sd_obj->valuestring) == false) {
+                ogs_error("[OAM] Slice %d: invalid 'sd' [%s]",
+                        i, sd_obj->valuestring);
+                /* Send before cJSON_Delete(), which frees valuestring */
+                ogs_assert(true == ogs_sbi_server_send_error(
+                    stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
+                    message, "Slice 'sd' must be a 24-bit hex value",
+                    sd_obj->valuestring, NULL));
+                cJSON_Delete(root);
+                return false;
+            }
+        }
+
+        /*
+         * A slice repeated within this request is an invalid request,
+         * whatever the current configuration is, so answer 400 like the
+         * other format errors above. 409 below is kept for a slice that
+         * conflicts with the configuration already stored.
+         */
+        if (is_slice_in_list(nssai, s_nssai, i)) {
+            ogs_error("[OAM] Slice %d repeats an earlier slice in the "
+                    "request: SST=%d, SD=0x%06x",
+                    i, nssai->sst, (unsigned int)nssai->sd.v);
+            cJSON_Delete(root);
+            ogs_assert(true == ogs_sbi_server_send_error(
+                stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
+                message, "Duplicate slice in request", NULL, NULL));
+            return false;
         }
 
         /* Check if this PLMN + S-NSSAI combination already exists */
-        if (is_duplicate_slice(&plmn_id, &temp_nssai)) {
+        if (is_duplicate_slice(&plmn_id, nssai)) {
             char *sd_str = NULL;
             char *error_msg = NULL;
 
             ogs_plmn_id_to_string(&plmn_id, plmn_id_str);
 
-            if (temp_nssai.sd.v != OGS_S_NSSAI_NO_SD_VALUE) {
-                sd_str = ogs_s_nssai_sd_to_string(temp_nssai.sd);
+            if (nssai->sd.v != OGS_S_NSSAI_NO_SD_VALUE) {
+                sd_str = ogs_s_nssai_sd_to_string(nssai->sd);
                 ogs_error("[OAM] Duplicate slice: PLMN=%s, SST=%d, SD=%s",
-                    plmn_id_str, temp_nssai.sst, sd_str);
+                    plmn_id_str, nssai->sst, sd_str);
 
                 error_msg = ogs_msprintf("Slice already exists: PLMN=%s, SST=%d, SD=%s",
-                    plmn_id_str, temp_nssai.sst, sd_str);
+                    plmn_id_str, nssai->sst, sd_str);
                 ogs_free(sd_str);
             } else {
                 ogs_error("[OAM] Duplicate slice: PLMN=%s, SST=%d (no SD)",
-                    plmn_id_str, temp_nssai.sst);
+                    plmn_id_str, nssai->sst);
 
                 error_msg = ogs_msprintf("Slice already exists: PLMN=%s, SST=%d",
-                    plmn_id_str, temp_nssai.sst);
+                    plmn_id_str, nssai->sst);
             }
 
             cJSON_Delete(root);
@@ -782,33 +858,14 @@ bool namf_oam_handle_plmns_post(
         }
     }
 
-    /* Add new PLMN entry */
+    /* All slices are valid: add the new PLMN entry */
     int plmn_idx = amf_self()->num_of_plmn_support;
 
     memcpy(&amf_self()->plmn_support[plmn_idx].plmn_id,
            &plmn_id, sizeof(ogs_plmn_id_t));
-
-    amf_self()->plmn_support[plmn_idx].num_of_s_nssai = 0;
-
-    for (i = 0; i < num_slices; i++) {
-        cJSON *slice_obj = cJSON_GetArrayItem(s_nssai_array, i);
-        cJSON *sst_obj = cJSON_GetObjectItem(slice_obj, "sst");
-        cJSON *sd_obj = cJSON_GetObjectItem(slice_obj, "sd");
-
-        uint8_t sst = (uint8_t)sst_obj->valueint;
-        amf_self()->plmn_support[plmn_idx].s_nssai[i].sst = sst;
-
-        /* SD is optional */
-        if (sd_obj && cJSON_IsString(sd_obj)) {
-            ogs_uint24_t sd;
-            sd.v = strtoul(sd_obj->valuestring, NULL, 16);
-            amf_self()->plmn_support[plmn_idx].s_nssai[i].sd = sd;
-        } else {
-            amf_self()->plmn_support[plmn_idx].s_nssai[i].sd.v = OGS_S_NSSAI_NO_SD_VALUE;
-        }
-
-        amf_self()->plmn_support[plmn_idx].num_of_s_nssai++;
-    }
+    memcpy(amf_self()->plmn_support[plmn_idx].s_nssai,
+           s_nssai, sizeof(ogs_s_nssai_t) * num_slices);
+    amf_self()->plmn_support[plmn_idx].num_of_s_nssai = num_slices;
 
     /* Increment PLMN counter */
     amf_self()->num_of_plmn_support++;

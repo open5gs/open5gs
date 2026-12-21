@@ -240,8 +240,21 @@ af_sess_t *af_sess_find(uint32_t index)
 
 af_sess_t *af_sess_find_by_af_app_session_id(char *af_app_session_id)
 {
+    uint32_t index;
+
     ogs_assert(af_app_session_id);
-    return af_sess_find(atoll(af_app_session_id));
+
+    /*
+     * The ID is the pool index printed with "%d", as in the NFs fixed by
+     * Issues #5343. atoll() also matched "17tail" or "017" to session 17.
+     */
+    if (ogs_sbi_resource_index_from_string(
+                &index, af_app_session_id) == false) {
+        ogs_error("Invalid AF App Session ID [%s]", af_app_session_id);
+        return NULL;
+    }
+
+    return af_sess_find(index);
 }
 
 void af_sess_associate_pcf_client(af_sess_t *sess)

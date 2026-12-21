@@ -416,6 +416,44 @@ int ogs_app_parse_global_conf(ogs_yaml_iter_t *parent)
     return OGS_OK;
 }
 
+/*
+ * Read a time.<name>.duration value, which is given in milliseconds,
+ * into *duration.
+ *
+ * The value must be a whole decimal number within min_msec..max_msec.
+ * atoll() was used before, which read "100ms" as 100, accepted "-1" as
+ * a negative duration and turned "abc" into 0.
+ *
+ * Returns OGS_OK and stores the duration on success. On failure, logs
+ * the reason and returns OGS_ERROR without changing *duration.
+ */
+int ogs_app_parse_duration_msec(ogs_time_t *duration,
+        const char *local, const char *name, const char *v,
+        uint64_t min_msec, uint64_t max_msec)
+{
+    uint64_t msec = 0;
+
+    ogs_assert(duration);
+
+    if (ogs_uint64_from_string_decimal(&msec, v) == false) {
+        ogs_error("Invalid %s.time.%s.duration `%s` in '%s': "
+                "expected a whole number of milliseconds",
+                local, name, v ? v : "NULL", ogs_app()->file);
+        return OGS_ERROR;
+    }
+
+    if (msec < min_msec || msec > max_msec) {
+        ogs_error("Invalid %s.time.%s.duration `%s` in '%s': "
+                "expected an integer from %llu to %llu milliseconds",
+                local, name, v, ogs_app()->file,
+                (unsigned long long)min_msec, (unsigned long long)max_msec);
+        return OGS_ERROR;
+    }
+
+    *duration = ogs_time_from_msec(msec);
+    return OGS_OK;
+}
+
 static void regenerate_all_timer_duration(void)
 {
     ogs_assert(local_conf.time.message.duration);
@@ -733,14 +771,28 @@ int ogs_app_parse_local_conf(const char *local)
                                 if (!strcmp(msg_key, "duration")) {
                                     const char *v =
                                         ogs_yaml_iter_value(&msg_iter);
-                                    if (!v) {
-                                        ogs_error(
-                                            "Cannot read %s.time.message.duration",
-                                                local);
+
+                                    /*
+                                     * Zero is rejected because every
+                                     * message timer is derived from this
+                                     * value and must not be zero.
+                                     *
+                                     * The value is sent as a signed int of
+                                     * milliseconds in the SBI
+                                     * Max-Rsp-Time header, and timers
+                                     * derived from it add one second
+                                     * before epoll_wait() takes them as
+                                     * int milliseconds. Leave room for
+                                     * that second below INT32_MAX.
+                                     */
+                                    if (ogs_app_parse_duration_msec(
+                                            &local_conf.time.message.duration,
+                                            local, "message", v,
+                                            1, INT32_MAX - 1000) != OGS_OK) {
+                                        ogs_error("Cannot configure "
+                                                "%s.time.message", local);
                                         return OGS_ERROR;
                                     }
-                                    local_conf.time.message.duration =
-                                        ogs_time_from_msec(atoll(v));
                                     regenerate_all_timer_duration();
                                 } else
                                     ogs_warn("unknown key `%s`", msg_key);
@@ -761,14 +813,22 @@ int ogs_app_parse_local_conf(const char *local)
                                 if (!strcmp(msg_key, "duration")) {
                                     const char *v =
                                         ogs_yaml_iter_value(&msg_iter);
-                                    if (!v) {
-                                        ogs_error(
-                                            "Cannot read %s.time.handover.duration",
-                                                local);
+
+                                    /*
+                                     * Zero is allowed: the UE Context
+                                     * Release Command after a handover is
+                                     * then sent without delay. The timer
+                                     * is passed to epoll_wait() as int
+                                     * milliseconds.
+                                     */
+                                    if (ogs_app_parse_duration_msec(
+                                            &local_conf.time.handover.duration,
+                                            local, "handover", v,
+                                            0, INT32_MAX) != OGS_OK) {
+                                        ogs_error("Cannot configure "
+                                                "%s.time.handover", local);
                                         return OGS_ERROR;
                                     }
-                                    local_conf.time.handover.duration =
-                                        ogs_time_from_msec(atoll(v));
                                 } else
                                     ogs_warn("unknown key `%s`", msg_key);
                             }

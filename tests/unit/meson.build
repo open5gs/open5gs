@@ -41,6 +41,7 @@ testunit_unit_sources = files('''
     amf-supi-test.c
     amf-config-update-test.c
     eir-config-test.c
+    duration-config-test.c
     pcc-rule-config-test.c
     ipfw-test.c
     pfcp-rule-test.c

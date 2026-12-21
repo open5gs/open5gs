@@ -77,15 +77,48 @@ static OGS_POOL(metrics_server_pool, ogs_metrics_server_t);
 static int ogs_metrics_context_server_start(ogs_metrics_server_t *server);
 static int ogs_metrics_context_server_stop(ogs_metrics_server_t *server);
 
+/*
+ * Read an optional non-negative integer query parameter such as page or
+ * page_size.
+ *
+ * Returns default_val when the parameter is absent or empty, and also
+ * when it is not a whole decimal number below SIZE_MAX; an invalid value
+ * is logged.
+ *
+ * The info endpoints document "page=-1" as "no paging", and the MME, AMF
+ * and SMF handlers take page == SIZE_MAX as that request. strtoull() was
+ * used before and made this work only by accident: it reads "-1" (and any
+ * other negative number) as a huge positive value. Recognize "page=-1"
+ * explicitly and reject SIZE_MAX itself, so that only "-1" disables
+ * paging and no ordinary number is mistaken for it.
+ */
 static size_t get_query_size_t(struct MHD_Connection *connection,
                                const char *key, size_t default_val)
 {
-    const char *val = MHD_lookup_connection_value(connection, MHD_GET_ARGUMENT_KIND, key);
-    if (!val || !*val) return default_val;
-    char *end = NULL;
-    unsigned long long v = strtoull(val, &end, 10);
-    if (end == val || *end != '\0') return default_val;
-    return (size_t)v;
+    const char *val = MHD_lookup_connection_value(
+            connection, MHD_GET_ARGUMENT_KIND, key);
+    uint64_t number = 0;
+
+    if (!val || !*val)
+        return default_val;
+
+    if (!strcmp(key, "page") && !strcmp(val, "-1"))
+        return SIZE_MAX;
+
+    if (ogs_uint64_from_string_decimal(&number, val) == false) {
+        ogs_error("Invalid %s [%s]: using default %zu",
+                key, val, default_val);
+        return default_val;
+    }
+
+    /* Also rejects values that do not fit in a 32-bit size_t */
+    if (number >= SIZE_MAX) {
+        ogs_error("%s [%s] is out of range: using default %zu",
+                key, val, default_val);
+        return default_val;
+    }
+
+    return (size_t)number;
 }
 
 void ogs_metrics_server_init(ogs_metrics_context_t *ctx)
