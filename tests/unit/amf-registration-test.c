@@ -147,6 +147,29 @@ static int registration_release(ran_ue_t *ran, amf_ue_t *ue,
     }
     return f->local_sbi_error;
 }
+/*
+ * Test copies of the de-registration cleanup helpers of sbi-path.c,
+ * used by gmm-handler.c, gmm-sm.c and nsmf-handler.c in this test. They
+ * check the same state in the same order, but send through
+ * registration_send() like the code they replaced. The real helpers are
+ * compiled below as registration_real_cleanup() and
+ * registration_real_policy_delete(), like the other sbi-path.c functions,
+ * so that they are not defined both here and in libamf.
+ */
+static int registration_policy_delete(amf_ue_t *ue, int state)
+{
+    if (!PCF_AM_POLICY_ASSOCIATED(ue))
+        return OGS_DONE;
+    return registration_send(OpenAPI_service_name_npcf_am_policy_control,
+            NULL, amf_npcf_am_policy_control_build_delete, ue, state, NULL);
+}
+static int registration_cleanup(amf_ue_t *ue, int state)
+{
+    if (!UDM_SDM_SUBSCRIBED(ue))
+        return registration_policy_delete(ue, state);
+    return registration_send(OpenAPI_service_name_nudm_sdm,
+            NULL, amf_nudm_sdm_build_subscription_delete, ue, state, NULL);
+}
 static int registration_reject(amf_ue_t *ue)
 { f->rejects++; return OGS_OK; }
 static int registration_gmm_reject(ran_ue_t *ran, amf_ue_t *ue,
@@ -226,6 +249,8 @@ static void registration_cause(uint8_t cause,
 #define amf_ue_sbi_discover_and_send registration_send
 #define amf_ue_sbi_discover_and_send_eir registration_eir
 #define amf_sbi_send_release_all_sessions registration_release
+#define amf_sbi_send_de_registration_cleanup registration_cleanup
+#define amf_sbi_send_am_policy_delete registration_policy_delete
 #define nas_5gs_send_authentication_reject registration_reject
 #define nas_5gs_send_registration_reject registration_gmm_reject
 #define nas_5gs_send_gmm_reject registration_gmm_reject
@@ -305,6 +330,10 @@ void gmm_state_exception(ogs_fsm_t *s, amf_event_t *e);
 #define amf_sbi_send_release_session registration_real_release_session
 #undef amf_sbi_send_release_all_sessions
 #define amf_sbi_send_release_all_sessions registration_real_release_all
+#undef amf_sbi_send_de_registration_cleanup
+#define amf_sbi_send_de_registration_cleanup registration_real_cleanup
+#undef amf_sbi_send_am_policy_delete
+#define amf_sbi_send_am_policy_delete registration_real_policy_delete
 #define amf_sbi_send_n1_n2_failure_notify registration_failure_notify
 #define amf_ue_have_session_release_pending registration_ue_release_pending
 #define amf_sess_have_session_release_pending registration_sess_release_pending
@@ -330,6 +359,10 @@ static int registration_fsm_send(OpenAPI_service_name_e service,
 #define amf_ue_sbi_discover_and_send registration_fsm_send
 #undef amf_sbi_send_release_all_sessions
 #define amf_sbi_send_release_all_sessions registration_release
+#undef amf_sbi_send_de_registration_cleanup
+#define amf_sbi_send_de_registration_cleanup registration_cleanup
+#undef amf_sbi_send_am_policy_delete
+#define amf_sbi_send_am_policy_delete registration_policy_delete
 #undef amf_ue_sbi_discover_and_send_eir
 #define amf_ue_sbi_discover_and_send_eir registration_eir
 #define amf_nnrf_handle_nf_discover registration_nf_discover

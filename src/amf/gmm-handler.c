@@ -1007,28 +1007,16 @@ int gmm_handle_deregistration_request(amf_ue_t *amf_ue,
      * If none is pending and no request was started, continue here. */
     if (!AMF_SESSION_RELEASE_PENDING(amf_ue) &&
         amf_sess_xact_count(amf_ue) == xact_count) {
-        if (UDM_SDM_SUBSCRIBED(amf_ue)) {
-            r = amf_ue_sbi_discover_and_send(
-                    OpenAPI_service_name_nudm_sdm, NULL,
-                    amf_nudm_sdm_build_subscription_delete,
-                    amf_ue, state, NULL);
-            if (r != OGS_OK)
-                ogs_error("[UE:%d] Cannot delete UDM SDM subscription "
-                        "during deregistration [%d]", amf_ue->id, r);
-        } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-            r = amf_ue_sbi_discover_and_send(
-                    OpenAPI_service_name_npcf_am_policy_control,
-                    NULL,
-                    amf_npcf_am_policy_control_build_delete,
-                    amf_ue, state, NULL);
-            if (r != OGS_OK)
-                ogs_error("[UE:%d] Cannot delete PCF AM policy association "
-                        "during deregistration [%d]", amf_ue->id, r);
-        } else {
+        r = amf_sbi_send_de_registration_cleanup(amf_ue, state);
+        if (r == OGS_DONE) {
+            /* Nothing left to clean up: finish the de-registration */
             r = nas_5gs_send_de_registration_accept(amf_ue);
             if (r != OGS_OK)
                 ogs_error("[UE:%d] nas_5gs_send_de_registration_accept() "
                         "failed [%d]", amf_ue->id, r);
+        } else if (r != OGS_OK) {
+            ogs_error("[UE:%d] Cannot continue UE-initiated "
+                    "de-registration cleanup [%d]", amf_ue->id, r);
         }
     }
 

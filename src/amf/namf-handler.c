@@ -765,24 +765,11 @@ int amf_namf_callback_handle_dereg_notify(
         ogs_assert_if_reached();
     }
 
-    if (UDM_SDM_SUBSCRIBED(amf_ue)) {
-        r = amf_ue_sbi_discover_and_send(
-                OpenAPI_service_name_nudm_sdm, NULL,
-                amf_nudm_sdm_build_subscription_delete,
-                amf_ue, state, NULL);
-        if (r != OGS_OK)
-            ogs_error("[%s] Cannot send UDM SDM unsubscribe [%d]",
-                    amf_ue->supi, r);
-    } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-        r = amf_ue_sbi_discover_and_send(
-                OpenAPI_service_name_npcf_am_policy_control,
-                NULL,
-                amf_npcf_am_policy_control_build_delete,
-                amf_ue, state, NULL);
-        if (r != OGS_OK)
-            ogs_error("[%s] Cannot send AM policy association delete [%d]",
-                    amf_ue->supi, r);
-    }
+    /* OGS_DONE: nothing to clean up, nothing more to do here */
+    r = amf_sbi_send_de_registration_cleanup(amf_ue, state);
+    if (r != OGS_OK && r != OGS_DONE)
+        ogs_error("[%s] Cannot start de-registration cleanup [%d]",
+                amf_ue->supi, r);
 
 cleanup:
     memset(&sendmsg, 0, sizeof(sendmsg));
@@ -1133,24 +1120,11 @@ int amf_namf_callback_handle_sdm_data_change_notify(
 
             state = AMF_NETWORK_INITIATED_EXPLICIT_DE_REGISTERED;
 
-            if (UDM_SDM_SUBSCRIBED(amf_ue)) {
-                r = amf_ue_sbi_discover_and_send(
-                        OpenAPI_service_name_nudm_sdm, NULL,
-                        amf_nudm_sdm_build_subscription_delete,
-                        amf_ue, state, NULL);
-                if (r != OGS_OK)
-                    ogs_error("[%s] Cannot send UDM SDM unsubscribe [%d]",
-                            amf_ue->supi, r);
-            } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                r = amf_ue_sbi_discover_and_send(
-                        OpenAPI_service_name_npcf_am_policy_control,
-                        NULL,
-                        amf_npcf_am_policy_control_build_delete,
-                        amf_ue, state, NULL);
-                if (r != OGS_OK)
-                    ogs_error("[%s] Cannot send AM policy association delete [%d]",
-                            amf_ue->supi, r);
-            }
+            /* OGS_DONE: nothing to clean up, nothing more to do here */
+            r = amf_sbi_send_de_registration_cleanup(amf_ue, state);
+            if (r != OGS_OK && r != OGS_DONE)
+                ogs_error("[%s] Cannot start de-registration cleanup [%d]",
+                        amf_ue->supi, r);
 
         } else if (ambr_changed) {
             ogs_pkbuf_t *ngapbuf;

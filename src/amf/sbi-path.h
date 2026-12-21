@@ -144,6 +144,9 @@ int amf_sbi_send_release_session(
 void amf_sbi_cancel_registration_session_release(amf_ue_t *amf_ue);
 void amf_sbi_fail_registration_session_release(
         amf_ue_t *amf_ue, ran_ue_t *ran_ue, int status);
+int amf_sbi_send_am_policy_delete(amf_ue_t *amf_ue, int state);
+int amf_sbi_send_de_registration_cleanup(amf_ue_t *amf_ue, int state);
+
 int amf_sbi_send_release_all_sessions(
         ran_ue_t *ran_ue, amf_ue_t *amf_ue, int state, void *data);
 

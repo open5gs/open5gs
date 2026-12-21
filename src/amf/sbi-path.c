@@ -1035,6 +1035,77 @@ void amf_sbi_fail_registration_session_release(
     ogs_assert(r != OGS_ERROR);
 }
 
+/*
+ * Delete the PCF AM policy association as a step of a de-registration.
+ *
+ * Returns OGS_OK if the DELETE was sent; its response, handled in
+ * gmm-sm.c with the same 'state', continues the procedure.
+ * Returns OGS_DONE if there is no association to delete; the caller then
+ * finishes its own procedure (for example, sends Deregistration Accept).
+ * Returns the error of amf_ue_sbi_discover_and_send() if the DELETE could
+ * not be sent.
+ */
+int amf_sbi_send_am_policy_delete(amf_ue_t *amf_ue, int state)
+{
+    int r;
+
+    ogs_assert(amf_ue);
+
+    if (!PCF_AM_POLICY_ASSOCIATED(amf_ue))
+        return OGS_DONE;
+
+    ogs_debug("[%s] Delete PCF AM policy association [state:%d]",
+            amf_ue->supi, state);
+    r = amf_ue_sbi_discover_and_send(
+            OpenAPI_service_name_npcf_am_policy_control, NULL,
+            amf_npcf_am_policy_control_build_delete,
+            amf_ue, state, NULL);
+    if (r != OGS_OK)
+        ogs_error("[%s] Cannot delete PCF AM policy association "
+                "[state:%d] [%d]", amf_ue->supi, state, r);
+
+    return r;
+}
+
+/*
+ * Send the next request that removes what a de-registration must clean
+ * up, in the order every de-registration procedure uses:
+ *
+ *   1. UDM SDM unsubscribe
+ *   2. PCF AM policy association delete
+ *
+ * Only one request is sent per call. Its response, handled in gmm-sm.c
+ * with the same 'state', clears what it removed and calls the next step.
+ *
+ * Returns OGS_OK if a request was sent.
+ * Returns OGS_DONE if nothing is left; the caller then finishes its own
+ * procedure (for example, sends Deregistration Accept for a UE-initiated
+ * de-registration, or does nothing more for a network-initiated one).
+ * Returns the error of amf_ue_sbi_discover_and_send() if a request could
+ * not be sent.
+ */
+int amf_sbi_send_de_registration_cleanup(amf_ue_t *amf_ue, int state)
+{
+    int r;
+
+    ogs_assert(amf_ue);
+
+    if (!UDM_SDM_SUBSCRIBED(amf_ue))
+        return amf_sbi_send_am_policy_delete(amf_ue, state);
+
+    ogs_debug("[%s] Unsubscribe from UDM SDM [state:%d]",
+            amf_ue->supi, state);
+    r = amf_ue_sbi_discover_and_send(
+            OpenAPI_service_name_nudm_sdm, NULL,
+            amf_nudm_sdm_build_subscription_delete,
+            amf_ue, state, NULL);
+    if (r != OGS_OK)
+        ogs_error("[%s] Cannot unsubscribe from UDM SDM [state:%d] [%d]",
+                amf_ue->supi, state, r);
+
+    return r;
+}
+
 int amf_sbi_send_release_all_sessions(
         ran_ue_t *ran_ue, amf_ue_t *amf_ue, int state, void *data)
 {

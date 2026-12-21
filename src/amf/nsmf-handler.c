@@ -1548,35 +1548,19 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                      * 5. UEContextReleaseCommand
                      * 6. UEContextReleaseComplete
                      */
-                    if (UDM_SDM_SUBSCRIBED(amf_ue)) {
-                        ogs_info("[%s] UDM_SDM_SUCSCRIBED "
-                                "in de_registered",
+                    r = amf_sbi_send_de_registration_cleanup(amf_ue, state);
+                    if (r == OGS_DONE) {
+                        ogs_info("[%s] Deregistration Accept in de_registered",
                                 amf_ue->supi);
-                        r = amf_ue_sbi_discover_and_send(
-                                OpenAPI_service_name_nudm_sdm, NULL,
-                                amf_nudm_sdm_build_subscription_delete,
-                                amf_ue, state, NULL);
-                        if (r != OGS_OK)
-                            ogs_error("[%s] Cannot unsubscribe from UDM SDM updates [%d]",
-                                    amf_ue->supi, r);
-                        return r;
-                    } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                        ogs_info("[%s] PCF_AM_POLICY_ASSOCIATED "
-                                "in de_registered", amf_ue->supi);
-                        r = amf_ue_sbi_discover_and_send(
-                                OpenAPI_service_name_npcf_am_policy_control,
-                                NULL,
-                                amf_npcf_am_policy_control_build_delete,
-                                amf_ue, state, NULL);
-                        if (r != OGS_OK)
-                            ogs_error("[%s] Cannot delete PCF AM policy association [%d]",
-                                    amf_ue->supi, r);
-                        return r;
-                    } else {
-                        ogs_info("[%s] Deregistration Accept in de_registered", amf_ue->supi);
                         r = nas_5gs_send_de_registration_accept(amf_ue);
                         ogs_expect(r == OGS_OK);
                         ogs_assert(r != OGS_ERROR);
+                    } else {
+                        if (r != OGS_OK)
+                            ogs_error("[%s] Cannot continue UE-initiated "
+                                    "de-registration in de_registered [%d]",
+                                    amf_ue->supi, r);
+                        return r;
                     }
 
                 } else if (OGS_FSM_CHECK(&amf_ue->sm,
@@ -1607,8 +1591,37 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                         state == AMF_NETWORK_INITIATED_EXPLICIT_DE_REGISTERED) {
 
                 if (OGS_FSM_CHECK(&amf_ue->sm, gmm_state_de_registered)) {
-                    ogs_fatal("Release SM Context in de-registered");
-                    ogs_assert_if_reached();
+    /*
+     * [Issue #5272]
+     * The GMM state can reach de-registered while this release is
+     * pending, for example:
+     *
+     * 1. UDM de-registration notify starts an explicit
+     *    de-registration and sends Release SM Context (state 3).
+     * 2. Before the SMF answers, the UE sends its own Deregistration
+     *    Request. The UE-initiated procedure completes and moves the
+     *    GMM state to de-registered.
+     * 3. The late Release SM Context response arrives here.
+     *
+     * gmm_state_de_registered() also carries the remaining steps of a
+     * network-initiated de-registration (the UDM SDM and PCF AM policy
+     * responses), as an implicit de-registration started in that state
+     * does. So continue the procedure exactly as in registered instead
+     * of aborting the AMF. Whatever the UE-initiated procedure has
+     * already removed is skipped by
+     * amf_sbi_send_de_registration_cleanup().
+     */
+                    ogs_warn("[%s] Release SM Context in de-registered",
+                            amf_ue->supi);
+                    /* OGS_DONE: nothing left, nothing more to do here */
+                    r = amf_sbi_send_de_registration_cleanup(amf_ue, state);
+                    if (r == OGS_DONE)
+                        return OGS_OK;
+                    if (r != OGS_OK)
+                        ogs_error("[%s] Cannot continue network-initiated "
+                                "de-registration in de-registered [%d]",
+                                amf_ue->supi, r);
+                    return r;
                 } else if (OGS_FSM_CHECK(&amf_ue->sm,
                             gmm_state_authentication)) {
                     ogs_error("[%s] Ignore network-initiated de-registration"
@@ -1639,26 +1652,15 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                      * 6. UEContextReleaseCommand
                      * 7. UEContextReleaseComplete
                      */
-                    if (UDM_SDM_SUBSCRIBED(amf_ue)) {
-                        r = amf_ue_sbi_discover_and_send(
-                                OpenAPI_service_name_nudm_sdm, NULL,
-                                amf_nudm_sdm_build_subscription_delete,
-                                amf_ue, state, NULL);
-                        if (r != OGS_OK)
-                            ogs_error("[%s] Cannot unsubscribe from UDM SDM updates [%d]",
-                                    amf_ue->supi, r);
-                        return r;
-                    } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                        r = amf_ue_sbi_discover_and_send(
-                                OpenAPI_service_name_npcf_am_policy_control,
-                                NULL,
-                                amf_npcf_am_policy_control_build_delete,
-                                amf_ue, state, NULL);
-                        if (r != OGS_OK)
-                            ogs_error("[%s] Cannot delete PCF AM policy association [%d]",
-                                    amf_ue->supi, r);
-                        return r;
-                    }
+                    /* OGS_DONE: nothing left, nothing more to do here */
+                    r = amf_sbi_send_de_registration_cleanup(amf_ue, state);
+                    if (r == OGS_DONE)
+                        return OGS_OK;
+                    if (r != OGS_OK)
+                        ogs_error("[%s] Cannot continue network-initiated "
+                                "de-registration in registered [%d]",
+                                amf_ue->supi, r);
+                    return r;
 
                 } else if (OGS_FSM_CHECK(&amf_ue->sm, gmm_state_exception)) {
                     ogs_fatal("Release SM Context in exception");
@@ -1681,29 +1683,17 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                      * 6. UEContextReleaseCommand
                      * 7. UEContextReleaseComplete
                      */
-                    if (UDM_SDM_SUBSCRIBED(amf_ue)) {
-                        r = amf_ue_sbi_discover_and_send(
-                                OpenAPI_service_name_nudm_sdm, NULL,
-                                amf_nudm_sdm_build_subscription_delete,
-                                amf_ue, state, NULL);
-                        if (r != OGS_OK)
-                            ogs_error("[%s] Cannot unsubscribe from UDM SDM updates [%d]",
-                                    amf_ue->supi, r);
-                        return r;
-                    } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                        r = amf_ue_sbi_discover_and_send(
-                                OpenAPI_service_name_npcf_am_policy_control,
-                                NULL,
-                                amf_npcf_am_policy_control_build_delete,
-                                amf_ue, state, NULL);
-                        if (r != OGS_OK)
-                            ogs_error("[%s] Cannot delete PCF AM policy association [%d]",
-                                    amf_ue->supi, r);
-                        return r;
-                    } else {
+                    r = amf_sbi_send_de_registration_cleanup(amf_ue, state);
+                    if (r == OGS_DONE) {
                         r = nas_5gs_send_de_registration_accept(amf_ue);
                         ogs_expect(r == OGS_OK);
                         ogs_assert(r != OGS_ERROR);
+                    } else {
+                        if (r != OGS_OK)
+                            ogs_error("[%s] Cannot continue de-registration "
+                                    "after PDU session release [%d]",
+                                    amf_ue->supi, r);
+                        return r;
                     }
                 } else if (OGS_FSM_CHECK(&amf_ue->sm,
                             gmm_state_authentication)) {

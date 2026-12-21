@@ -254,23 +254,11 @@ void gmm_state_de_registered(ogs_fsm_t *s, amf_event_t *e)
 
             state = AMF_NETWORK_INITIATED_IMPLICIT_DE_REGISTERED;
 
-            if (UDM_SDM_SUBSCRIBED(amf_ue)) {
-                r = amf_ue_sbi_discover_and_send(
-                        OpenAPI_service_name_nudm_sdm, NULL,
-                        amf_nudm_sdm_build_subscription_delete,
-                        amf_ue, state, NULL);
-                if (r != OGS_OK)
-                    ogs_error("[UE:%d] Cannot unsubscribe from UDM SDM [%d]",
-                            amf_ue->id, r);
-            } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                r = amf_ue_sbi_discover_and_send(
-                    OpenAPI_service_name_npcf_am_policy_control, NULL,
-                    amf_npcf_am_policy_control_build_delete,
-                    amf_ue, state, NULL);
-                if (r != OGS_OK)
-                    ogs_error("[UE:%d] Cannot delete PCF AM policy association [%d]",
-                            amf_ue->id, r);
-            }
+            /* OGS_DONE: nothing to clean up, nothing more to do here */
+            r = amf_sbi_send_de_registration_cleanup(amf_ue, state);
+            if (r != OGS_OK && r != OGS_DONE)
+                ogs_error("[UE:%d] Cannot start implicit de-registration "
+                        "cleanup [%d]", amf_ue->id, r);
             break;
 
         default:
@@ -370,19 +358,14 @@ void gmm_state_de_registered(ogs_fsm_t *s, amf_event_t *e)
                     if (state == AMF_RELEASE_SM_CONTEXT_NO_STATE ||
                         state == AMF_UE_INITIATED_DE_REGISTERED) {
 
-                        if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                            r = amf_ue_sbi_discover_and_send(
-                                    OpenAPI_service_name_npcf_am_policy_control,
-                                    NULL,
-                                    amf_npcf_am_policy_control_build_delete,
-                                    amf_ue, state, NULL);
-                            if (r != OGS_OK)
-                                ogs_error("[UE:%d] Cannot delete PCF AM policy association [%d]",
-                                        amf_ue->id, r);
-                        } else {
+                        r = amf_sbi_send_am_policy_delete(amf_ue, state);
+                        if (r == OGS_DONE) {
                             r = nas_5gs_send_de_registration_accept(amf_ue);
                             ogs_expect(r == OGS_OK);
                             ogs_assert(r != OGS_ERROR);
+                        } else if (r != OGS_OK) {
+                            ogs_error("[UE:%d] Cannot continue de-registration "
+                                    "after AUSF DELETE [%d]", amf_ue->id, r);
                         }
 
                     } else if (state ==
@@ -652,19 +635,19 @@ void gmm_state_de_registered(ogs_fsm_t *s, amf_event_t *e)
                                 if (r != OGS_OK)
                                     ogs_error("[UE:%d] Cannot delete AUSF "
                                             "authentication context [%d]", amf_ue->id, r);
-                            } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                                r = amf_ue_sbi_discover_and_send(
-                                        OpenAPI_service_name_npcf_am_policy_control,
-                                        NULL,
-                                        amf_npcf_am_policy_control_build_delete,
-                                        amf_ue, state, NULL);
-                                if (r != OGS_OK)
-                                    ogs_error("[UE:%d] Cannot delete PCF "
-                                            "AM policy association [%d]", amf_ue->id, r);
                             } else {
-                                r = nas_5gs_send_de_registration_accept(amf_ue);
-                                ogs_expect(r == OGS_OK);
-                                ogs_assert(r != OGS_ERROR);
+                                r = amf_sbi_send_am_policy_delete(
+                                        amf_ue, state);
+                                if (r == OGS_DONE) {
+                                    r = nas_5gs_send_de_registration_accept(
+                                            amf_ue);
+                                    ogs_expect(r == OGS_OK);
+                                    ogs_assert(r != OGS_ERROR);
+                                } else if (r != OGS_OK) {
+                                    ogs_error("[UE:%d] Cannot continue "
+                                            "de-registration after UDM UECM "
+                                            "[%d]", amf_ue->id, r);
+                                }
                             }
                         } else if (state ==
                                 AMF_NETWORK_INITIATED_IMPLICIT_DE_REGISTERED ||
@@ -1122,23 +1105,11 @@ void gmm_state_registered(ogs_fsm_t *s, amf_event_t *e)
 
             state = AMF_NETWORK_INITIATED_IMPLICIT_DE_REGISTERED;
 
-            if (UDM_SDM_SUBSCRIBED(amf_ue)) {
-                r = amf_ue_sbi_discover_and_send(
-                        OpenAPI_service_name_nudm_sdm, NULL,
-                        amf_nudm_sdm_build_subscription_delete,
-                        amf_ue, state, NULL);
-                if (r != OGS_OK)
-                    ogs_error("[UE:%d] Cannot unsubscribe from UDM SDM [%d]",
-                            amf_ue->id, r);
-            } else if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                r = amf_ue_sbi_discover_and_send(
-                    OpenAPI_service_name_npcf_am_policy_control, NULL,
-                    amf_npcf_am_policy_control_build_delete,
-                    amf_ue, state, NULL);
-                if (r != OGS_OK)
-                    ogs_error("[UE:%d] Cannot delete PCF AM policy association [%d]",
-                            amf_ue->id, r);
-            }
+            /* OGS_DONE: nothing to clean up, nothing more to do here */
+            r = amf_sbi_send_de_registration_cleanup(amf_ue, state);
+            if (r != OGS_OK && r != OGS_DONE)
+                ogs_error("[UE:%d] Cannot start implicit de-registration "
+                        "cleanup [%d]", amf_ue->id, r);
             break;
 
         default:
@@ -1237,19 +1208,14 @@ void gmm_state_registered(ogs_fsm_t *s, amf_event_t *e)
                     if (state == AMF_RELEASE_SM_CONTEXT_NO_STATE ||
                         state == AMF_UE_INITIATED_DE_REGISTERED) {
 
-                        if (PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                            r = amf_ue_sbi_discover_and_send(
-                                    OpenAPI_service_name_npcf_am_policy_control,
-                                    NULL,
-                                    amf_npcf_am_policy_control_build_delete,
-                                    amf_ue, state, NULL);
-                            if (r != OGS_OK)
-                                ogs_error("[UE:%d] Cannot delete PCF AM policy association [%d]",
-                                        amf_ue->id, r);
-                        } else {
+                        r = amf_sbi_send_am_policy_delete(amf_ue, state);
+                        if (r == OGS_DONE) {
                             r = nas_5gs_send_de_registration_accept(amf_ue);
                             ogs_expect(r == OGS_OK);
                             ogs_assert(r != OGS_ERROR);
+                        } else if (r != OGS_OK) {
+                            ogs_error("[UE:%d] Cannot continue de-registration "
+                                    "after AUSF DELETE [%d]", amf_ue->id, r);
                         }
 
                     } else if (state ==
