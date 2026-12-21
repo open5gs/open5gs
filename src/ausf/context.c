@@ -232,8 +232,16 @@ ausf_ue_t *ausf_ue_find_by_suci_or_supi(char *suci_or_supi)
 
 ausf_ue_t *ausf_ue_find_by_ctx_id(char *ctx_id)
 {
+    uint32_t index;
+
     ogs_assert(ctx_id);
-    return ogs_pool_find(&ausf_ue_pool, atoll(ctx_id));
+
+    if (ogs_sbi_resource_index_from_string(&index, ctx_id) == false) {
+        ogs_error("Invalid AUSF Context ID [%s]", ctx_id);
+        return NULL;
+    }
+
+    return ogs_pool_find(&ausf_ue_pool, index);
 }
 
 ausf_ue_t *ausf_ue_find_by_id(ogs_pool_id_t id)

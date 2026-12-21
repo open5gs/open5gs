@@ -685,8 +685,16 @@ pcf_ue_am_t *pcf_ue_am_find_by_supi(char *supi)
 
 pcf_ue_am_t *pcf_ue_am_find_by_association_id(char *association_id)
 {
+    uint32_t index;
+
     ogs_assert(association_id);
-    return ogs_pool_find(&pcf_ue_am_pool, atoll(association_id));
+
+    if (ogs_sbi_resource_index_from_string(&index, association_id) == false) {
+        ogs_error("Invalid AM Policy Association ID [%s]", association_id);
+        return NULL;
+    }
+
+    return ogs_pool_find(&pcf_ue_am_pool, index);
 }
 
 pcf_ue_sm_t *pcf_ue_sm_add(char *supi)
@@ -745,8 +753,16 @@ pcf_ue_sm_t *pcf_ue_sm_find_by_supi(char *supi)
 
 pcf_ue_sm_t *pcf_ue_sm_find_by_association_id(char *association_id)
 {
+    uint32_t index;
+
     ogs_assert(association_id);
-    return ogs_pool_find(&pcf_ue_sm_pool, atoll(association_id));
+
+    if (ogs_sbi_resource_index_from_string(&index, association_id) == false) {
+        ogs_error("Invalid SM Policy Association ID [%s]", association_id);
+        return NULL;
+    }
+
+    return ogs_pool_find(&pcf_ue_sm_pool, index);
 }
 
 pcf_sess_t *pcf_sess_add(pcf_ue_sm_t *pcf_ue_sm, uint8_t psi)
@@ -956,8 +972,16 @@ pcf_sess_t *pcf_sess_find(uint32_t index)
 
 pcf_sess_t *pcf_sess_find_by_sm_policy_id(char *sm_policy_id)
 {
+    uint32_t index;
+
     ogs_assert(sm_policy_id);
-    return pcf_sess_find(atoll(sm_policy_id));
+
+    if (ogs_sbi_resource_index_from_string(&index, sm_policy_id) == false) {
+        ogs_error("Invalid SM Policy ID [%s]", sm_policy_id);
+        return NULL;
+    }
+
+    return pcf_sess_find(index);
 }
 
 pcf_sess_t *pcf_sess_find_by_psi(pcf_ue_sm_t *pcf_ue_sm, uint8_t psi)
@@ -1138,8 +1162,16 @@ pcf_app_t *pcf_app_find(uint32_t index)
 
 pcf_app_t *pcf_app_find_by_app_session_id(char *app_session_id)
 {
+    uint32_t index;
+
     ogs_assert(app_session_id);
-    return pcf_app_find(atoll(app_session_id));
+
+    if (ogs_sbi_resource_index_from_string(&index, app_session_id) == false) {
+        ogs_error("Invalid App Session ID [%s]", app_session_id);
+        return NULL;
+    }
+
+    return pcf_app_find(index);
 }
 
 int pcf_instance_get_load(void)

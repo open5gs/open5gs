@@ -69,6 +69,8 @@ bool ogs_sbi_getaddr_from_uri(
         char *uri);
 bool ogs_sbi_getpath_from_uri(char **path, const char *uri);
 
+bool ogs_sbi_resource_index_from_string(uint32_t *index, const char *str);
+
 char *ogs_sbi_client_resolve(
         OpenAPI_uri_scheme_e scheme,
         char *fqdn, uint16_t fqdn_port,

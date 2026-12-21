@@ -671,6 +671,65 @@ bool ogs_sbi_getpath_from_uri(char **path, const char *uri)
     return true;
 }
 
+/*
+ * Convert an SBI resource ID taken from a request URI path into the
+ * pool index it was created from.
+ *
+ * NFs build resource IDs such as bindingId, smPolicyId, smContextRef or
+ * the UDM/AUSF context ID with ogs_msprintf("%d", ogs_pool_index(...)),
+ * so a valid ID is always a positive decimal integer without a sign,
+ * leading zeros or any other character.
+ *
+ * atoll() must not be used here. It skips leading whitespace, accepts
+ * a sign and stops at the first non-digit, and the callers then truncate
+ * its long long result to uint32_t. As a result "17tail", " 17", "+17",
+ * "017" and "4294967313" (2^32 + 17) would all find the context
+ * whose real ID is "17" (Issues #5343).
+ *
+ * Returns true and stores the index only if the whole string is such an
+ * ID within 1..OGS_MAX_POOL_ID. Otherwise returns false and leaves
+ * *index unchanged; the caller should treat the resource as not found.
+ */
+bool ogs_sbi_resource_index_from_string(uint32_t *index, const char *str)
+{
+    const char *p = NULL;
+    uint64_t value = 0;
+
+    ogs_assert(index);
+    ogs_assert(str);
+
+    /* An empty string, a sign, whitespace or a leading zero is rejected */
+    if (str[0] < '1' || str[0] > '9') {
+        ogs_error("Resource ID does not start with 1-9 [%s]", str);
+        return false;
+    }
+
+    /*
+     * Compare characters explicitly instead of using isdigit(),
+     * which depends on the locale.
+     */
+    for (p = str; *p; p++) {
+        if (*p < '0' || *p > '9') {
+            ogs_error("Resource ID has a non-digit character [%s]", str);
+            return false;
+        }
+
+        value = value * 10 + (uint64_t)(*p - '0');
+
+        /*
+         * Check on every digit so that a very long string can never
+         * overflow 'value' before it is rejected.
+         */
+        if (value > OGS_MAX_POOL_ID) {
+            ogs_error("Resource ID is out of range [%s]", str);
+            return false;
+        }
+    }
+
+    *index = (uint32_t)value;
+    return true;
+}
+
 char *ogs_sbi_client_resolve(
         OpenAPI_uri_scheme_e scheme,
         char *fqdn, uint16_t fqdn_port,

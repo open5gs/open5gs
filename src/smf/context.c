@@ -2515,10 +2515,17 @@ smf_sess_t *smf_sess_find_by_charging_id(uint32_t charging_id)
 /* A replaced context is kept only to complete its outstanding N4 Delete. */
 static smf_sess_t *find_by_sbi_ref(const char *ref)
 {
+    uint32_t index;
     smf_sess_t *sess;
 
     ogs_assert(ref);
-    sess = smf_sess_find(atoll(ref));
+
+    if (ogs_sbi_resource_index_from_string(&index, ref) == false) {
+        ogs_error("Invalid SM Context or PDU Session Reference [%s]", ref);
+        return NULL;
+    }
+
+    sess = smf_sess_find(index);
     return sess && sess->replacement_create ? NULL : sess;
 }
 

@@ -1360,6 +1360,67 @@ static void sbi_message_test14(abts_case *tc, void *data)
 }
 
 /*
+ * Issue #5343: a resource ID must match the entire decimal representation
+ * emitted by the NF. In particular, atoll() accepted a numeric prefix and
+ * narrowing 2^32 + 17 to uint32_t could select the same slot as "17".
+ *
+ * The parser checks the representable range. Whether a particular pool
+ * contains an object at the resulting index is a separate lookup decision.
+ */
+static void sbi_resource_index_test(abts_case *tc, void *data)
+{
+    static const char *invalid[] = {
+        "", "0", "00", "017", "+17", "-17", " 17", "17 ", "17\n",
+        "17tail", "1a7", "abc", "17.0", "0x11",
+        "4294967313",          /* 2^32 + 17 */
+        "18446744073709551633" /* 2^64 + 17 */
+    };
+    int id = ogs_log_get_domain_id("sbi");
+    ogs_log_level_e level = ogs_log_get_domain_level(id);
+    char limit[32], above_limit[32];
+    uint32_t index = 0;
+    size_t i;
+    bool ok;
+
+    ogs_snprintf(limit, sizeof(limit), "%u", (unsigned)OGS_MAX_POOL_ID);
+    ogs_snprintf(above_limit, sizeof(above_limit), "%u",
+            (unsigned)OGS_MAX_POOL_ID + 1U);
+
+    ABTS_TRUE(tc, ogs_sbi_resource_index_from_string(&index, "1"));
+    ABTS_INT_EQUAL(tc, 1, index);
+    ABTS_TRUE(tc, ogs_sbi_resource_index_from_string(&index, "17"));
+    ABTS_INT_EQUAL(tc, 17, index);
+    ABTS_TRUE(tc, ogs_sbi_resource_index_from_string(&index, limit));
+    ABTS_INT_EQUAL(tc, OGS_MAX_POOL_ID, index);
+
+    /*
+     * Seed the output with a value distinct from both zero and the prefix
+     * 17. A failed conversion must neither clear it nor publish a partial
+     * result. Silence only the expected SBI errors during each call.
+     */
+    index = 42;
+    ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+    ok = ogs_sbi_resource_index_from_string(&index, above_limit);
+    ogs_log_set_domain_level(id, level);
+    ABTS_TRUE(tc, !ok);
+    ABTS_INT_EQUAL(tc, 42, index);
+
+    for (i = 0; i < OGS_ARRAY_SIZE(invalid); i++) {
+        char reason[128];
+
+        index = 42;
+        ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+        ok = ogs_sbi_resource_index_from_string(&index, invalid[i]);
+        ogs_log_set_domain_level(id, level);
+
+        ogs_snprintf(reason, sizeof(reason),
+                "Invalid resource ID case %u returned %d with index %u",
+                (unsigned)i, (int)ok, (unsigned)index);
+        ABTS_ASSERT(tc, reason, !ok && index == 42);
+    }
+}
+
+/*
  * Issue #5327: a BitRate from another NF must be validated, and a value
  * that does not fit in the NGAP BitRate must be capped.
  */
@@ -1467,6 +1528,7 @@ abts_suite *test_sbi_message(abts_suite *suite)
     abts_run_test(suite, sbi_message_test12, NULL);
     abts_run_test(suite, sbi_message_test13, NULL);
     abts_run_test(suite, sbi_message_test14, NULL);
+    abts_run_test(suite, sbi_resource_index_test, NULL);
     abts_run_test(suite, sbi_bitrate_test, NULL);
 
     return suite;

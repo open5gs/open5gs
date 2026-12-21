@@ -323,8 +323,16 @@ bsf_sess_t *bsf_sess_find_by_snssai_and_dnn(ogs_s_nssai_t *s_nssai, char *dnn)
 
 bsf_sess_t *bsf_sess_find_by_binding_id(char *binding_id)
 {
+    uint32_t index;
+
     ogs_assert(binding_id);
-    return bsf_sess_find(atoll(binding_id));
+
+    if (ogs_sbi_resource_index_from_string(&index, binding_id) == false) {
+        ogs_error("Invalid Binding ID [%s]", binding_id);
+        return NULL;
+    }
+
+    return bsf_sess_find(index);
 }
 
 bsf_sess_t *bsf_sess_find_by_ipv4addr(
