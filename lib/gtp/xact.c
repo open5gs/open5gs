@@ -36,6 +36,8 @@ static OGS_POOL(pool, ogs_gtp_xact_t);
 static ogs_gtp_xact_t *ogs_gtp_xact_remote_create(ogs_gtp_node_t *gnode, uint8_t gtp_version, uint32_t sqn);
 static ogs_gtp_xact_stage_t ogs_gtp2_xact_get_stage(uint8_t type, uint32_t xid);
 static ogs_gtp_xact_stage_t ogs_gtp1_xact_get_stage(uint8_t type, uint32_t xid);
+static bool ogs_gtp2_xact_response_matches_request(
+        uint8_t request_type, uint8_t response_type);
 static int ogs_gtp_xact_delete(ogs_gtp_xact_t *xact);
 static int ogs_gtp_xact_update_rx(ogs_gtp_xact_t *xact, uint8_t type);
 
@@ -588,6 +590,33 @@ static int ogs_gtp_xact_update_rx(ogs_gtp_xact_t *xact, uint8_t type)
                 ogs_error("invalid step[%d]", xact->step);
                 return OGS_ERROR;
             }
+
+            /*
+             * Issue #5346: the transaction was found by its sequence
+             * number only. A response of another message type does not
+             * answer the request we sent in step 0 (for example, an
+             * Update Bearer Response to a Create Bearer Request). If it
+             * were accepted, the application would dispatch it by its
+             * message type to a handler that does not match the
+             * transaction state and could abort the process.
+             *
+             * Discard it and keep the transaction: T3-RESPONSE keeps
+             * running, so the request is still retransmitted and the
+             * matching response can still complete the transaction.
+             */
+            if (xact->gtp_version == 2 &&
+                ogs_gtp2_xact_response_matches_request(
+                    xact->seq[0].type, type) == false) {
+                ogs_error("[%d] %s Discard response type %d "
+                        "for request type %d peer [%s]:%d",
+                        xact->xid,
+                        xact->org == OGS_GTP_LOCAL_ORIGINATOR ?
+                            "LOCAL " : "REMOTE",
+                        type, xact->seq[0].type,
+                        OGS_ADDR(&xact->gnode->addr, buf),
+                        OGS_PORT(&xact->gnode->addr));
+                return OGS_RETRY;
+            }
             break;
 
         default:
@@ -655,6 +684,29 @@ static int ogs_gtp_xact_update_rx(ogs_gtp_xact_t *xact, uint8_t type)
             if (xact->step != 2) {
                 ogs_error("invalid step[%d]", xact->step);
                 return OGS_ERROR;
+            }
+
+            /*
+             * Issue #5346: in a transaction started by a remote Command
+             * message, step 1 is the request we sent in reply to it
+             * (for example, a Create Bearer Request triggered by a
+             * Bearer Resource Command). The final message must answer
+             * that request. A response of another message type is
+             * discarded for the same reason as in the local case above,
+             * and the transaction is kept for the matching response.
+             */
+            if (xact->gtp_version == 2 &&
+                ogs_gtp2_xact_response_matches_request(
+                    xact->seq[1].type, type) == false) {
+                ogs_error("[%d] %s Discard response type %d "
+                        "for request type %d peer [%s]:%d",
+                        xact->xid,
+                        xact->org == OGS_GTP_LOCAL_ORIGINATOR ?
+                            "LOCAL " : "REMOTE",
+                        type, xact->seq[1].type,
+                        OGS_ADDR(&xact->gnode->addr, buf),
+                        OGS_PORT(&xact->gnode->addr));
+                return OGS_RETRY;
             }
 
             /* continue */
@@ -1160,6 +1212,148 @@ static ogs_gtp_xact_stage_t ogs_gtp1_xact_get_stage(uint8_t type, uint32_t xid)
     }
 
     return stage;
+}
+
+/*
+ * Check whether a GTPv2-C message in the final stage answers the request
+ * that is outstanding in the transaction.
+ *
+ * request_type is the message type we sent and are waiting to be
+ * answered:
+ *   - xact->seq[0].type for a request we originated, or
+ *   - xact->seq[1].type for the request we sent in reply to a remote
+ *     Command message (e.g. a Create Bearer Request triggered by a
+ *     Bearer Resource Command).
+ *
+ * The table below lists every message type that ogs_gtp2_xact_get_stage()
+ * classifies as a request (initial stage, plus the Create/Update/Delete
+ * Bearer Requests that may also be sent in reply to a Command) together
+ * with the only message that answers it, as defined in TS 29.274
+ * Table 6.1-1. Each pair is written out on purpose instead of being
+ * derived from the numeric message type, so that a reader can check it
+ * against the specification line by line.
+ *
+ * Version Not Supported Indication may answer any request, so it is
+ * accepted for every request, as it was before this check was added.
+ *
+ * Returns true if response_type answers request_type, false otherwise.
+ * This function only compares message types and does not change state.
+ */
+static bool ogs_gtp2_xact_response_matches_request(
+        uint8_t request_type, uint8_t response_type)
+{
+    uint8_t expected_type = 0;
+
+    if (response_type == OGS_GTP2_VERSION_NOT_SUPPORTED_INDICATION_TYPE)
+        return true;
+
+    switch (request_type) {
+    case OGS_GTP2_ECHO_REQUEST_TYPE:
+        expected_type = OGS_GTP2_ECHO_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_CREATE_SESSION_REQUEST_TYPE:
+        expected_type = OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_MODIFY_BEARER_REQUEST_TYPE:
+        expected_type = OGS_GTP2_MODIFY_BEARER_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_DELETE_SESSION_REQUEST_TYPE:
+        expected_type = OGS_GTP2_DELETE_SESSION_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_CHANGE_NOTIFICATION_REQUEST_TYPE:
+        expected_type = OGS_GTP2_CHANGE_NOTIFICATION_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_REMOTE_UE_REPORT_NOTIFICATION_TYPE:
+        expected_type = OGS_GTP2_REMOTE_UE_REPORT_ACKNOWLEDGE_TYPE;
+        break;
+
+    /*
+     * A Command is answered in the final stage only by its Failure
+     * Indication. When the Command succeeds, the peer sends a new
+     * request instead (intermediate stage), which is not checked here.
+     */
+    case OGS_GTP2_MODIFY_BEARER_COMMAND_TYPE:
+        expected_type = OGS_GTP2_MODIFY_BEARER_FAILURE_INDICATION_TYPE;
+        break;
+    case OGS_GTP2_DELETE_BEARER_COMMAND_TYPE:
+        expected_type = OGS_GTP2_DELETE_BEARER_FAILURE_INDICATION_TYPE;
+        break;
+    case OGS_GTP2_BEARER_RESOURCE_COMMAND_TYPE:
+        expected_type = OGS_GTP2_BEARER_RESOURCE_FAILURE_INDICATION_TYPE;
+        break;
+
+    case OGS_GTP2_CREATE_BEARER_REQUEST_TYPE:
+        expected_type = OGS_GTP2_CREATE_BEARER_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_UPDATE_BEARER_REQUEST_TYPE:
+        expected_type = OGS_GTP2_UPDATE_BEARER_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_DELETE_BEARER_REQUEST_TYPE:
+        expected_type = OGS_GTP2_DELETE_BEARER_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_DELETE_PDN_CONNECTION_SET_REQUEST_TYPE:
+        expected_type = OGS_GTP2_DELETE_PDN_CONNECTION_SET_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_PGW_DOWNLINK_TRIGGERING_NOTIFICATION_TYPE:
+        expected_type = OGS_GTP2_PGW_DOWNLINK_TRIGGERING_ACKNOWLEDGE_TYPE;
+        break;
+    case OGS_GTP2_CREATE_FORWARDING_TUNNEL_REQUEST_TYPE:
+        expected_type = OGS_GTP2_CREATE_FORWARDING_TUNNEL_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_SUSPEND_NOTIFICATION_TYPE:
+        expected_type = OGS_GTP2_SUSPEND_ACKNOWLEDGE_TYPE;
+        break;
+    case OGS_GTP2_RESUME_NOTIFICATION_TYPE:
+        expected_type = OGS_GTP2_RESUME_ACKNOWLEDGE_TYPE;
+        break;
+    case OGS_GTP2_CREATE_INDIRECT_DATA_FORWARDING_TUNNEL_REQUEST_TYPE:
+        expected_type =
+            OGS_GTP2_CREATE_INDIRECT_DATA_FORWARDING_TUNNEL_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_DELETE_INDIRECT_DATA_FORWARDING_TUNNEL_REQUEST_TYPE:
+        expected_type =
+            OGS_GTP2_DELETE_INDIRECT_DATA_FORWARDING_TUNNEL_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_RELEASE_ACCESS_BEARERS_REQUEST_TYPE:
+        expected_type = OGS_GTP2_RELEASE_ACCESS_BEARERS_RESPONSE_TYPE;
+        break;
+
+    /*
+     * A Downlink Data Notification is answered by the Downlink Data
+     * Notification Acknowledge. The Downlink Data Notification Failure
+     * Indication is classified as final by ogs_gtp2_xact_get_stage(),
+     * but it is not the answer to this request, so it is not accepted
+     * here.
+     */
+    case OGS_GTP2_DOWNLINK_DATA_NOTIFICATION_TYPE:
+        expected_type = OGS_GTP2_DOWNLINK_DATA_NOTIFICATION_ACKNOWLEDGE_TYPE;
+        break;
+
+    case OGS_GTP2_PGW_RESTART_NOTIFICATION_TYPE:
+        expected_type = OGS_GTP2_PGW_RESTART_NOTIFICATION_ACKNOWLEDGE_TYPE;
+        break;
+    case OGS_GTP2_UPDATE_PDN_CONNECTION_SET_REQUEST_TYPE:
+        expected_type = OGS_GTP2_UPDATE_PDN_CONNECTION_SET_RESPONSE_TYPE;
+        break;
+    case OGS_GTP2_MODIFY_ACCESS_BEARERS_REQUEST_TYPE:
+        expected_type = OGS_GTP2_MODIFY_ACCESS_BEARERS_RESPONSE_TYPE;
+        break;
+
+    /*
+     * TS 29.274 Table 6.1-1 defines no response for these messages,
+     * so no message can answer them.
+     */
+    case OGS_GTP2_TRACE_SESSION_ACTIVATION_TYPE:
+    case OGS_GTP2_TRACE_SESSION_DEACTIVATION_TYPE:
+    case OGS_GTP2_STOP_PAGING_INDICATION_TYPE:
+        return false;
+
+    default:
+        /* Not a request handled by ogs_gtp2_xact_get_stage(). */
+        return false;
+    }
+
+    return response_type == expected_type;
 }
 
 /* TS 29.274 Table 6.1-1 */
