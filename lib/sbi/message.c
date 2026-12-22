@@ -662,7 +662,24 @@ ogs_sbi_request_t *ogs_sbi_build_request(const ogs_sbi_message_t *message)
         ogs_sbi_header_set(request->http.params, OGS_SBI_PARAM_SINGLE_NSSAI, v);
         ogs_free(v);
     }
-    if (message->param.snssai_presence) {
+    /*
+     * Issue #5350
+     *
+     * snssai_presence only tells that param.s_nssai is set. Where the S-NSSAI
+     * is sent depends on the service operation:
+     *
+     * - Nnssf_NSSelection_Get (TS 29.531) carries it as sNssai inside
+     *   slice-info-request-for-pdu-session, which is built below. It does not
+     *   define a separate "snssai" query parameter.
+     * - Other operations, such as the Nudr_DataRepository query for
+     *   sm-data (TS 29.519), carry it in the "snssai" query parameter.
+     *
+     * Do not send "snssai" when slice-info-request-for-pdu-session is sent.
+     * The caller must still set snssai_presence in that case, because
+     * the S-NSSAI is mandatory in SliceInfoForPDUSession.
+     */
+    if (message->param.snssai_presence &&
+        !message->param.slice_info_for_pdu_session_presence) {
         char *v = ogs_sbi_s_nssai_to_json(&message->param.s_nssai);
         if (!v) {
             ogs_error("ogs_sbi_s_nssai_to_json() failed");
