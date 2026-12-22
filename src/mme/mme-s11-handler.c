@@ -219,6 +219,78 @@ static void mme_s11_create_session_fail(
         ogs_error("No S1 Context");
 }
 
+/* Whether the session Cause of Create Session Response accepts the session */
+static bool create_session_cause_is_accepted(uint8_t session_cause)
+{
+    switch (session_cause) {
+    case OGS_GTP2_CAUSE_REQUEST_ACCEPTED:
+    case OGS_GTP2_CAUSE_REQUEST_ACCEPTED_PARTIALLY:
+    case OGS_GTP2_CAUSE_NEW_PDN_TYPE_DUE_TO_NETWORK_PREFERENCE:
+    case OGS_GTP2_CAUSE_NEW_PDN_TYPE_DUE_TO_SINGLE_ADDRESS_BEARER_ONLY:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/*
+ * Reject an additional PDN connection of an attached UE.
+ *
+ * Only this PDN fails. The UE keeps its other PDN connections and its S1
+ * connection, unlike in mme_s11_create_session_fail(), which releases all of
+ * them.
+ *
+ * sess is removed here, or later when Delete Session Response is received.
+ * The caller must not use sess after this function returns.
+ */
+static void mme_s11_reject_additional_pdn(
+        enb_ue_t *enb_ue, mme_ue_t *mme_ue, sgw_ue_t *sgw_ue, mme_sess_t *sess,
+        uint8_t session_cause, uint8_t fail_cause, const char *reason)
+{
+    int r;
+
+    ogs_assert(mme_ue);
+    ogs_assert(sgw_ue);
+    ogs_assert(sess);
+
+    ogs_error("[%s] Additional PDN connection failure: %s "
+            "[APN:%s,Session-Cause:%d,Cause:%d]",
+            mme_ue->imsi_bcd, reason ? reason : "Unknown",
+            sess->session ? sess->session->name : "Unknown",
+            session_cause, fail_cause);
+
+    /* Send the reject first. It needs the PTI stored in sess. */
+    r = nas_eps_send_pdn_connectivity_reject(sess,
+            OGS_NAS_ESM_CAUSE_NETWORK_FAILURE,
+            OGS_GTP_CREATE_IN_UPLINK_NAS_TRANSPORT);
+    if (r != OGS_OK)
+        ogs_error("nas_eps_send_pdn_connectivity_reject() failed [%d]", r);
+
+    /*
+     * The SGW rejected the session, so there is nothing to delete there.
+     *
+     * Do not send Delete Session Request in this case. The SGW-C can still be
+     * rolling back the session and would forward the request to the PGW.
+     * If no response came back, the timeout would release the whole UE.
+     */
+    if (!create_session_cause_is_accepted(session_cause)) {
+        MME_SESS_CLEAR(sess);
+        return;
+    }
+
+    /*
+     * The SGW accepted the session, but the MME cannot use it. Delete it in
+     * the SGW and PGW. The session is removed from the MME when
+     * Delete Session Response is received.
+     */
+    r = mme_gtp_send_delete_session_request(
+            enb_ue, sgw_ue, sess, OGS_GTP_DELETE_NO_ACTION);
+    if (r != OGS_OK) {
+        ogs_error("mme_gtp_send_delete_session_request() failed [%d]", r);
+        MME_SESS_CLEAR(sess);
+    }
+}
+
 void mme_s11_handle_create_session_response(
         ogs_gtp_xact_t *xact, mme_ue_t *mme_ue_from_teid,
         ogs_gtp2_create_session_response_t *rsp)
@@ -242,6 +314,7 @@ void mme_s11_handle_create_session_response(
     ogs_gtp2_ambr_t *ambr = NULL;
     uint16_t decoded = 0;
     int create_action = 0;
+    bool additional_pdn = false;
     const char *fail_reason = NULL;
 
     ogs_assert(rsp);
@@ -297,6 +370,27 @@ void mme_s11_handle_create_session_response(
     } else {
         target_ue = source_ue;
     }
+
+    /*
+     * If an additional PDN connection fails, reject only that PDN and keep
+     * the other PDN connections of the UE. This needs a new session and
+     * at least one other session:
+     *
+     * - A PDN Connectivity Request without an APN reuses the first session of
+     *   the UE (see mme_bearer_find_or_add_by_message()). That session already
+     *   has an SGW S1-U path. Deleting only that session would remove a PDN
+     *   that the UE still considers active.
+     * - Without another session, the UE would stay attached with no PDN.
+     *
+     * The common failure path releases the UE in these cases.
+     *
+     * Check this before the Bearer Contexts are handled below, because they
+     * set the SGW S1-U path of the new session.
+     */
+    additional_pdn =
+        create_action == OGS_GTP_CREATE_IN_UPLINK_NAS_TRANSPORT &&
+        !MME_HAVE_SGW_S1U_PATH(sess) &&
+        mme_sess_count(mme_ue) > 1;
 
     /************************
      * Getting Cause Value
@@ -403,12 +497,7 @@ void mme_s11_handle_create_session_response(
         }
     }
 
-    if (session_cause != OGS_GTP2_CAUSE_REQUEST_ACCEPTED &&
-        session_cause != OGS_GTP2_CAUSE_REQUEST_ACCEPTED_PARTIALLY &&
-        session_cause !=
-            OGS_GTP2_CAUSE_NEW_PDN_TYPE_DUE_TO_NETWORK_PREFERENCE &&
-        session_cause !=
-            OGS_GTP2_CAUSE_NEW_PDN_TYPE_DUE_TO_SINGLE_ADDRESS_BEARER_ONLY) {
+    if (!create_session_cause_is_accepted(session_cause)) {
         ogs_error("[%s] GTP Cause [VALUE:%d]", mme_ue->imsi_bcd, session_cause);
         fail_cause = session_cause;
         fail_reason = "Session Cause not accepted";
@@ -486,8 +575,15 @@ void mme_s11_handle_create_session_response(
             goto fail;
         }
 
-        /* EPS Bearer ID */
-        bearer = mme_bearer_find_by_ue_ebi(mme_ue,
+        /*
+         * EPS Bearer ID
+         *
+         * Search only this session. Create Session Request carries only
+         * the bearers of one PDN connection. If the response has an EBI of
+         * another PDN connection, a search in the whole UE would find that
+         * bearer and overwrite its S1-U and S5-U tunnels below.
+         */
+        bearer = mme_bearer_find_by_sess_ebi(sess,
                 rsp->bearer_contexts_created[i].eps_bearer_id.u8);
         if (!bearer) {
             ogs_error("[%s] Unknown EPS Bearer ID [%u]",
@@ -564,10 +660,21 @@ void mme_s11_handle_create_session_response(
                         bearer_qos.pre_emption_vulnerability;
     }
 
-    /* Control Plane(UL) : SGW-S11 */
+    /*
+     * Control Plane(UL) : SGW-S11
+     *
+     * All PDN connections of the UE share this TEID. The PGW-S5C check below
+     * can still fail, and a failed additional PDN keeps the other PDN
+     * connections. So store the TEID for an additional PDN only after
+     * that check.
+     *
+     * The other procedures need it now, because their failure path uses it
+     * to send Delete Session Request.
+     */
     sgw_s11_teid = rsp->sender_f_teid_for_control_plane.data;
     ogs_assert(sgw_s11_teid);
-    target_ue->sgw_s11_teid = be32toh(sgw_s11_teid->teid);
+    if (!additional_pdn)
+        target_ue->sgw_s11_teid = be32toh(sgw_s11_teid->teid);
 
     /* Control Plane(UL) : PGW-S5C */
     if (rsp->pgw_s5_s8_s2a_s2b_f_teid_for_pmip_based_interface_or_for_gtp_based_control_plane_interface.presence) {
@@ -586,6 +693,10 @@ void mme_s11_handle_create_session_response(
             goto fail;
         }
     }
+
+    /* The response of the additional PDN is valid. See SGW-S11 above. */
+    if (additional_pdn)
+        target_ue->sgw_s11_teid = be32toh(sgw_s11_teid->teid);
 
     /* PDN Addresss Allocation */
     if (rsp->pdn_address_allocation.presence) {
@@ -630,8 +741,8 @@ void mme_s11_handle_create_session_response(
 
     /*
      * The gateway has created the session, but the UE still needs the
-     * Attach Accept or default bearer request. If Attach Accept cannot be
-     * sent, the common failure path releases the session.
+     * Attach Accept or default bearer request. If it cannot be sent,
+     * the failure path releases the session.
      */
     if (create_action == OGS_GTP_CREATE_IN_ATTACH_REQUEST) {
         mme_csmap_t *csmap = mme_csmap_find_by_tai(&mme_ue->tai);
@@ -668,23 +779,9 @@ void mme_s11_handle_create_session_response(
         if (r != OGS_OK) {
             ogs_error("nas_eps_send_activate_default_bearer_context_request()"
                     " failed [%d]", r);
-
-            /*
-             * The UE already uses other PDNs. Reject only this PDN and
-             * delete its session instead of the common failure path,
-             * which releases every session of the UE.
-             */
-            r = nas_eps_send_pdn_connectivity_reject(sess,
-                    OGS_NAS_ESM_CAUSE_NETWORK_FAILURE, create_action);
-            if (r != OGS_OK)
-                ogs_error("nas_eps_send_pdn_connectivity_reject() failed [%d]",
-                        r);
-
-            r = mme_gtp_send_delete_session_request(enb_ue, target_ue, sess,
-                    OGS_GTP_DELETE_NO_ACTION);
-            if (r != OGS_OK)
-                ogs_error("mme_gtp_send_delete_session_request() failed [%d]",
-                        r);
+            fail_cause = OGS_GTP2_CAUSE_SYSTEM_FAILURE;
+            fail_reason = "Cannot send default bearer request";
+            goto fail;
         }
     } else if (create_action == OGS_GTP_CREATE_IN_PATH_SWITCH_REQUEST) {
 
@@ -707,8 +804,12 @@ void mme_s11_handle_create_session_response(
     return;
 
 fail:
-    mme_s11_create_session_fail(enb_ue, mme_ue,
-            create_action, fail_cause, fail_reason);
+    if (additional_pdn)
+        mme_s11_reject_additional_pdn(enb_ue, mme_ue, target_ue, sess,
+                session_cause, fail_cause, fail_reason);
+    else
+        mme_s11_create_session_fail(enb_ue, mme_ue,
+                create_action, fail_cause, fail_reason);
     return;
 }
 
