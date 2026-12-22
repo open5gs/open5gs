@@ -141,6 +141,51 @@ static bool defer_session_create(ogs_sbi_message_t *message,
     return true;
 }
 
+/*
+ * [Issue #5358]
+ *
+ * Build the 5GSM reject for a UE request that cannot be decoded.
+ *
+ * Establishment Request: cause #96 "invalid mandatory information"
+ * (TS 24.501 7.5.3). The Integrity protection maximum data rate is
+ * mandatory. For example, a request of only the 4-octet header has no room
+ * for it.
+ *
+ * Modification Request and Release Request: cause #111 "protocol error,
+ * unspecified" (TS 24.501 B.2). They have no mandatory IE after the header,
+ * so cause #96 would be wrong.
+ *
+ * TS 24.501 7.7.1 treats an optional IE with a syntax error as not present.
+ * The NAS decoder fails for the whole message instead, and does not tell
+ * which IE was wrong. Such a request is therefore rejected here, and an
+ * Establishment Request gets cause #96 for an optional IE as well.
+ *
+ * Returns NULL for other message types, such as PDU Session Release
+ * Complete, because TS 24.501 7.5.3 defines no reject for them. Only the
+ * AMF is answered in that case.
+ */
+static ogs_pkbuf_t *build_5gsm_decode_reject(
+        smf_sess_t *sess, uint8_t message_type)
+{
+    ogs_assert(sess);
+
+    switch (message_type) {
+    case OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST:
+        return gsm_build_pdu_session_establishment_reject(sess,
+                OGS_5GSM_CAUSE_INVALID_MANDATORY_INFORMATION);
+    case OGS_NAS_5GS_PDU_SESSION_MODIFICATION_REQUEST:
+        return gsm_build_pdu_session_modification_reject(sess,
+                OGS_5GSM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED);
+    case OGS_NAS_5GS_PDU_SESSION_RELEASE_REQUEST:
+        return gsm_build_pdu_session_release_reject(sess,
+                OGS_5GSM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED);
+    default:
+        ogs_error("[PSI:%d] No 5GSM reject for message type [%d]",
+                sess->psi, message_type);
+        return NULL;
+    }
+}
+
 void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
 {
     int rv;
@@ -181,6 +226,7 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
 
     ogs_nas_5gs_message_t nas_message;
     ogs_pkbuf_t *pkbuf = NULL;
+    ogs_pkbuf_t *n1smbuf = NULL;
 
     smf_sm_debug(e);
 
@@ -1563,9 +1609,71 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
         ogs_assert(pkbuf);
 
         if (ogs_nas_5gsm_decode(&nas_message, pkbuf) != OGS_OK) {
-            ogs_error("ogs_nas_5gsm_decode() failed");
+            ogs_error("ogs_nas_5gsm_decode() failed [sess_id:%d]", e->sess_id);
             ogs_pkbuf_free(pkbuf);
-            return;
+
+            stream_id = OGS_POINTER_TO_UINT(e->h.sbi.data);
+            if (stream_id >= OGS_MIN_POOL_ID && stream_id <= OGS_MAX_POOL_ID)
+                stream = ogs_sbi_stream_find_by_id(stream_id);
+
+            sess = smf_sess_find_by_id(e->sess_id);
+
+            /*
+             * [Issue #5358]
+             *
+             * The AMF is still waiting for the response to its Create or
+             * Update SM Context. Answer it with 403 N1_SM_ERROR, which
+             * TS 29.502 Table 6.1.7.3-1 defines for an N1 SM protocol
+             * error. The AMF forwards the 5GSM reject in the response to
+             * the UE.
+             *
+             * The message type is valid even though decoding failed. The
+             * header length was checked before this event was queued, and
+             * ogs_nas_5gsm_decode() stores the header before it decodes
+             * any IE.
+             */
+            if (stream && sess)
+                n1smbuf = build_5gsm_decode_reject(
+                        sess, nas_message.gsm.h.message_type);
+
+            if (e->nas.create_sm_context) {
+                if (stream)
+                    smf_sbi_send_sm_context_create_error(stream,
+                            OGS_SBI_HTTP_STATUS_FORBIDDEN,
+                            OGS_SBI_APP_ERRNO_N1_SM_ERRNO,
+                            "Invalid N1 SM Content", NULL, n1smbuf);
+
+                /*
+                 * Remove the session allocated for this Create. The AMF
+                 * received no SM context reference, so it can never
+                 * release the session. This is also needed when the stream
+                 * has been closed.
+                 */
+                if (sess && OGS_FSM_CHECK(&sess->sm, smf_gsm_state_initial))
+                    SMF_SESS_CLEAR(sess);
+            } else if (stream) {
+                /*
+                 * Keep the existing session in its current state, even when
+                 * a Release Request is rejected. In TS 24.501 Figure
+                 * 6.1.3.3.1.1, the network stays in PDU SESSION ACTIVE
+                 * after PDU SESSION RELEASE REJECT, and after PDU SESSION
+                 * MODIFICATION REJECT with a cause other than #43.
+                 *
+                 * After a Release Reject, the UE releases the session
+                 * locally (TS 24.501 6.4.3.4), so only the network still
+                 * has it. The AMF releases it with Release SM Context when
+                 * the UE reports it as inactive in the PDU session status
+                 * IE (TS 24.501 5.5.1.3.4). Do not remove it here. The UPF,
+                 * PCF and AMF would keep their part of the session.
+                 */
+                smf_sbi_send_sm_context_update_error(stream,
+                        OGS_SBI_HTTP_STATUS_FORBIDDEN,
+                        OGS_SBI_APP_ERRNO_N1_SM_ERRNO,
+                        "Invalid N1 SM Content", NULL, n1smbuf, NULL,
+                        OpenAPI_n2_sm_info_type_NULL,
+                        OpenAPI_up_cnx_state_NULL);
+            }
+            break;
         }
 
         sess = smf_sess_find_by_id(e->sess_id);

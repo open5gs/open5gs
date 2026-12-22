@@ -489,7 +489,7 @@ bool smf_nsmf_handle_create_sm_context(
          */
         n1smbuf = ogs_pkbuf_copy(n1smbuf);
         ogs_assert(n1smbuf);
-        nas_5gs_send_to_gsm(sess, stream, n1smbuf);
+        nas_5gs_send_to_gsm(sess, stream, n1smbuf, true);
 
         return true;
     }
@@ -734,7 +734,7 @@ bool smf_nsmf_handle_update_sm_context(
 
         n1smbuf = ogs_pkbuf_copy(n1smbuf);
         ogs_assert(n1smbuf);
-        nas_5gs_send_to_gsm(sess, stream, n1smbuf);
+        nas_5gs_send_to_gsm(sess, stream, n1smbuf, false);
 
         return true;
     

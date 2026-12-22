@@ -98,6 +98,7 @@ typedef struct smf_event_s {
 
     struct {
         uint8_t type;
+        bool create_sm_context;
         ogs_nas_5gs_message_t *message;
     } nas;
 
