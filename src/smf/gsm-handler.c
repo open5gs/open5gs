@@ -345,6 +345,112 @@ static int reconfigure_packet_filter(
     return j;
 }
 
+/*
+ * What an accepted PDU Session Modification Request will change.
+ *
+ * The validate functions fill this in without touching the session. The apply
+ * functions change the session afterwards and cannot fail, so a rejected
+ * request leaves the session exactly as it was (Issue #5357).
+ */
+typedef struct qos_modification_s {
+    uint64_t pfcp_flags;            /* OGS_PFCP_MODIFY_XXX */
+    uint64_t qfi_bitmap;            /* Bit N: the QoS flow with QFI N */
+    int num_of_qos_flow;            /* Number of bits set in qfi_bitmap */
+} qos_modification_t;
+
+/* Record a change of qos_flow. A QoS flow changed twice is counted once. */
+static void qos_modification_add(qos_modification_t *modification,
+        smf_bearer_t *qos_flow, uint64_t pfcp_flags)
+{
+    uint64_t qfi_bit = 0;
+
+    ogs_assert(modification);
+    ogs_assert(qos_flow);
+    ogs_assert(qos_flow->qfi <= OGS_MAX_QOS_FLOW_ID);
+
+    qfi_bit = (uint64_t)1 << qos_flow->qfi;
+
+    modification->pfcp_flags |= pfcp_flags;
+    if (!(modification->qfi_bitmap & qfi_bit)) {
+        modification->qfi_bitmap |= qfi_bit;
+        modification->num_of_qos_flow++;
+    }
+}
+
+/*
+ * Fill in pf from the packet filter 'i' of qos_rule.
+ *
+ * On success, pf->flow_description is allocated and owned by pf.
+ * On failure, OGS_ERROR is returned and pf->flow_description is NULL.
+ *
+ * The result depends only on qos_rule. A packet filter that was built once
+ * during validation can therefore be built again when it is applied.
+ */
+static int build_packet_filter(
+        smf_pf_t *pf, ogs_nas_qos_rule_t *qos_rule, int i)
+{
+    ogs_assert(pf);
+    ogs_assert(qos_rule);
+
+    pf->flow_description = NULL;
+
+    if (reconfigure_packet_filter(pf, qos_rule, i) <= 0) {
+        ogs_error("Invalid packet filter [QRI/QFI:%d index:%d]",
+                qos_rule->identifier, i);
+        return OGS_ERROR;
+    }
+
+/*
+ * Refer to lib/ipfw/ogs-ipfw.h
+ * Issue #338
+ *
+ * <DOWNLINK/BI-DIRECTIONAL>
+ * TFT : Local <UE_IP> <UE_PORT> REMOTE <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
+ * -->
+ * RULE : Source <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> Destination <UE_IP> <UE_PORT>
+ *
+ * <UPLINK>
+ * TFT : Local <UE_IP> <UE_PORT> REMOTE <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
+ * -->
+ * RULE : Source <UE_IP> <UE_PORT> Destination <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
+ */
+    if (pf->direction == OGS_FLOW_DOWNLINK_ONLY)
+        ogs_ipfw_rule_swap(&pf->ipfw_rule);
+
+/*
+ * Issue #338
+ *
+ * <DOWNLINK/BI-DIRECTIONAL>
+ * RULE : Source <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> Destination <UE_IP> <UE_PORT>
+ * -->
+ * GX : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
+ * PFCP : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
+ *
+ * <UPLINK>
+ * RULE : Source <UE_IP> <UE_PORT> Destination <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
+ * -->
+ * GX : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
+ * PFCP : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
+ */
+    if (pf->direction == OGS_FLOW_UPLINK_ONLY) {
+        ogs_ipfw_rule_t tmp;
+        ogs_ipfw_copy_and_swap(&tmp, &pf->ipfw_rule);
+        pf->flow_description = ogs_ipfw_encode_flow_description(&tmp);
+    } else {
+        pf->flow_description =
+            ogs_ipfw_encode_flow_description(&pf->ipfw_rule);
+    }
+
+    if (!pf->flow_description) {
+        ogs_error("Cannot encode packet filter "
+                "[QRI/QFI:%d index:%d pf-direction:%d]",
+                qos_rule->identifier, i, pf->direction);
+        return OGS_ERROR;
+    }
+
+    return OGS_OK;
+}
+
 #define qos_flow_find_or_add(list, node, member)        \
     do {                                                \
         smf_bearer_t *iter = NULL;                      \
@@ -363,32 +469,91 @@ static int reconfigure_packet_filter(
         }                                               \
     } while(0);
 
-int gsm_handle_pdu_session_modification_qos_rules(
-        smf_sess_t *sess,
-        ogs_nas_qos_rules_t *requested_qos_rules,
-        uint64_t *pfcp_flags)
+/*
+ * Return how many packet filters qos_flow will have after the first
+ * num_of_rule entries of qos_rule[] have been applied. Nothing is changed.
+ *
+ * One request can carry several rules for the same QoS flow. For example,
+ * a flow with 10 packet filters accepts a rule that adds 5, but a second rule
+ * in the same request that adds 1 more exceeds the limit of 15.
+ *
+ * The SMF assigns the identifier of a new packet filter, so the UE cannot
+ * know it yet. A delete rule therefore deletes only packet filters that
+ * existed before the request, here and in apply_qos_rules().
+ */
+static int count_packet_filters_after_rules(smf_bearer_t *qos_flow,
+        ogs_nas_qos_rule_t *qos_rule, int num_of_rule)
+{
+    smf_pf_t *pf = NULL;
+    bool is_kept[OGS_MAX_NUM_OF_FLOW_IN_BEARER + 1];
+    int num_of_added = 0, num_of_kept = 0;
+    int i, j;
+
+    ogs_assert(qos_flow);
+    ogs_assert(qos_rule);
+
+    /* Packet filter identifiers are 1..OGS_MAX_NUM_OF_FLOW_IN_BEARER */
+    memset(is_kept, 0, sizeof(is_kept));
+    ogs_list_for_each(&qos_flow->pf_list, pf)
+        is_kept[pf->identifier] = true;
+
+    for (i = 0; i < num_of_rule; i++) {
+        if (qos_rule[i].identifier != qos_flow->qfi)
+            continue;
+
+        switch (qos_rule[i].code) {
+        case OGS_NAS_QOS_CODE_DELETE_EXISTING_QOS_RULE:
+            memset(is_kept, 0, sizeof(is_kept));
+            num_of_added = 0;
+            break;
+        case OGS_NAS_QOS_CODE_CREATE_NEW_QOS_RULE:
+        case OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_REPLACE_ALL_PACKET_FILTERS:
+            memset(is_kept, 0, sizeof(is_kept));
+            num_of_added = qos_rule[i].num_of_packet_filter;
+            break;
+        case OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_ADD_PACKET_FILTERS:
+            num_of_added += qos_rule[i].num_of_packet_filter;
+            break;
+        case OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_DELETE_PACKET_FILTERS:
+            for (j = 0; j < qos_rule[i].num_of_packet_filter; j++)
+                is_kept[qos_rule[i].pf[j].identifier] = false;
+            break;
+        default:
+            /* The packet filters are not modified */
+            break;
+        }
+    }
+
+    for (i = 0; i <= OGS_MAX_NUM_OF_FLOW_IN_BEARER; i++) {
+        if (is_kept[i])
+            num_of_kept++;
+    }
+
+    return num_of_kept + num_of_added;
+}
+
+/*
+ * Check every requested QoS rule and record the changes in modification.
+ *
+ * The session is not changed, whether this returns OGS_OK or OGS_ERROR.
+ * After OGS_OK, apply_qos_rules() cannot fail for the same rules.
+ */
+static int validate_qos_rules(smf_sess_t *sess,
+        ogs_nas_qos_rule_t *qos_rule, int num_of_rule,
+        qos_modification_t *modification)
 {
     smf_ue_t *smf_ue = NULL;
-    int i, j, num_of_rule = 0;
+    int i, j;
 
-    ogs_nas_qos_rule_t qos_rule[OGS_NAS_MAX_NUM_OF_QOS_RULE];
-
-    ogs_assert(requested_qos_rules);
-    ogs_assert(pfcp_flags);
+    ogs_assert(qos_rule);
+    ogs_assert(modification);
 
     ogs_assert(sess);
     smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
     ogs_assert(smf_ue);
 
-    num_of_rule = ogs_nas_parse_qos_rules(qos_rule, requested_qos_rules);
-    if (!num_of_rule) {
-        ogs_error("[%s:%d] Invalid modification request",
-                smf_ue->supi, sess->psi);
-        return OGS_ERROR;
-    }
-
     for (i = 0; i < num_of_rule; i++) {
-        smf_pf_t *pf = NULL;
+        int num_of_pf = 0;
         smf_bearer_t *qos_flow =
             smf_qos_flow_find_by_qfi(sess, qos_rule[i].identifier);
 
@@ -404,9 +569,28 @@ int gsm_handle_pdu_session_modification_qos_rules(
             continue;
         }
 
-        ogs_list_init(&qos_flow->pf_to_add_list);
+        num_of_pf = count_packet_filters_after_rules(
+                qos_flow, qos_rule, i + 1);
 
-        if (qos_rule[i].code == OGS_NAS_QOS_CODE_DELETE_EXISTING_QOS_RULE) {
+        /*
+         * The per-flow packet filter pool is limited to
+         * OGS_MAX_NUM_OF_FLOW_IN_BEARER, but the UE can keep adding
+         * packet filters to the same QoS flow -- either with several
+         * rules in one request or with repeated requests -- since
+         * "modify existing QoS rule and add packet filters" does not
+         * remove the previous ones. Exhausting the pool is therefore
+         * UE input, not an internal error: reject the request.
+         */
+        if (num_of_pf > OGS_MAX_NUM_OF_FLOW_IN_BEARER) {
+            ogs_error("[%s:%d] Overflow: PacketFilter in QoS flow "
+                    "[QRI/QFI:%d num:%d max:%d]",
+                    smf_ue->supi, sess->psi, qos_rule[i].identifier,
+                    num_of_pf, OGS_MAX_NUM_OF_FLOW_IN_BEARER);
+            return OGS_ERROR;
+        }
+
+        switch (qos_rule[i].code) {
+        case OGS_NAS_QOS_CODE_DELETE_EXISTING_QOS_RULE:
             /*
              * Keep the default QoS flow for the PDU session lifetime.
              * Use the stored flow rather than the UE-provided DQR bit.
@@ -417,9 +601,128 @@ int gsm_handle_pdu_session_modification_qos_rules(
                 return OGS_ERROR;
             }
 
-            smf_pf_remove_all(qos_flow);
+            qos_modification_add(
+                    modification, qos_flow, OGS_PFCP_MODIFY_REMOVE);
+            break;
 
-            *pfcp_flags |= OGS_PFCP_MODIFY_REMOVE;
+        case OGS_NAS_QOS_CODE_CREATE_NEW_QOS_RULE:
+        case OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_ADD_PACKET_FILTERS:
+        case OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_REPLACE_ALL_PACKET_FILTERS:
+            for (j = 0; j < qos_rule[i].num_of_packet_filter; j++) {
+                smf_pf_t pf;
+
+                /* Build it only to find out whether it is valid */
+                memset(&pf, 0, sizeof(pf));
+                if (build_packet_filter(&pf, &qos_rule[i], j) != OGS_OK) {
+                    ogs_error("[%s:%d] Invalid packet filter "
+                            "[QRI/QFI:%d index:%d]",
+                            smf_ue->supi, sess->psi,
+                            qos_rule[i].identifier, j);
+                    return OGS_ERROR;
+                }
+                ogs_free(pf.flow_description);
+
+                if (qos_rule[i].code ==
+                        OGS_NAS_QOS_CODE_CREATE_NEW_QOS_RULE)
+                    qos_modification_add(modification, qos_flow,
+                            OGS_PFCP_MODIFY_TFT_NEW);
+                else if (qos_rule[i].code ==
+                        OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_ADD_PACKET_FILTERS)
+                    qos_modification_add(modification, qos_flow,
+                            OGS_PFCP_MODIFY_TFT_ADD);
+                else
+                    qos_modification_add(modification, qos_flow,
+                            OGS_PFCP_MODIFY_TFT_REPLACE);
+            }
+            break;
+
+        case OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_DELETE_PACKET_FILTERS:
+            /*
+             * Deleting the last packet filter removes the QoS flow.
+             *
+             * Decide this from the result of all rules, not of this rule
+             * alone. For example, a flow has packet filters 8 and 9. "Delete
+             * 8" and "delete 9" in two rules must give the same result as
+             * "delete 8 and 9" in one rule. "Delete 8 and 9" followed by
+             * "add" keeps the flow with the new packet filter.
+             */
+            if (count_packet_filters_after_rules(
+                        qos_flow, qos_rule, num_of_rule) > 0) {
+                qos_modification_add(
+                        modification, qos_flow, OGS_PFCP_MODIFY_TFT_DELETE);
+                break;
+            }
+
+            /* The default QoS flow must not be removed in this way, either */
+            if (qos_flow == smf_default_bearer_in_sess(sess)) {
+                ogs_error("[%s:%d] Cannot delete all packet filters of "
+                        "default QoS rule [QRI/QFI:%d]",
+                        smf_ue->supi, sess->psi, qos_rule[i].identifier);
+                return OGS_ERROR;
+            }
+
+            qos_modification_add(
+                    modification, qos_flow, OGS_PFCP_MODIFY_REMOVE);
+            break;
+
+        default:
+            /* The packet filters are not modified */
+            break;
+        }
+    }
+
+    return OGS_OK;
+}
+
+/*
+ * Change the packet filters of the session as requested.
+ *
+ * The rules must have passed validate_qos_rules(). The assertions below
+ * check that; they do not depend on unchecked UE input.
+ *
+ * pf_to_add_list and pf_to_delete tell the UE what was changed. They are used
+ * to build one QoS rule per QoS flow in PDU Session Modification Command, so
+ * they must collect the changes of all requested rules for that flow.
+ */
+static void apply_qos_rules(smf_sess_t *sess,
+        ogs_nas_qos_rule_t *qos_rule, int num_of_rule)
+{
+    int i, j, rv;
+
+    ogs_assert(sess);
+    ogs_assert(qos_rule);
+
+    /*
+     * Clear the result of the previous request once, before the first rule.
+     * Clearing it for each rule would lose the changes of an earlier rule.
+     * For example, if two rules each add one packet filter to the same QoS
+     * flow, the SMF and UPF would have both but the UE only the second.
+     */
+    for (i = 0; i < num_of_rule; i++) {
+        smf_bearer_t *qos_flow =
+            smf_qos_flow_find_by_qfi(sess, qos_rule[i].identifier);
+
+        if (!qos_flow)
+            continue;
+
+        ogs_list_init(&qos_flow->pf_to_add_list);
+        qos_flow->num_of_pf_to_delete = 0;
+    }
+
+    for (i = 0; i < num_of_rule; i++) {
+        smf_pf_t *pf = NULL;
+        smf_bearer_t *qos_flow =
+            smf_qos_flow_find_by_qfi(sess, qos_rule[i].identifier);
+
+        /* validate_qos_rules() has logged and ignored this rule */
+        if (!qos_flow)
+            continue;
+
+        if (qos_rule[i].code == OGS_NAS_QOS_CODE_DELETE_EXISTING_QOS_RULE) {
+            /* pf_to_add_list must not keep the packet filters freed here */
+            smf_pf_remove_all(qos_flow);
+            ogs_list_init(&qos_flow->pf_to_add_list);
+
             qos_flow_find_or_add(&sess->qos_flow_to_modify_list,
                                     qos_flow, to_modify_node);
         } else if (qos_rule[i].code ==
@@ -430,98 +733,20 @@ int gsm_handle_pdu_session_modification_qos_rules(
             OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_REPLACE_ALL_PACKET_FILTERS) {
 
             if (qos_rule[i].code == OGS_NAS_QOS_CODE_CREATE_NEW_QOS_RULE ||
-                qos_rule[i].code == OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_REPLACE_ALL_PACKET_FILTERS)
+                qos_rule[i].code == OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_REPLACE_ALL_PACKET_FILTERS) {
+                /* An earlier rule may have added a packet filter freed here */
                 smf_pf_remove_all(qos_flow);
+                ogs_list_init(&qos_flow->pf_to_add_list);
+            }
 
-            for (j = 0; j < qos_rule[i].num_of_packet_filter &&
-                        j < OGS_MAX_NUM_OF_FLOW_IN_NAS; j++) {
-
-                /*
-                 * The per-flow packet filter pool is limited to
-                 * OGS_MAX_NUM_OF_FLOW_IN_BEARER, but the UE can keep adding
-                 * packet filters to the same QoS flow -- either with several
-                 * rules in one request or with repeated requests -- since
-                 * "modify existing QoS rule and add packet filters" does not
-                 * remove the previous ones. Exhausting the pool is therefore
-                 * UE input, not an internal error: reject the request.
-                 */
+            for (j = 0; j < qos_rule[i].num_of_packet_filter; j++) {
+                /* The number of packet filters has been validated */
                 pf = smf_pf_add(qos_flow);
-                if (!pf) {
-                    ogs_error("[%s:%d] Overflow: PacketFilter in QoS flow "
-                            "[QRI/QFI:%d]",
-                            smf_ue->supi, sess->psi, qos_rule[i].identifier);
-                    return OGS_ERROR;
-                }
+                ogs_assert(pf);
 
-                if (reconfigure_packet_filter(pf, &qos_rule[i], j) <= 0) {
-                    ogs_error("[%s:%d] Invalid packet filter",
-                            smf_ue->supi, sess->psi);
-                    smf_pf_remove(pf);
-                    return OGS_ERROR;
-                }
-/*
- * Refer to lib/ipfw/ogs-ipfw.h
- * Issue #338
- *
- * <DOWNLINK/BI-DIRECTIONAL>
- * TFT : Local <UE_IP> <UE_PORT> REMOTE <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- * -->
- * RULE : Source <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> Destination <UE_IP> <UE_PORT>
- *
- * <UPLINK>
- * TFT : Local <UE_IP> <UE_PORT> REMOTE <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- * -->
- * RULE : Source <UE_IP> <UE_PORT> Destination <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- */
-                if (pf->direction == OGS_FLOW_DOWNLINK_ONLY)
-                    ogs_ipfw_rule_swap(&pf->ipfw_rule);
-
-                if (pf->flow_description)
-                    ogs_free(pf->flow_description);
-
-/*
- * Issue #338
- *
- * <DOWNLINK/BI-DIRECTIONAL>
- * RULE : Source <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> Destination <UE_IP> <UE_PORT>
- * -->
- * GX : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- * PFCP : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- *
- * <UPLINK>
- * RULE : Source <UE_IP> <UE_PORT> Destination <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT>
- * -->
- * GX : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- * PFCP : permit out from <P-CSCF_RTP_IP> <P-CSCF_RTP_PORT> to <UE_IP> <UE_PORT>
- */
-                if (pf->direction == OGS_FLOW_UPLINK_ONLY) {
-                    ogs_ipfw_rule_t tmp;
-                    ogs_ipfw_copy_and_swap(&tmp, &pf->ipfw_rule);
-                    pf->flow_description =
-                        ogs_ipfw_encode_flow_description(&tmp);
-                } else {
-                    pf->flow_description =
-                        ogs_ipfw_encode_flow_description(&pf->ipfw_rule);
-                }
-
-                if (!pf->flow_description) {
-                    ogs_error("[%s:%d] Invalid packet filter [pf-direction=%d]",
-                            smf_ue->supi, sess->psi, pf->direction);
-                    smf_pf_remove(pf);
-                    return OGS_ERROR;
-                }
-
-                if (qos_rule[i].code ==
-                        OGS_NAS_QOS_CODE_CREATE_NEW_QOS_RULE) {
-                    *pfcp_flags |= OGS_PFCP_MODIFY_TFT_NEW;
-                } else if (qos_rule[i].code ==
-                        OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_ADD_PACKET_FILTERS) {
-                    *pfcp_flags |= OGS_PFCP_MODIFY_TFT_ADD;
-                } else if (qos_rule[i].code ==
-                        OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_REPLACE_ALL_PACKET_FILTERS) {
-                    *pfcp_flags |= OGS_PFCP_MODIFY_TFT_REPLACE;
-                } else
-                    ogs_assert_if_reached();
+                /* The same packet filter was built during validation */
+                rv = build_packet_filter(pf, &qos_rule[i], j);
+                ogs_assert(rv == OGS_OK);
 
                 qos_flow_find_or_add(&sess->qos_flow_to_modify_list,
                                         qos_flow, to_modify_node);
@@ -532,13 +757,17 @@ int gsm_handle_pdu_session_modification_qos_rules(
         } else if (qos_rule[i].code ==
             OGS_NAS_QOS_CODE_MODIFY_EXISTING_QOS_RULE_AND_DELETE_PACKET_FILTERS) {
 
-            qos_flow->num_of_pf_to_delete = 0;
-            for (j = 0; j < qos_rule[i].num_of_packet_filter &&
-                        j < OGS_MAX_NUM_OF_FLOW_IN_NAS; j++) {
+            for (j = 0; j < qos_rule[i].num_of_packet_filter; j++) {
 
+                /*
+                 * Skip a packet filter added by an earlier rule of this
+                 * request. The UE does not know its identifier yet, and
+                 * freeing it would leave it in pf_to_add_list.
+                 */
                 pf = smf_pf_find_by_identifier(
                         qos_flow, qos_rule[i].pf[j].identifier);
-                if (pf) {
+                if (pf && !ogs_list_exists(
+                            &qos_flow->pf_to_add_list, &pf->to_add_node)) {
                     qos_flow->pf_to_delete
                         [qos_flow->num_of_pf_to_delete++] =
                             qos_rule[i].pf[j].identifier;
@@ -546,22 +775,116 @@ int gsm_handle_pdu_session_modification_qos_rules(
                 }
             }
 
-            if (ogs_list_count(&qos_flow->pf_list)) {
-                *pfcp_flags |= OGS_PFCP_MODIFY_TFT_DELETE;
-                qos_flow_find_or_add(&sess->qos_flow_to_modify_list,
-                                        qos_flow, to_modify_node);
-            } else {
-                *pfcp_flags |= OGS_PFCP_MODIFY_REMOVE;
-                qos_flow_find_or_add(&sess->qos_flow_to_modify_list,
-                                        qos_flow, to_modify_node);
-            }
+            qos_flow_find_or_add(&sess->qos_flow_to_modify_list,
+                                    qos_flow, to_modify_node);
         }
 
-        if (*pfcp_flags &
-                (OGS_PFCP_MODIFY_TFT_NEW|OGS_PFCP_MODIFY_TFT_ADD|
-                OGS_PFCP_MODIFY_TFT_REPLACE|OGS_PFCP_MODIFY_TFT_DELETE))
-            smf_bearer_tft_update(qos_flow);
+        /*
+         * The PDRs borrow pf->flow_description. Update them after every rule,
+         * including a delete, so that they never point to the description of
+         * a packet filter removed above.
+         */
+        smf_bearer_tft_update(qos_flow);
     }
+}
+
+/*
+ * Whether the request changes packet filters with more than one operation,
+ * for example "add" in one QoS rule and "delete" in another.
+ */
+static bool has_mixed_packet_filter_changes(uint64_t pfcp_flags)
+{
+    int num_of_operation = 0;
+
+    if (pfcp_flags & OGS_PFCP_MODIFY_TFT_NEW)
+        num_of_operation++;
+    if (pfcp_flags & OGS_PFCP_MODIFY_TFT_ADD)
+        num_of_operation++;
+    if (pfcp_flags & OGS_PFCP_MODIFY_TFT_REPLACE)
+        num_of_operation++;
+    if (pfcp_flags & OGS_PFCP_MODIFY_TFT_DELETE)
+        num_of_operation++;
+
+    return num_of_operation > 1;
+}
+
+/*
+ * Tell the UE to replace all packet filters of the modified QoS flows with
+ * those that the SMF has now. Call this after apply_qos_rules().
+ *
+ * PDU Session Modification Command carries one QoS rule per QoS flow, and a
+ * QoS rule has only one operation code. Mixed operations do not fit in it.
+ * For example, a flow has A and B, and the UE requests "add C" and "delete A".
+ * The SMF then has B and C. Sending only "add C" would leave A in the UE.
+ * "Replace all with B and C" gives the UE the same packet filters.
+ *
+ * This changes only what is sent to the UE. PFCP handles every
+ * OGS_PFCP_MODIFY_TFT_XXX flag in the same way, by sending the whole PDI.
+ */
+static void replace_all_packet_filters_in_ue(
+        smf_sess_t *sess, qos_modification_t *modification)
+{
+    smf_bearer_t *qos_flow = NULL;
+    smf_pf_t *pf = NULL;
+
+    ogs_assert(sess);
+    ogs_assert(modification);
+
+    ogs_list_for_each_entry(
+            &sess->qos_flow_to_modify_list, qos_flow, to_modify_node) {
+        ogs_list_init(&qos_flow->pf_to_add_list);
+        ogs_list_for_each(&qos_flow->pf_list, pf)
+            ogs_list_add(&qos_flow->pf_to_add_list, &pf->to_add_node);
+    }
+
+    modification->pfcp_flags &=
+        ~(OGS_PFCP_MODIFY_TFT_NEW|OGS_PFCP_MODIFY_TFT_ADD|
+        OGS_PFCP_MODIFY_TFT_DELETE);
+    modification->pfcp_flags |= OGS_PFCP_MODIFY_TFT_REPLACE;
+}
+
+/*
+ * Validate and apply the Requested QoS rules IE.
+ * If OGS_ERROR is returned, the session and *pfcp_flags are not changed.
+ */
+int gsm_handle_pdu_session_modification_qos_rules(
+        smf_sess_t *sess,
+        ogs_nas_qos_rules_t *requested_qos_rules,
+        uint64_t *pfcp_flags)
+{
+    smf_ue_t *smf_ue = NULL;
+    int num_of_rule = 0;
+
+    ogs_nas_qos_rule_t qos_rule[OGS_NAS_MAX_NUM_OF_QOS_RULE];
+    qos_modification_t modification;
+
+    ogs_assert(requested_qos_rules);
+    ogs_assert(pfcp_flags);
+
+    ogs_assert(sess);
+    smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
+    ogs_assert(smf_ue);
+
+    num_of_rule = ogs_nas_parse_qos_rules(qos_rule, requested_qos_rules);
+    if (!num_of_rule) {
+        ogs_error("[%s:%d] Cannot parse requested QoS rules",
+                smf_ue->supi, sess->psi);
+        return OGS_ERROR;
+    }
+
+    memset(&modification, 0, sizeof(modification));
+    if (validate_qos_rules(
+                sess, qos_rule, num_of_rule, &modification) != OGS_OK) {
+        ogs_error("[%s:%d] Invalid requested QoS rules",
+                smf_ue->supi, sess->psi);
+        return OGS_ERROR;
+    }
+
+    apply_qos_rules(sess, qos_rule, num_of_rule);
+    if (has_mixed_packet_filter_changes(modification.pfcp_flags))
+        replace_all_packet_filters_in_ue(sess, &modification);
+
+    *pfcp_flags |= modification.pfcp_flags;
 
     return OGS_OK;
 }
@@ -574,31 +897,27 @@ static uint64_t gsm_qos_flow_bitrate(ogs_nas_bitrate_t *nas_bitrate)
     return ogs_min(bitrate, OGS_MAX_BITRATE_NGAP);
 }
 
-int gsm_handle_pdu_session_modification_qos_flow_descriptions(
-        smf_sess_t *sess,
-        ogs_nas_qos_flow_descriptions_t *requested_qos_flow_descriptions,
-        uint64_t *pfcp_flags)
+/*
+ * Check every requested QoS flow description and record the changes in
+ * modification.
+ *
+ * The session is not changed, whether this returns OGS_OK or OGS_ERROR.
+ * After OGS_OK, apply_qos_flow_descriptions() cannot fail for the same
+ * descriptions.
+ */
+static int validate_qos_flow_descriptions(smf_sess_t *sess,
+        ogs_nas_qos_flow_description_t *qos_flow_description,
+        int num_of_description, qos_modification_t *modification)
 {
     smf_ue_t *smf_ue = NULL;
-    int i, j, num_of_description = 0;
+    int i, j;
 
-    ogs_nas_qos_flow_description_t
-        qos_flow_description[OGS_NAS_MAX_NUM_OF_QOS_FLOW_DESCRIPTION];
-
-    ogs_assert(requested_qos_flow_descriptions);
-    ogs_assert(pfcp_flags);
+    ogs_assert(qos_flow_description);
+    ogs_assert(modification);
 
     ogs_assert(sess);
     smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
     ogs_assert(smf_ue);
-
-    num_of_description = ogs_nas_parse_qos_flow_descriptions(
-            qos_flow_description, requested_qos_flow_descriptions);
-    if (!num_of_description) {
-        ogs_error("[%s:%d] Invalid modification request",
-                smf_ue->supi, sess->psi);
-        return OGS_ERROR;
-    }
 
     for (i = 0; i < num_of_description; i++) {
 
@@ -667,9 +986,8 @@ int gsm_handle_pdu_session_modification_qos_flow_descriptions(
              * delete.
              *
              * Note on form 2) (flow description delete without the paired
-             * rule delete): with this skip, nothing is added to
-             * qos_flow_to_modify_list, so the caller's count check
-             * rejects the request. We deliberately do not treat a lone
+             * rule delete): with this skip, no QoS flow is counted as
+             * modified, so the caller's count check rejects the request. We deliberately do not treat a lone
              * flow description delete as a removal: removal in Open5GS is
              * keyed off the QoS rule, and for a GBR flow a lone flow
              * description delete is itself a syntactical error under
@@ -679,6 +997,60 @@ int gsm_handle_pdu_session_modification_qos_flow_descriptions(
              */
             continue;
         }
+
+        for (j = 0; j < qos_flow_description[i].num_of_parameter; j++) {
+            switch(qos_flow_description[i].param[j].identifier) {
+            case OGS_NAX_QOS_FLOW_PARAMETER_ID_5QI:
+            case OGS_NAX_QOS_FLOW_PARAMETER_ID_GFBR_UPLINK:
+            case OGS_NAX_QOS_FLOW_PARAMETER_ID_GFBR_DOWNLINK:
+            case OGS_NAX_QOS_FLOW_PARAMETER_ID_MFBR_UPLINK:
+            case OGS_NAX_QOS_FLOW_PARAMETER_ID_MFBR_DOWNLINK:
+                break;
+            default:
+                ogs_error("[%s:%d] Unknown qos_flow parameter identifier "
+                        "[%d] [QFI:%d]", smf_ue->supi, sess->psi,
+                        qos_flow_description[i].param[j].identifier,
+                        qos_flow_description[i].identifier);
+                return OGS_ERROR;
+            }
+        }
+
+        qos_modification_add(
+                modification, qos_flow, OGS_PFCP_MODIFY_QOS_MODIFY);
+    }
+
+    return OGS_OK;
+}
+
+/*
+ * Change the QoS flows of the session as requested.
+ *
+ * The descriptions must have passed validate_qos_flow_descriptions().
+ */
+static void apply_qos_flow_descriptions(smf_sess_t *sess,
+        ogs_nas_qos_flow_description_t *qos_flow_description,
+        int num_of_description)
+{
+    int i, j;
+
+    ogs_assert(sess);
+    ogs_assert(qos_flow_description);
+
+    for (i = 0; i < num_of_description; i++) {
+
+        smf_bearer_t *qos_flow =
+            smf_qos_flow_find_by_qfi(
+                    sess, qos_flow_description[i].identifier);
+
+        /* validate_qos_flow_descriptions() has logged and ignored this */
+        if (!qos_flow)
+            continue;
+
+        /* The paired QoS rule delete drives the removal. See Issue #4672 in
+         * validate_qos_flow_descriptions(). */
+        if (qos_flow_description[i].code ==
+                OGS_NAS_DELETE_NEW_QOS_FLOW_DESCRIPTION)
+            continue;
 
         for (j = 0; j < qos_flow_description[i].num_of_parameter; j++) {
             switch(qos_flow_description[i].param[j].identifier) {
@@ -702,30 +1074,83 @@ int gsm_handle_pdu_session_modification_qos_flow_descriptions(
                         &qos_flow_description[i].param[j].br);
                 break;
             default:
-                ogs_error("Unknown qos_flow parameter identifier [%d]",
-                        qos_flow_description[i].param[j].identifier);
-                return OGS_ERROR;
+                /* Rejected by validate_qos_flow_descriptions() */
+                ogs_assert_if_reached();
             }
         }
 
-        *pfcp_flags |= OGS_PFCP_MODIFY_QOS_MODIFY;
         qos_flow_find_or_add(&sess->qos_flow_to_modify_list,
                                 qos_flow, to_modify_node);
 
-        if (*pfcp_flags & OGS_PFCP_MODIFY_QOS_MODIFY)
-            smf_bearer_qos_update(qos_flow);
+        smf_bearer_qos_update(qos_flow);
     }
+}
+
+/*
+ * Validate and apply the Requested QoS flow descriptions IE.
+ * If OGS_ERROR is returned, the session and *pfcp_flags are not changed.
+ */
+int gsm_handle_pdu_session_modification_qos_flow_descriptions(
+        smf_sess_t *sess,
+        ogs_nas_qos_flow_descriptions_t *requested_qos_flow_descriptions,
+        uint64_t *pfcp_flags)
+{
+    smf_ue_t *smf_ue = NULL;
+    int num_of_description = 0;
+
+    ogs_nas_qos_flow_description_t
+        qos_flow_description[OGS_NAS_MAX_NUM_OF_QOS_FLOW_DESCRIPTION];
+    qos_modification_t modification;
+
+    ogs_assert(requested_qos_flow_descriptions);
+    ogs_assert(pfcp_flags);
+
+    ogs_assert(sess);
+    smf_ue = smf_ue_find_by_id(sess->smf_ue_id);
+    ogs_assert(smf_ue);
+
+    num_of_description = ogs_nas_parse_qos_flow_descriptions(
+            qos_flow_description, requested_qos_flow_descriptions);
+    if (!num_of_description) {
+        ogs_error("[%s:%d] Cannot parse requested QoS flow descriptions",
+                smf_ue->supi, sess->psi);
+        return OGS_ERROR;
+    }
+
+    memset(&modification, 0, sizeof(modification));
+    if (validate_qos_flow_descriptions(sess, qos_flow_description,
+                num_of_description, &modification) != OGS_OK) {
+        ogs_error("[%s:%d] Invalid requested QoS flow descriptions",
+                smf_ue->supi, sess->psi);
+        return OGS_ERROR;
+    }
+
+    apply_qos_flow_descriptions(
+            sess, qos_flow_description, num_of_description);
+    *pfcp_flags |= modification.pfcp_flags;
 
     return OGS_OK;
 }
 
+/*
+ * Handle a UE-requested QoS modification.
+ *
+ * Both IEs are parsed and validated before either is applied. A request is
+ * rejected with PDU Session Modification Reject and OGS_ERROR, and the
+ * session then stays as it was, so the caller can keep it operational.
+ */
 int gsm_handle_pdu_session_modification_request(
         smf_sess_t *sess, ogs_sbi_stream_t *stream,
         ogs_nas_5gs_pdu_session_modification_request_t *
             pdu_session_modification_request)
 {
-    int rv;
+    int num_of_rule = 0, num_of_description = 0;
     uint64_t pfcp_flags = 0;
+
+    ogs_nas_qos_rule_t qos_rule[OGS_NAS_MAX_NUM_OF_QOS_RULE];
+    ogs_nas_qos_flow_description_t
+        qos_flow_description[OGS_NAS_MAX_NUM_OF_QOS_FLOW_DESCRIPTION];
+    qos_modification_t modification;
 
     ogs_nas_qos_rules_t *requested_qos_rules =
         &pdu_session_modification_request->requested_qos_rules;
@@ -741,7 +1166,7 @@ int gsm_handle_pdu_session_modification_request(
     ogs_assert(stream);
     ogs_assert(pdu_session_modification_request);
 
-    ogs_list_init(&sess->qos_flow_to_modify_list);
+    memset(&modification, 0, sizeof(modification));
 
     if (pdu_session_modification_request->presencemask &
         OGS_NAS_5GS_PDU_SESSION_MODIFICATION_REQUEST_5GSM_CAUSE_PRESENT) {
@@ -750,31 +1175,47 @@ int gsm_handle_pdu_session_modification_request(
 
     if (pdu_session_modification_request->presencemask &
         OGS_NAS_5GS_PDU_SESSION_MODIFICATION_REQUEST_REQUESTED_QOS_RULES_PRESENT) {
-        rv = gsm_handle_pdu_session_modification_qos_rules(
-                sess, requested_qos_rules, &pfcp_flags);
-        if (rv != OGS_OK) {
-            ogs_error("gsm_handle_pdu_session_modification_qos_rules() failed");
+        num_of_rule = ogs_nas_parse_qos_rules(qos_rule, requested_qos_rules);
+        if (!num_of_rule) {
+            ogs_error("[%s:%d] Cannot parse requested QoS rules",
+                    smf_ue->supi, sess->psi);
+            goto cleanup;
+        }
+
+        if (validate_qos_rules(
+                    sess, qos_rule, num_of_rule, &modification) != OGS_OK) {
+            ogs_error("[%s:%d] Invalid requested QoS rules",
+                    smf_ue->supi, sess->psi);
             goto cleanup;
         }
     }
 
     if (pdu_session_modification_request->presencemask &
         OGS_NAS_5GS_PDU_SESSION_MODIFICATION_REQUEST_REQUESTED_QOS_FLOW_DESCRIPTIONS_PRESENT) {
-        rv = gsm_handle_pdu_session_modification_qos_flow_descriptions(
-                sess, requested_qos_flow_descriptions, &pfcp_flags);
-        if (rv != OGS_OK) {
-            ogs_error("gsm_handle_pdu_session_modification_"
-                    "qos_flow_descriptions() failed");
+        num_of_description = ogs_nas_parse_qos_flow_descriptions(
+                qos_flow_description, requested_qos_flow_descriptions);
+        if (!num_of_description) {
+            ogs_error("[%s:%d] Cannot parse requested QoS flow descriptions",
+                    smf_ue->supi, sess->psi);
+            goto cleanup;
+        }
+
+        if (validate_qos_flow_descriptions(sess, qos_flow_description,
+                    num_of_description, &modification) != OGS_OK) {
+            ogs_error("[%s:%d] Invalid requested QoS flow descriptions",
+                    smf_ue->supi, sess->psi);
             goto cleanup;
         }
     }
 
-    if (ogs_list_count(&sess->qos_flow_to_modify_list) != 1) {
+    if (modification.num_of_qos_flow != 1) {
         ogs_error("[%s:%d] Invalid modification request [modify:%d]",
                 smf_ue->supi, sess->psi,
-                ogs_list_count(&sess->qos_flow_to_modify_list));
+                modification.num_of_qos_flow);
         goto cleanup;
     }
+
+    pfcp_flags = modification.pfcp_flags;
 
     if (pfcp_flags & OGS_PFCP_MODIFY_REMOVE) {
         /*
@@ -819,10 +1260,21 @@ int gsm_handle_pdu_session_modification_request(
         ogs_assert_if_reached();
     }
 
+    /* The request is accepted. Nothing below can reject it. */
+    ogs_list_init(&sess->qos_flow_to_modify_list);
+    if (num_of_rule) {
+        apply_qos_rules(sess, qos_rule, num_of_rule);
+        if (has_mixed_packet_filter_changes(modification.pfcp_flags))
+            replace_all_packet_filters_in_ue(sess, &modification);
+    }
+    if (num_of_description)
+        apply_qos_flow_descriptions(
+                sess, qos_flow_description, num_of_description);
+
     ogs_assert(OGS_OK ==
             smf_5gc_pfcp_send_qos_flow_list_modification_request(
                 sess, stream,
-                OGS_PFCP_MODIFY_UE_REQUESTED|pfcp_flags, 0));
+                OGS_PFCP_MODIFY_UE_REQUESTED|modification.pfcp_flags, 0));
 
     return OGS_OK;
 

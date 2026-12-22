@@ -610,10 +610,16 @@ bool namf_oam_handle_plmns_delete(ogs_sbi_stream_t *stream, ogs_sbi_message_t *m
 
     response->http.content = response_body;
     response->http.content_length = strlen(response_body);
-    ogs_assert(true == ogs_sbi_server_send_response(stream, response));
 
+    /*
+     * plmn_id_str points into the request. Sending the response can close
+     * the stream and free the request before returning, so write the log
+     * first. Do not use plmn_id_str or message after sending.
+     */
     ogs_info("[OAM] PLMN deleted: %s (%d entries), remaining: %d",
         plmn_id_str, deleted_count, amf_self()->num_of_plmn_support);
+
+    ogs_assert(true == ogs_sbi_server_send_response(stream, response));
 
     return true;
 }

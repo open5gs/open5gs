@@ -2321,9 +2321,19 @@ void smf_gsm_state_operational(ogs_fsm_t *s, smf_event_t *e)
                 rv = gsm_handle_pdu_session_modification_request(sess, stream,
                         &nas_message->gsm.pdu_session_modification_request);
                 if (rv != OGS_OK) {
-                    ogs_error("[%s:%d] Cannot handle NAS message",
+                    /*
+                     * Issue #5357
+                     *
+                     * PDU Session Modification Reject has been sent and the
+                     * session was not changed. As in Issue #5087 above, the
+                     * PDU session is not released (TS24.501 6.4.2.4), so
+                     * stay in the operational state.
+                     *
+                     * smf_gsm_state_exception would remove the session only
+                     * in the SMF, leaving it in the UPF, PCF and AMF.
+                     */
+                    ogs_error("[%s:%d] PDU session modification rejected",
                             smf_ue->supi, sess->psi);
-                    OGS_FSM_TRAN(s, smf_gsm_state_exception);
                 }
             }
             break;
