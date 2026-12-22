@@ -36,6 +36,10 @@ static OGS_POOL(pool, ogs_gtp_xact_t);
 static ogs_gtp_xact_t *ogs_gtp_xact_remote_create(ogs_gtp_node_t *gnode, uint8_t gtp_version, uint32_t sqn);
 static ogs_gtp_xact_stage_t ogs_gtp2_xact_get_stage(uint8_t type, uint32_t xid);
 static ogs_gtp_xact_stage_t ogs_gtp1_xact_get_stage(uint8_t type, uint32_t xid);
+static bool ogs_gtp_xact_response_matches_request(
+        uint8_t gtp_version, uint8_t request_type, uint8_t response_type);
+static bool ogs_gtp1_xact_response_matches_request(
+        uint8_t request_type, uint8_t response_type);
 static bool ogs_gtp2_xact_response_matches_request(
         uint8_t request_type, uint8_t response_type);
 static int ogs_gtp_xact_delete(ogs_gtp_xact_t *xact);
@@ -513,6 +517,7 @@ static int ogs_gtp_xact_update_rx(ogs_gtp_xact_t *xact, uint8_t type)
 {
     char buf[OGS_ADDRSTRLEN];
     ogs_gtp_xact_stage_t stage;
+    ogs_gtp_xact_stage_t sent_stage;
 
     ogs_debug("[%d] %s UPD RX-%d  peer [%s]:%d",
             xact->xid,
@@ -579,6 +584,35 @@ static int ogs_gtp_xact_update_rx(ogs_gtp_xact_t *xact, uint8_t type)
                 return OGS_ERROR;
             }
 
+            /*
+             * GTPv1: the only intermediate message is the SGSN Context
+             * Response, which answers the SGSN Context Request we sent in
+             * step 0. The transaction was found by its sequence number
+             * only, so an SGSN Context Response that arrives on another
+             * transaction (for example, a RAN Information Relay) does not
+             * answer it. Discard it and keep the transaction, as for the
+             * final stage below.
+             *
+             * GTPv2-C is not checked here. Its intermediate message is a
+             * request sent by the peer in reply to our Command (for
+             * example, a Bearer Resource Command may be followed by a
+             * Create, Update or Delete Bearer Request), so one Command
+             * does not map to a single message type.
+             */
+            if (xact->gtp_version == 1 &&
+                ogs_gtp1_xact_response_matches_request(
+                    xact->seq[0].type, type) == false) {
+                ogs_error("[%d] %s Discard intermediate type %d "
+                        "for request type %d peer [%s]:%d",
+                        xact->xid,
+                        xact->org == OGS_GTP_LOCAL_ORIGINATOR ?
+                            "LOCAL " : "REMOTE",
+                        type, xact->seq[0].type,
+                        OGS_ADDR(&xact->gnode->addr, buf),
+                        OGS_PORT(&xact->gnode->addr));
+                return OGS_RETRY;
+            }
+
             if (xact->tm_holding)
                 ogs_timer_start(xact->tm_holding,
                         ogs_local_conf()->time.message.gtp.t3_holding_duration);
@@ -604,9 +638,8 @@ static int ogs_gtp_xact_update_rx(ogs_gtp_xact_t *xact, uint8_t type)
              * running, so the request is still retransmitted and the
              * matching response can still complete the transaction.
              */
-            if (xact->gtp_version == 2 &&
-                ogs_gtp2_xact_response_matches_request(
-                    xact->seq[0].type, type) == false) {
+            if (ogs_gtp_xact_response_matches_request(
+                    xact->gtp_version, xact->seq[0].type, type) == false) {
                 ogs_error("[%d] %s Discard response type %d "
                         "for request type %d peer [%s]:%d",
                         xact->xid,
@@ -687,17 +720,52 @@ static int ogs_gtp_xact_update_rx(ogs_gtp_xact_t *xact, uint8_t type)
             }
 
             /*
-             * Issue #5346: in a transaction started by a remote Command
-             * message, step 1 is the request we sent in reply to it
-             * (for example, a Create Bearer Request triggered by a
-             * Bearer Resource Command). The final message must answer
-             * that request. A response of another message type is
-             * discarded for the same reason as in the local case above,
-             * and the transaction is kept for the matching response.
+             * Step 1 is the message we sent in reply to the peer's
+             * request. If that was already a final message (for example,
+             * a Create PDP Context Response), we expect nothing more from
+             * the peer. The transaction remains only to retransmit our
+             * response when the request is duplicated.
+             *
+             * Discard the message and keep the transaction for that
+             * purpose. Check this before looking up the response table
+             * below: a final message is not a request, so the lookup
+             * would wrongly report it as a missing table entry.
              */
-            if (xact->gtp_version == 2 &&
-                ogs_gtp2_xact_response_matches_request(
-                    xact->seq[1].type, type) == false) {
+            if (xact->gtp_version == 1)
+                sent_stage = ogs_gtp1_xact_get_stage(
+                        xact->seq[1].type, xact->xid);
+            else
+                sent_stage = ogs_gtp2_xact_get_stage(
+                        xact->seq[1].type, xact->xid);
+
+            if (sent_stage == GTP_XACT_FINAL_STAGE) {
+                ogs_error("[%d] %s Transaction already answered "
+                        "with type %d. Discard type %d peer [%s]:%d",
+                        xact->xid,
+                        xact->org == OGS_GTP_LOCAL_ORIGINATOR ?
+                            "LOCAL " : "REMOTE",
+                        xact->seq[1].type, type,
+                        OGS_ADDR(&xact->gnode->addr, buf),
+                        OGS_PORT(&xact->gnode->addr));
+                return OGS_RETRY;
+            }
+
+            /*
+             * Issue #5346: in a transaction started by the peer, step 1
+             * is the message we sent in reply to its request, and the
+             * final message must answer it:
+             *   - GTPv2-C: the request we sent in reply to a Command
+             *     (for example, a Create Bearer Request triggered by a
+             *     Bearer Resource Command).
+             *   - GTPv1: the SGSN Context Response we sent in reply to an
+             *     SGSN Context Request, answered by the SGSN Context
+             *     Acknowledge.
+             * A message of another type is discarded for the same reason
+             * as in the local case above, and the transaction is kept for
+             * the matching message.
+             */
+            if (ogs_gtp_xact_response_matches_request(
+                    xact->gtp_version, xact->seq[1].type, type) == false) {
                 ogs_error("[%d] %s Discard response type %d "
                         "for request type %d peer [%s]:%d",
                         xact->xid,
@@ -1212,6 +1280,158 @@ static ogs_gtp_xact_stage_t ogs_gtp1_xact_get_stage(uint8_t type, uint32_t xid)
     }
 
     return stage;
+}
+
+/*
+ * Check whether a received message answers the message we sent and are
+ * waiting to be answered, using the table of the transaction's GTP
+ * version:
+ *   - GTPv1:   ogs_gtp1_xact_response_matches_request()
+ *   - GTPv2-C: ogs_gtp2_xact_response_matches_request()
+ *
+ * Returns true if response_type answers request_type, false otherwise.
+ * This function only compares message types and does not change state.
+ */
+static bool ogs_gtp_xact_response_matches_request(
+        uint8_t gtp_version, uint8_t request_type, uint8_t response_type)
+{
+    if (gtp_version == 1)
+        return ogs_gtp1_xact_response_matches_request(
+                request_type, response_type);
+
+    if (gtp_version == 2)
+        return ogs_gtp2_xact_response_matches_request(
+                request_type, response_type);
+
+    ogs_error("Invalid GTP version %u (request type %u, response type %u)",
+            gtp_version, request_type, response_type);
+    return false;
+}
+
+/*
+ * Check whether a GTPv1 message answers the message that is outstanding
+ * in the transaction.
+ *
+ * request_type is the message type we sent and are waiting to be
+ * answered:
+ *   - xact->seq[0].type for a request we originated, or
+ *   - xact->seq[1].type for the SGSN Context Response we sent in reply
+ *     to a remote SGSN Context Request.
+ *
+ * The table below lists every message type that ogs_gtp1_xact_get_stage()
+ * classifies as a request, together with the only message that answers
+ * it, as defined in TS 29.060 Table 1. Each pair is written out on
+ * purpose instead of being derived from the numeric message type, so
+ * that a reader can check it against the specification line by line.
+ *
+ * The SGSN Context procedure has three messages:
+ *   SGSN Context Request -> SGSN Context Response (intermediate stage)
+ *                        -> SGSN Context Acknowledge (final stage)
+ * so both the SGSN Context Request and the SGSN Context Response are
+ * listed, each with the message that answers it.
+ *
+ * GTPv1 Version Not Supported is not classified by
+ * ogs_gtp1_xact_get_stage(), so it is rejected before this check and
+ * is not accepted here.
+ *
+ * Returns true if response_type answers request_type, false otherwise.
+ * This function only compares message types and does not change state.
+ */
+static bool ogs_gtp1_xact_response_matches_request(
+        uint8_t request_type, uint8_t response_type)
+{
+    uint8_t expected_type = 0;
+
+    switch (request_type) {
+    case OGS_GTP1_ECHO_REQUEST_TYPE:
+        expected_type = OGS_GTP1_ECHO_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_NODE_ALIVE_REQUEST_TYPE:
+        expected_type = OGS_GTP1_NODE_ALIVE_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_REDIRECTION_REQUEST_TYPE:
+        expected_type = OGS_GTP1_REDIRECTION_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_CREATE_PDP_CONTEXT_REQUEST_TYPE:
+        expected_type = OGS_GTP1_CREATE_PDP_CONTEXT_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_UPDATE_PDP_CONTEXT_REQUEST_TYPE:
+        expected_type = OGS_GTP1_UPDATE_PDP_CONTEXT_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_DELETE_PDP_CONTEXT_REQUEST_TYPE:
+        expected_type = OGS_GTP1_DELETE_PDP_CONTEXT_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_INITIATE_PDP_CONTEXT_ACTIVATION_REQUEST_TYPE:
+        expected_type =
+            OGS_GTP1_INITIATE_PDP_CONTEXT_ACTIVATION_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_PDU_NOTIFICATION_REQUEST_TYPE:
+        expected_type = OGS_GTP1_PDU_NOTIFICATION_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_PDU_NOTIFICATION_REJECT_REQUEST_TYPE:
+        expected_type = OGS_GTP1_PDU_NOTIFICATION_REJECT_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_SEND_ROUTEING_INFORMATION_FOR_GPRS_REQUEST_TYPE:
+        expected_type =
+            OGS_GTP1_SEND_ROUTEING_INFORMATION_FOR_GPRS_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_FAILURE_REPORT_REQUEST_TYPE:
+        expected_type = OGS_GTP1_FAILURE_REPORT_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_NOTE_MS_GPRS_PRESENT_REQUEST_TYPE:
+        expected_type = OGS_GTP1_NOTE_MS_GPRS_PRESENT_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_IDENTIFICATION_REQUEST_TYPE:
+        expected_type = OGS_GTP1_IDENTIFICATION_RESPONSE_TYPE;
+        break;
+
+    case OGS_GTP1_SGSN_CONTEXT_REQUEST_TYPE:
+        expected_type = OGS_GTP1_SGSN_CONTEXT_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_SGSN_CONTEXT_RESPONSE_TYPE:
+        expected_type = OGS_GTP1_SGSN_CONTEXT_ACKNOWLEDGE_TYPE;
+        break;
+
+    case OGS_GTP1_FORWARD_RELOCATION_REQUEST_TYPE:
+        expected_type = OGS_GTP1_FORWARD_RELOCATION_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_RELOCATION_CANCEL_REQUEST_TYPE:
+        expected_type = OGS_GTP1_RELOCATION_CANCEL_RESPONSE_TYPE;
+        break;
+    case OGS_GTP1_UE_REGISTRATION_QUERY_REQUEST_TYPE:
+        expected_type = OGS_GTP1_UE_REGISTRATION_QUERY_RESPONSE_TYPE;
+        break;
+
+    /*
+     * TS 29.060 defines no response for the RAN Information Relay, so
+     * no message can answer it. Log it, because a message that arrives
+     * here means the peer answered a message that has no response,
+     * which is different from a missing table entry below.
+     */
+    case OGS_GTP1_RAN_INFORMATION_RELAY_TYPE:
+        ogs_error("Request type %u has no response in "
+                "TS 29.060 (response type %u)",
+                request_type, response_type);
+        return false;
+
+    default:
+        /*
+         * A request type missing from the table above. If a new request
+         * is added to ogs_gtp1_xact_get_stage() without its response
+         * being added here, every response to it is discarded. Log it so
+         * that the missing entry can be found from the log alone.
+         *
+         * Requests that have no response at all are listed above with
+         * their own log, so this log means only a missing entry.
+         */
+        ogs_error("No response defined for request type %u "
+                "(response type %u): add it to "
+                "ogs_gtp1_xact_response_matches_request()",
+                request_type, response_type);
+        return false;
+    }
+
+    return response_type == expected_type;
 }
 
 /*
