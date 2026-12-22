@@ -39,6 +39,8 @@ static ogs_pfcp_xact_t *ogs_pfcp_xact_remote_create(
         ogs_pfcp_node_t *node, uint32_t sqn);
 static ogs_pfcp_xact_stage_t ogs_pfcp_xact_get_stage(
         uint8_t type, uint32_t xid);
+static bool ogs_pfcp_xact_response_matches_request(
+        uint8_t request_type, uint8_t response_type);
 static int ogs_pfcp_xact_update_rx(ogs_pfcp_xact_t *xact, uint8_t type);
 
 static void response_timeout(void *data);
@@ -767,18 +769,40 @@ int ogs_pfcp_xact_receive(
      * 3GPP TS 29.244 7.6.5: an unexpected response shall be discarded.
      * A response of another message type, or with the SEID of another
      * session, does not answer the outstanding request.
+     *
+     * The transaction was found by its sequence number only, so both
+     * checks below are needed before the response is accepted. On
+     * discard the transaction is kept: T3-RESPONSE keeps running, so the
+     * request is still retransmitted and the matching response can still
+     * complete it.
+     *
+     * PFCP has no Command procedure like GTPv2-C, so the outstanding
+     * request of a local transaction is always the one sent in step 0.
      */
-    if (new && stage == PFCP_XACT_FINAL_STAGE &&
-        ((type != new->seq[0].type + 1 &&
-          type != OGS_PFCP_VERSION_NOT_SUPPORTED_RESPONSE_TYPE) ||
-         (new->local_seid && h->seid_presence && h->seid &&
-          h->seid != new->local_seid))) {
-        ogs_error("[%d] Discard type %u SEID 0x%lx for Request type %u "
-                "SEID 0x%lx from PFCP peer %s", xid, type,
-                h->seid_presence ? (long)h->seid : 0,
-                new->seq[0].type, (long)new->local_seid,
-                ogs_sockaddr_to_string_static(node->addr_list));
-        return OGS_RETRY;
+    if (new && stage == PFCP_XACT_FINAL_STAGE) {
+        if (ogs_pfcp_xact_response_matches_request(
+                    new->seq[0].type, type) == false) {
+            ogs_error("[%d] Discard response type %u "
+                    "for request type %u from PFCP peer %s",
+                    xid, type, new->seq[0].type,
+                    ogs_sockaddr_to_string_static(node->addr_list));
+            return OGS_RETRY;
+        }
+
+        /*
+         * A response for a session carries the SEID that we allocated
+         * for that session. A zero SEID is still allowed, as before: the
+         * peer sends SEID 0 when it cannot find the session, for example
+         * in a rejection with cause "Session context not found".
+         */
+        if (new->local_seid && h->seid_presence && h->seid &&
+            h->seid != new->local_seid) {
+            ogs_error("[%d] Discard response type %u with SEID 0x%lx "
+                    "for request SEID 0x%lx from PFCP peer %s",
+                    xid, type, (long)h->seid, (long)new->local_seid,
+                    ogs_sockaddr_to_string_static(node->addr_list));
+            return OGS_RETRY;
+        }
     }
 
     if (!new) {
@@ -809,6 +833,77 @@ int ogs_pfcp_xact_receive(
 
     *xact = new;
     return rv;
+}
+
+/*
+ * Check whether a PFCP message in the final stage answers the request
+ * that is outstanding in the transaction (xact->seq[0].type).
+ *
+ * The table below lists every message type that ogs_pfcp_xact_get_stage()
+ * classifies as a request, together with the only message that answers
+ * it, as defined in TS 29.244 Table 7.3-1. Each pair is written out on
+ * purpose instead of being derived from the numeric message type, so
+ * that a reader can check it against the specification line by line.
+ *
+ * Version Not Supported Response may answer any request, so it is
+ * accepted for every request, as it was before this helper was added.
+ *
+ * PFD Management, Node Report, Session Set Deletion and Session Set
+ * Modification are not listed: ogs_pfcp_xact_get_stage() does not
+ * classify them, so a response to them is rejected before this check.
+ *
+ * Returns true if response_type answers request_type, false otherwise.
+ * This function only compares message types and does not change state.
+ */
+static bool ogs_pfcp_xact_response_matches_request(
+        uint8_t request_type, uint8_t response_type)
+{
+    uint8_t expected_type = 0;
+
+    if (response_type == OGS_PFCP_VERSION_NOT_SUPPORTED_RESPONSE_TYPE)
+        return true;
+
+    switch (request_type) {
+    case OGS_PFCP_HEARTBEAT_REQUEST_TYPE:
+        expected_type = OGS_PFCP_HEARTBEAT_RESPONSE_TYPE;
+        break;
+    case OGS_PFCP_ASSOCIATION_SETUP_REQUEST_TYPE:
+        expected_type = OGS_PFCP_ASSOCIATION_SETUP_RESPONSE_TYPE;
+        break;
+    case OGS_PFCP_ASSOCIATION_UPDATE_REQUEST_TYPE:
+        expected_type = OGS_PFCP_ASSOCIATION_UPDATE_RESPONSE_TYPE;
+        break;
+    case OGS_PFCP_ASSOCIATION_RELEASE_REQUEST_TYPE:
+        expected_type = OGS_PFCP_ASSOCIATION_RELEASE_RESPONSE_TYPE;
+        break;
+    case OGS_PFCP_SESSION_ESTABLISHMENT_REQUEST_TYPE:
+        expected_type = OGS_PFCP_SESSION_ESTABLISHMENT_RESPONSE_TYPE;
+        break;
+    case OGS_PFCP_SESSION_MODIFICATION_REQUEST_TYPE:
+        expected_type = OGS_PFCP_SESSION_MODIFICATION_RESPONSE_TYPE;
+        break;
+    case OGS_PFCP_SESSION_DELETION_REQUEST_TYPE:
+        expected_type = OGS_PFCP_SESSION_DELETION_RESPONSE_TYPE;
+        break;
+    case OGS_PFCP_SESSION_REPORT_REQUEST_TYPE:
+        expected_type = OGS_PFCP_SESSION_REPORT_RESPONSE_TYPE;
+        break;
+
+    default:
+        /*
+         * A request type missing from the table above. If a new request
+         * is added to ogs_pfcp_xact_get_stage() without its response
+         * being added here, every response to it is discarded. Log it so
+         * that the missing entry can be found from the log alone.
+         */
+        ogs_error("No response defined for request type %u "
+                "(response type %u): add it to "
+                "ogs_pfcp_xact_response_matches_request()",
+                request_type, response_type);
+        return false;
+    }
+
+    return response_type == expected_type;
 }
 
 static ogs_pfcp_xact_stage_t ogs_pfcp_xact_get_stage(uint8_t type, uint32_t xid)

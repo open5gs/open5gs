@@ -1341,15 +1341,32 @@ static bool ogs_gtp2_xact_response_matches_request(
 
     /*
      * TS 29.274 Table 6.1-1 defines no response for these messages,
-     * so no message can answer them.
+     * so no message can answer them. Log it, because a message that
+     * arrives here means the peer answered a message that has no
+     * response, which is different from a missing table entry below.
      */
     case OGS_GTP2_TRACE_SESSION_ACTIVATION_TYPE:
     case OGS_GTP2_TRACE_SESSION_DEACTIVATION_TYPE:
     case OGS_GTP2_STOP_PAGING_INDICATION_TYPE:
+        ogs_error("Request type %u has no response in "
+                "TS 29.274 Table 6.1-1 (response type %u)",
+                request_type, response_type);
         return false;
 
     default:
-        /* Not a request handled by ogs_gtp2_xact_get_stage(). */
+        /*
+         * A request type missing from the table above. If a new request
+         * is added to ogs_gtp2_xact_get_stage() without its response
+         * being added here, every response to it is discarded. Log it so
+         * that the missing entry can be found from the log alone.
+         *
+         * Requests that have no response at all are listed above with
+         * their own log, so this log means only a missing entry.
+         */
+        ogs_error("No response defined for request type %u "
+                "(response type %u): add it to "
+                "ogs_gtp2_xact_response_matches_request()",
+                request_type, response_type);
         return false;
     }
 
