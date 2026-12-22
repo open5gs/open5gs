@@ -45,7 +45,7 @@ static OGS_POOL(sess_state_pool, struct sess_state);
 static ogs_thread_mutex_t sess_state_mutex;
 
 static int decode_pcc_rule_definition(
-        ogs_pcc_rule_t *pcc_rule, struct avp *avpch1, int *perror);
+        ogs_pcc_rule_t *pcc_rule, struct avp *avpch1);
 static void smf_gx_cca_cb(void *data, struct msg **msg);
 
 static __inline__ struct sess_state *new_state(os0_t sid)
@@ -1186,14 +1186,12 @@ static void smf_gx_cca_cb(void *data, struct msg **msg)
                         ogs_pcc_rule_t *pcc_rule = NULL;
                         smf_bearer_t *bearer = NULL;
                         int num_of_flow = 0;
-                        int decode_error = 0;
 
                         pcc_rule = &gx_message->session_data.pcc_rule
                                 [gx_message->session_data.num_of_pcc_rule];
 
-                        rv = decode_pcc_rule_definition(
-                                pcc_rule, avpch1, &decode_error);
-                        if (rv != OGS_OK || decode_error) {
+                        rv = decode_pcc_rule_definition(pcc_rule, avpch1);
+                        if (rv != OGS_OK) {
                             ogs_error("decode_pcc_rule_definition() failed");
                             OGS_PCC_RULE_FREE(pcc_rule);
                             error++;
@@ -1454,13 +1452,11 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
                         pcc_rule = &gx_message->session_data.pcc_rule
                                 [gx_message->session_data.num_of_pcc_rule];
 
-                        rv = decode_pcc_rule_definition(
-                                pcc_rule, avpch1, &error);
-                        ogs_assert(rv == OGS_OK);
-
-                        if (error) {
+                        rv = decode_pcc_rule_definition(pcc_rule, avpch1);
+                        if (rv != OGS_OK) {
                             ogs_error("decode_pcc_rule_definition() failed");
                             OGS_PCC_RULE_FREE(pcc_rule);
+                            error = 1;
                             experimental_result_code =
                                 OGS_DIAM_GX_DIAMETER_PCC_RULE_EVENT;
                             goto out;
@@ -1685,8 +1681,19 @@ void smf_gx_final(void)
     ogs_thread_mutex_destroy(&sess_state_mutex);
 }
 
+/*
+ * Decode a Charging-Rule-Definition AVP into pcc_rule.
+ *
+ * Returns OGS_OK if the whole rule is valid. Returns OGS_ERROR if any
+ * sub-AVP is missing or invalid. Decoding continues after the first problem
+ * so that every problem in the rule is logged.
+ *
+ * On OGS_ERROR, pcc_rule can still hold a name and flows decoded before or
+ * after the problem. The caller must release them with OGS_PCC_RULE_FREE()
+ * and must not use the rule.
+ */
 static int decode_pcc_rule_definition(
-        ogs_pcc_rule_t *pcc_rule, struct avp *avpch1, int *perror)
+        ogs_pcc_rule_t *pcc_rule, struct avp *avpch1)
 {
     int ret = 0, error = 0;
     struct avp *avpch2, *avpch3, *avpch4;
@@ -1886,8 +1893,28 @@ static int decode_pcc_rule_definition(
         fd_msg_browse(avpch2, MSG_BRW_NEXT, &avpch2, NULL);
     }
 
-    if (perror)
-        *perror = error;
+    /*
+     * Issue #5349
+     *
+     * Charging-Rule-Name is mandatory in Charging-Rule-Definition
+     * (TS 29.212, clause 5.3.4), but freeDiameter does not reject
+     * a definition without it.
+     *
+     * Both callers, smf_gx_cca_cb() and smf_gx_rar_cb(), look up the bearer
+     * by this name, and smf_bearer_find_by_pcc_rule_name() asserts that it
+     * is not NULL. Reject the rule here so that a missing name does not
+     * abort the SMF.
+     */
+    if (!pcc_rule->name) {
+        ogs_error("No Charging-Rule-Name in Gx Charging-Rule-Definition");
+        error++;
+    }
+
+    if (error) {
+        ogs_error("Invalid Gx Charging-Rule-Definition [name:%s,errors:%d]",
+                pcc_rule->name ? pcc_rule->name : "none", error);
+        return OGS_ERROR;
+    }
 
     return OGS_OK;
 }
