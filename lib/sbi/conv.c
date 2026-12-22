@@ -213,8 +213,13 @@ char *ogs_supi_from_suci(const char *suci)
                     plain_bcd = ogs_calloc(1, plain_text.size*2+1);
                     ogs_assert(plain_bcd);
 
-                    ogs_buffer_to_bcd(plain_text.data, plain_text.size,
-                        plain_bcd, plain_text.size*2+1);
+                    if (!ogs_buffer_to_bcd(plain_text.data, plain_text.size,
+                            plain_bcd, plain_text.size*2+1)) {
+                        ogs_error("Invalid MSIN in de-concealed SUCI");
+                        ogs_free(plain_text.data);
+                        ogs_free(plain_bcd);
+                        goto cleanup;
+                    }
 
                     supi = ogs_msprintf("imsi-%s%s%s",
                             array[2], array[3], plain_bcd);

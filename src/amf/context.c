@@ -2664,7 +2664,7 @@ static void amf_ue_release_old_context(
     amf_ue_remove(old_amf_ue);
 }
 
-void amf_ue_set_suci(amf_ue_t *amf_ue,
+int amf_ue_set_suci(amf_ue_t *amf_ue,
         ogs_nas_5gs_mobile_identity_t *mobile_identity)
 {
     amf_ue_t *old_amf_ue = NULL;
@@ -2677,7 +2677,12 @@ void amf_ue_set_suci(amf_ue_t *amf_ue,
             (OGS_NAS_5GS_MOBILE_IDENTITY_SUCI_MIN_SIZE + 1));
 
     suci = ogs_nas_5gs_suci_from_mobile_identity(mobile_identity);
-    ogs_assert(suci);
+    if (!suci) {
+        ogs_error("Cannot get the SUCI from Mobile Identity");
+        ogs_log_hexdump(OGS_LOG_ERROR,
+                mobile_identity->buffer, mobile_identity->length);
+        return OGS_ERROR;
+    }
 
     /*
      * A SUCI alone cannot transfer a registration (TS 24.501 5.5.1.2.8 f)).
@@ -2697,6 +2702,8 @@ void amf_ue_set_suci(amf_ue_t *amf_ue,
     if (!old_amf_ue || old_amf_ue == amf_ue)
         ogs_hash_set(self.suci_hash,
                 amf_ue->suci, strlen(amf_ue->suci), amf_ue);
+
+    return OGS_OK;
 }
 
 void amf_ue_set_supi(amf_ue_t *amf_ue, char *supi)
