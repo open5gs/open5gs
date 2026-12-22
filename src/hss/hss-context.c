@@ -963,36 +963,54 @@ char *hss_cx_get_user_name(char *public_identity)
     return user_name;
 }
 
+static hss_impu_t *impu_find_cx(const char *id)
+{
+    hss_impu_t *impu = impu_find_by_id((char *)id);
+    const char *p = id, *at = NULL;
+    char buf[OGS_MAX_FQDN_LEN + 128];
+
+    if (impu || !id)
+        return impu;
+
+    if (strncmp(id, "tel:", 4) == 0) {
+        p = id + 4;
+        while (*p == '+') p++;
+        ogs_snprintf(buf, sizeof(buf), "tel:+%s", p);
+        if ((impu = impu_find_by_id(buf))) return impu;
+        ogs_snprintf(buf, sizeof(buf), "tel:%s", p);
+        return impu_find_by_id(buf);
+    }
+
+    if (strncmp(id, "sip:", 4) == 0 && (at = strchr(id + 4, '@')) && at[1]) {
+        p = id + 4;
+        while (*p == '+') p++;
+        size_t ulen = (size_t)(at - p);
+        ogs_snprintf(buf, sizeof(buf), "sip:%.*s%s", (int)ulen, p, at);
+        if ((impu = impu_find_by_id(buf))) return impu;
+        ogs_snprintf(buf, sizeof(buf), "tel:+%.*s", (int)ulen, p);
+        return impu_find_by_id(buf);
+    }
+
+    return NULL;
+}
+
 char *hss_cx_get_server_name(char *public_identity)
 {
     char *server_name = NULL;
-
-    hss_impi_t *impi = NULL;
     hss_impu_t *impu = NULL;
 
     ogs_thread_mutex_lock(&self.cx_lock);
 
-    impu = impu_find_by_id(public_identity);
+    impu = impu_find_cx(public_identity);
     if (impu) {
         server_name = impu->server_name;
-        if (!server_name) {
-            impi = impu->impi;
-            ogs_assert(impi);
-
-            server_name = impi_get_server_name(impi);
-        }
-
-        /*
-         * MAR/SAR can free the selected string after cx_lock is released,
-         * including a name found through another IMPU of the same IMPI.
-         * Copy it under the lock so UAR/LIR can safely build their AVPs.
-         */
+        if (!server_name && impu->impi)
+            server_name = impi_get_server_name(impu->impi);
         if (server_name)
             server_name = ogs_strdup(server_name);
     }
 
     ogs_thread_mutex_unlock(&self.cx_lock);
-
     return server_name;
 }
 
