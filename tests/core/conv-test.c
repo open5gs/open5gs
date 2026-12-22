@@ -197,6 +197,10 @@ static void conv_test7(abts_case *tc, void *data)
     int buf2_len = 8;
     uint8_t buf3[8] = { 0x00, 0x01, 0x01, 0x21, 0x43, 0x65, 0x18, 0xf9 };
     int buf3_len = 8;
+    /* 0xa and 0xf outside the odd-length filler are not digits */
+    uint8_t buf4[3] = { 0x21, 0x43, 0xa5 };
+    uint8_t buf5[3] = { 0x21, 0xf3, 0x65 };
+    uint8_t buf6[3] = { 0x21, 0x43, 0x6e };
 
     ABTS_PTR_NOTNULL(tc, ogs_buffer_to_bcd(buf1, buf1_len, out, sizeof(out)));
     ABTS_TRUE(tc, strcmp("491725670014", out) == 0);
@@ -224,6 +228,24 @@ static void conv_test7(abts_case *tc, void *data)
     /* Empty input */
     ABTS_PTR_NOTNULL(tc, ogs_buffer_to_bcd(buf1, 0, out, sizeof(out)));
     ABTS_TRUE(tc, strcmp("", out) == 0);
+
+    /*
+     * A nibble over 9 is not a digit : fail instead of writing one of
+     * ':' ';' '<' '=' '>' '?' into the identity.
+     */
+    memset(bounded, 0xa5, sizeof(bounded));
+    ABTS_PTR_EQUAL(tc, NULL,
+            ogs_buffer_to_bcd(buf4, sizeof(buf4), bounded, sizeof(bounded)));
+    ABTS_PTR_EQUAL(tc, NULL,
+            ogs_buffer_to_bcd(buf5, sizeof(buf5), bounded, sizeof(bounded)));
+    ABTS_PTR_EQUAL(tc, NULL,
+            ogs_buffer_to_bcd(buf6, sizeof(buf6), bounded, sizeof(bounded)));
+    ABTS_TRUE(tc, memcmp(bounded, untouched, sizeof(bounded)) == 0);
+
+    /* The 0xf filler in the high nibble of the last octet is still fine */
+    ABTS_PTR_NOTNULL(tc,
+            ogs_buffer_to_bcd(buf5, 2, out, sizeof(out)));
+    ABTS_TRUE(tc, strcmp("123", out) == 0);
 }
 
 /* Convert a hex string that the test expects to be valid */

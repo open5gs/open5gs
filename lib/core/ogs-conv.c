@@ -184,9 +184,10 @@ void *ogs_bcd_to_buffer_reverse_order(const char *in, void *out, int *out_len)
  * nibble of the last octet marks an odd number of digits) into
  * a NUL-terminated ASCII string.
  *
- * Return out, or NULL if all digits and the NUL do not fit in out_len.
- * Nothing is written on failure : a truncated identity would still look
- * like a valid one.
+ * Return out, or NULL if a nibble is not a decimal digit, or if all
+ * digits and the NUL do not fit in out_len. Nothing is written on
+ * failure : a truncated or mistyped identity would still look like a
+ * valid one.
  */
 void *ogs_buffer_to_bcd(const uint8_t *in, int in_len, void *out, int out_len)
 {
@@ -202,6 +203,19 @@ void *ogs_buffer_to_bcd(const uint8_t *in, int in_len, void *out, int out_len)
 
     if (out_len < num_of_digit + 1)
         return NULL;
+
+    /*
+     * Only 0..9 are digits, the odd-length filler dropped above being the
+     * one exception. 0x30 + nibble turns 0xa..0xf into ':' ';' '<' '='
+     * '>' '?' instead, and these identities end up in SBI resource path
+     * components, hash keys and database queries.
+     */
+    for (i = 0; i < num_of_digit; i++) {
+        uint8_t digit = (i & 1) ?
+            ((in[i/2] & 0xF0) >> 4) : (in[i/2] & 0x0F);
+        if (digit > 9)
+            return NULL;
+    }
 
     for (i = 0; i < in_len; i++) {
         out_p[i*2] = 0x30 + (in[i] & 0x0F);

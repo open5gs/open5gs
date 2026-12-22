@@ -1237,7 +1237,7 @@ typedef enum {
 /* If supplied, match tells which identity matched the UE. */
 amf_ue_t *amf_ue_find_by_message(
         ogs_nas_5gs_message_t *message, amf_ue_match_e *match);
-void amf_ue_set_suci(amf_ue_t *amf_ue,
+int amf_ue_set_suci(amf_ue_t *amf_ue,
         ogs_nas_5gs_mobile_identity_t *mobile_identity);
 /* After AKA: set the SUPI. The old UE context is still in use. */
 void amf_ue_set_supi(amf_ue_t *amf_ue, char *supi);

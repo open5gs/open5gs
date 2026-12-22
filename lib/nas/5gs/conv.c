@@ -57,8 +57,14 @@ void ogs_nas_5gs_imsi_to_bcd(
     scheme_output_bcd = ogs_calloc(1, scheme_output_size*2+1);
     ogs_assert(scheme_output_bcd);
 
-    ogs_buffer_to_bcd(scheme_output, scheme_output_size,
-            scheme_output_bcd, scheme_output_size*2+1);
+    if (!ogs_buffer_to_bcd(scheme_output, scheme_output_size,
+            scheme_output_bcd, scheme_output_size*2+1)) {
+        ogs_error("Invalid SUCI Scheme Output");
+        ogs_log_hexdump(OGS_LOG_ERROR, scheme_output, scheme_output_size);
+        *imsi_bcd = 0;
+        ogs_free(scheme_output_bcd);
+        return;
+    }
     p = ogs_slprintf(p, last, "%s", scheme_output_bcd);
 
     ogs_free(scheme_output_bcd);
@@ -128,6 +134,28 @@ char *ogs_nas_5gs_suci_from_mobile_identity(
         }
     }
 
+    /*
+     * TS 23.003 2.2B : the Routing Indicator is 1 to 4 decimal digits,
+     * with 0xf padding the unused ones. Adding '0' to any other value
+     * puts ':' .. '>' in the SUCI.
+     */
+    if ((mobile_identity_suci->routing_indicator1 > 9 &&
+            mobile_identity_suci->routing_indicator1 != 0xf) ||
+        (mobile_identity_suci->routing_indicator2 > 9 &&
+            mobile_identity_suci->routing_indicator2 != 0xf) ||
+        (mobile_identity_suci->routing_indicator3 > 9 &&
+            mobile_identity_suci->routing_indicator3 != 0xf) ||
+        (mobile_identity_suci->routing_indicator4 > 9 &&
+            mobile_identity_suci->routing_indicator4 != 0xf)) {
+        ogs_error("Invalid Routing Indicator: [%x,%x,%x,%x]",
+            mobile_identity_suci->routing_indicator1,
+            mobile_identity_suci->routing_indicator2,
+            mobile_identity_suci->routing_indicator3,
+            mobile_identity_suci->routing_indicator4);
+        ogs_free(suci);
+        return NULL;
+    }
+
     memset(routing_indicator, 0, sizeof(routing_indicator));
     if (mobile_identity_suci->routing_indicator1 != 0xf) {
         routing_indicator[0] =
@@ -170,8 +198,15 @@ char *ogs_nas_5gs_suci_from_mobile_identity(
         ogs_hex_to_ascii(scheme_output, scheme_output_size,
                 scheme_output_string_or_bcd, scheme_output_size*2+1);
     } else {
-        ogs_buffer_to_bcd(scheme_output, scheme_output_size,
-                scheme_output_string_or_bcd, scheme_output_size*2+1);
+        if (!ogs_buffer_to_bcd(scheme_output, scheme_output_size,
+                scheme_output_string_or_bcd, scheme_output_size*2+1)) {
+            ogs_error("Invalid SUCI Scheme Output");
+            ogs_log_hexdump(OGS_LOG_ERROR,
+                    scheme_output, scheme_output_size);
+            ogs_free(scheme_output_string_or_bcd);
+            ogs_free(suci);
+            return NULL;
+        }
     }
 
     suci = ogs_mstrcatf(suci, "%s-%d-%d-%s",
