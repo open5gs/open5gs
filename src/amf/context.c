@@ -2699,69 +2699,58 @@ void amf_ue_set_suci(amf_ue_t *amf_ue,
                 amf_ue->suci, strlen(amf_ue->suci), amf_ue);
 }
 
-static void index_supi(amf_ue_t *amf_ue)
+void amf_ue_set_supi(amf_ue_t *amf_ue, char *supi)
 {
-    ogs_hash_set(self.supi_hash, amf_ue->supi, strlen(amf_ue->supi), amf_ue);
-
-    /* Take the SUCI that amf_ue_set_suci() left to another context */
-    if (amf_ue->suci && !amf_ue_find_by_suci(amf_ue->suci))
-        ogs_hash_set(self.suci_hash,
-                amf_ue->suci, strlen(amf_ue->suci), amf_ue);
-}
-
-void amf_ue_claim_supi(amf_ue_t *amf_ue)
-{
-    amf_ue_t *owner;
-
-    if (!AMF_UE_HAVE_SUPI(amf_ue))
-        return;
-
-    /* The previous owner may have deregistered while AKA was in progress. */
-    owner = amf_ue_find_by_supi(amf_ue->supi);
-    if (owner == amf_ue)
-        return;
-
-    if (owner)
-        amf_ue_release_old_context(amf_ue, owner, amf_ue->supi);
-    index_supi(amf_ue);
-}
-
-/* Store the authenticated identity without displacing its current owner.
- * In particular, a repeated AKA must not claim the SUPI on the second try. */
-void amf_ue_store_supi(amf_ue_t *amf_ue, char *supi)
-{
+    ogs_assert(amf_ue);
     ogs_assert(supi);
 
     if (amf_ue->supi) {
+        /* The UE was authenticated again. Its SUPI is the same. */
         if (!strcmp(amf_ue->supi, supi))
             return;
         ogs_hash_unset_if_owner(self.supi_hash,
                 amf_ue->supi, strlen(amf_ue->supi), amf_ue);
         ogs_free(amf_ue->supi);
     }
-
     amf_ue->supi = ogs_strdup(supi);
     ogs_assert(amf_ue->supi);
-    if (!amf_ue_find_by_supi(supi))
-        index_supi(amf_ue);
+
+    /* If an old UE context has the same SUPI, keep using it until
+     * amf_ue_confirm_supi(). This registration can still fail. */
+    if (!amf_ue_find_by_supi(amf_ue->supi))
+        ogs_hash_set(self.supi_hash,
+                amf_ue->supi, strlen(amf_ue->supi), amf_ue);
 }
 
-/* Namf transfers the context immediately. Only an indexed UE can
- * reassign its SUPI. A local copy from AKA does not imply ownership. */
-void amf_ue_set_supi(amf_ue_t *amf_ue, char *supi)
+void amf_ue_confirm_supi(amf_ue_t *amf_ue)
 {
-    bool reassignment = amf_ue->supi &&
-        amf_ue_find_by_supi(amf_ue->supi) == amf_ue;
+    amf_ue_t *old_amf_ue = NULL;
 
-    amf_ue_store_supi(amf_ue, supi);
-    if (reassignment) {
-        /* Explicit reassignment replaces the index without merging UEs.
-         * See reassignment_func() in tests/unit/amf-supi-test.c. */
-        index_supi(amf_ue);
-        return;
-    }
+    ogs_assert(amf_ue);
+    ogs_assert(amf_ue->supi);
 
-    amf_ue_claim_supi(amf_ue);
+    /*
+     * Take the sessions of the old UE context and remove it.
+     *
+     * If this UE already has a session, the two session lists cannot be
+     * merged. Only the SUPI moves to this UE and the old UE context stays.
+     *
+     * - UE context transfer: the UE can create a session while we wait
+     *   for the old AMF.
+     * - Security Mode Complete: not expected, but do not abort the AMF
+     *   in amf_ue_release_old_context().
+     */
+    old_amf_ue = amf_ue_find_by_supi(amf_ue->supi);
+    if (old_amf_ue && old_amf_ue != amf_ue &&
+        ogs_list_empty(&amf_ue->sess_list))
+        amf_ue_release_old_context(amf_ue, old_amf_ue, amf_ue->supi);
+
+    ogs_hash_set(self.supi_hash, amf_ue->supi, strlen(amf_ue->supi), amf_ue);
+
+    /* Take the SUCI that amf_ue_set_suci() left to the old UE context */
+    if (amf_ue->suci && !amf_ue_find_by_suci(amf_ue->suci))
+        ogs_hash_set(self.suci_hash,
+                amf_ue->suci, strlen(amf_ue->suci), amf_ue);
 }
 
 OpenAPI_rat_type_e amf_ue_rat_type(amf_ue_t *amf_ue)

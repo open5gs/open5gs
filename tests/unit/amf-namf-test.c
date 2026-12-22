@@ -24,6 +24,8 @@ static void transfer_set_supi(amf_ue_t *ue, char *supi)
     ue->supi = ogs_strdup(supi);
 }
 
+static void transfer_confirm_supi(amf_ue_t *ue) { }
+
 static bool transfer_send(ogs_sbi_stream_t *stream,
         ogs_sbi_response_t *response)
 {
@@ -35,6 +37,7 @@ static bool transfer_send(ogs_sbi_stream_t *stream,
 #define amf_ue_find_by_ue_context_id transfer_find
 #define amf_ue_find_by_supi transfer_find
 #define amf_ue_set_supi transfer_set_supi
+#define amf_ue_confirm_supi transfer_confirm_supi
 #define ogs_sbi_server_send_response transfer_send
 #define amf_namf_comm_handle_n1_n2_message_transfer transfer_n1_n2
 #define amf_namf_callback_handle_sm_context_status transfer_sm_status

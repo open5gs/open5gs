@@ -1239,11 +1239,10 @@ amf_ue_t *amf_ue_find_by_message(
         ogs_nas_5gs_message_t *message, amf_ue_match_e *match);
 void amf_ue_set_suci(amf_ue_t *amf_ue,
         ogs_nas_5gs_mobile_identity_t *mobile_identity);
-/* AKA stores the SUPI. Security Mode Complete claims any old sessions. */
-void amf_ue_store_supi(amf_ue_t *amf_ue, char *supi);
-void amf_ue_claim_supi(amf_ue_t *amf_ue);
-/* Namf context transfer supplies the identity and sessions together. */
+/* After AKA: set the SUPI. The old UE context is still in use. */
 void amf_ue_set_supi(amf_ue_t *amf_ue, char *supi);
+/* After Security Mode Complete: replace the old UE context. */
+void amf_ue_confirm_supi(amf_ue_t *amf_ue);
 
 OpenAPI_rat_type_e amf_ue_rat_type(amf_ue_t *amf_ue);
 

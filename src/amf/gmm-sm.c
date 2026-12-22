@@ -3146,10 +3146,10 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
 
             /*
              * AKA alone is too early. A Security Mode Reject must leave the
-             * serving UE intact. Claim the SUPI and its sessions only now,
-             * before CLEAR_NG_CONTEXT releases the old connection.
+             * serving UE intact. Confirm the SUPI and take its sessions only
+             * now, before CLEAR_NG_CONTEXT releases the old connection.
              */
-            amf_ue_claim_supi(amf_ue);
+            amf_ue_confirm_supi(amf_ue);
             amf_ue->can_restore_context = false;
             CLEAR_NG_CONTEXT(amf_ue);
 

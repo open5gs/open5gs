@@ -267,7 +267,7 @@ int amf_nausf_auth_handle_authenticate_confirmation(
 
         /* KAMF needs the SUPI now. The serving UE keeps its sessions
          * until Security Mode Complete, even if its SUCI was different. */
-        amf_ue_store_supi(amf_ue, ConfirmationDataResponse->supi);
+        amf_ue_set_supi(amf_ue, ConfirmationDataResponse->supi);
         ogs_kdf_kamf(amf_ue->supi,
                 amf_ue->abba, amf_ue->abba_len,
                 kseaf, amf_ue->kamf);

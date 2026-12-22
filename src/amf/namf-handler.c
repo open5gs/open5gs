@@ -1385,7 +1385,10 @@ int amf_namf_comm_handle_ue_context_transfer_response(
         return OGS_ERROR;
     }
 
+    /* Replace the old UE context now. The caller releases its sessions
+     * together with the transferred ones. */
     amf_ue_set_supi(amf_ue, UeContext->supi);
+    amf_ue_confirm_supi(amf_ue);
     if (!UeContext->supi_unauth_ind){
         amf_ue->auth_result = OpenAPI_auth_result_AUTHENTICATION_SUCCESS;
     }
