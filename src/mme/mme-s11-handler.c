@@ -434,6 +434,32 @@ void mme_s11_handle_create_session_response(
         goto fail;
     }
 
+    /*
+     * Issue #5352
+     *
+     * Bearer Contexts created is mandatory in Create Session Response
+     * (TS 29.274, Table 7.2.2-1), but the loop below stops at the first
+     * absent Bearer Context without an error. If there is none at all,
+     * no bearer is updated and the procedure would continue as accepted:
+     *
+     * - Attach: bearer->sgw_s1u_ip is not set, and
+     *   fill_e_rab_to_be_setup() asserts while building Attach Accept.
+     * - Additional PDN connection: bearer is still NULL, and
+     *   nas_eps_send_activate_default_bearer_context_request() asserts.
+     * - Tracking Area Update and Path Switch: the procedure continues
+     *   without the S1-U address and TEID of the SGW.
+     *
+     * The session Cause was checked above, so a response that rejects
+     * the session, which may omit the Bearer Contexts, does not reach here.
+     */
+    if (rsp->bearer_contexts_created[0].presence == 0) {
+        ogs_error("[%s] No Bearer Context [Cause:%d]",
+                mme_ue->imsi_bcd, session_cause);
+        fail_cause = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+        fail_reason = "Missing Bearer Context";
+        goto fail;
+    }
+
     ogs_debug("    MME_S11_TEID[%d] SGW_S11_TEID[%d]",
             mme_ue->mme_s11_teid, target_ue->sgw_s11_teid);
 
