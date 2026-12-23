@@ -947,6 +947,18 @@ static int nf_discover_handler(
 
     ogs_assert(response);
 
+    /*
+     * The inbound stream owns the request. If the client closed the
+     * stream while the NRF discovery was pending, the saved request
+     * has been freed and there is nobody left to answer.
+     */
+    if (!stream) {
+        ogs_error("STREAM has already been removed [%d]", stream_id);
+        scp_assoc_remove(assoc);
+        ogs_sbi_response_free(response);
+        return OGS_ERROR;
+    }
+
     rv = ogs_sbi_parse_response(&message, response);
     if (rv != OGS_OK) {
         strerror = ogs_msprintf("cannot parse HTTP response");
@@ -1114,6 +1126,18 @@ static int sepp_discover_handler(
     }
 
     ogs_assert(response);
+
+    /*
+     * The inbound stream owns the request. If the client closed the
+     * stream while the SEPP discovery was pending, the saved request
+     * has been freed and there is nobody left to answer.
+     */
+    if (!stream) {
+        ogs_error("STREAM has already been removed [%d]", stream_id);
+        scp_assoc_remove(assoc);
+        ogs_sbi_response_free(response);
+        return OGS_ERROR;
+    }
 
     rv = ogs_sbi_parse_response(&message, response);
     if (rv != OGS_OK) {
