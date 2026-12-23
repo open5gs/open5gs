@@ -954,8 +954,10 @@ int mme_gtp1_send_sgsn_context_request(
         return OGS_ERROR;
     }
     /* TS 29.060 8.2: "The SGSN Context Request message, where the Tunnel
-     * Endpoint Identifier shall be set to all zeroes." */
-    xact->local_teid = 0;
+     * Endpoint Identifier shall be set to all zeroes." This is h.teid above.
+     * xact->local_teid is not sent. It is used to find the UE again when the
+     * SGSN Context Response arrives. */
+    xact->local_teid = mme_ue->gn.mme_gn_teid;
 
     rv = ogs_gtp_xact_commit(xact);
     ogs_expect(rv == OGS_OK);

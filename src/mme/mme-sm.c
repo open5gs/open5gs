@@ -1012,25 +1012,27 @@ cleanup:
             mme_gn_handle_sgsn_context_request(xact, &gtp1_message.sgsn_context_request);
             break;
         case OGS_GTP1_SGSN_CONTEXT_RESPONSE_TYPE:
-            /* Clang scan-build SA: NULL pointer dereference: mme_ue=NULL if both gtp1_message.h.teid=0 and
-             * xact->local_teid=0. The following function mme_gn_handle_sgsn_context_response() handles the NULL
-             * but the later calls to OGS_FSM_TRAN() to change state will be a NULL pointer dereference. */
-            ogs_assert(mme_ue);
-            enb_ue = enb_ue_find_by_id(mme_ue->enb_ue_id);
-            if (!enb_ue) {
-                ogs_error("ENB-S1 Context has already been removed");
-                OGS_FSM_TRAN(&mme_ue->sm, &emm_state_exception);
+            /* [Issue #5367] Find the UE by the TEID of our request. The TEID
+             * of the response is 0 if the SGSN does not know the UE. */
+            mme_ue = mme_ue_find_by_gn_local_teid(xact->local_teid);
+
+            /* 3GPP TS 23.401 Figure D.3.6-1 step 5
+             *
+             * Always call the handler, even if the UE is gone. It commits
+             * the transaction. */
+            rv = mme_gn_handle_sgsn_context_response(
+                    xact, mme_ue, gtp1_message.h.teid,
+                    &gtp1_message.sgsn_context_response);
+
+            if (!mme_ue) {
+                ogs_error("[Gn] No UE to change the EMM state");
                 break;
             }
 
-            /* 3GPP TS 23.401 Figure D.3.6-1 step 5 */
-            rv = mme_gn_handle_sgsn_context_response(xact, mme_ue, &gtp1_message.sgsn_context_response);
-            if (rv == OGS_GTP1_CAUSE_ACCEPT || rv == OGS_GTP1_CAUSE_REQUEST_IMEI) {
-                mme_s6a_send_air_from_gn(enb_ue, mme_ue, xact);
+            if (rv == OGS_OK)
                 OGS_FSM_TRAN(&mme_ue->sm, &emm_state_authentication);
-            } else {
+            else
                 OGS_FSM_TRAN(&mme_ue->sm, &emm_state_exception);
-            }
             break;
         case OGS_GTP1_SGSN_CONTEXT_ACKNOWLEDGE_TYPE:
             mme_gn_handle_sgsn_context_acknowledge(xact, mme_ue, &gtp1_message.sgsn_context_acknowledge);

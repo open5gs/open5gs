@@ -36,7 +36,8 @@ void mme_gn_handle_sgsn_context_request(
         ogs_gtp_xact_t *xact, ogs_gtp1_sgsn_context_request_t *req);
 
 int mme_gn_handle_sgsn_context_response(
-        ogs_gtp_xact_t *xact, mme_ue_t *mme_ue, ogs_gtp1_sgsn_context_response_t *resp);
+        ogs_gtp_xact_t *xact, mme_ue_t *mme_ue, uint32_t teid,
+        ogs_gtp1_sgsn_context_response_t *resp);
 
 void mme_gn_handle_sgsn_context_acknowledge(
         ogs_gtp_xact_t *xact, mme_ue_t *mme_ue, ogs_gtp1_sgsn_context_acknowledge_t *req);

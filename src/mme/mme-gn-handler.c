@@ -340,9 +340,20 @@ static mme_sess_t *mme_ue_session_from_gtp1_pdp_ctx(mme_ue_t *mme_ue, const ogs_
     return sess;
 }
 
-/* TS 29.060 7.5.4 SGSN Context Response */
+/*
+ * TS 29.060 7.5.4 SGSN Context Response
+ *
+ * Returns OGS_OK if the authentication of the UE has been started, or
+ * OGS_ERROR if the procedure has failed. On failure, the TAU has already been
+ * rejected and the SGSN has been informed, where this was possible. The caller
+ * only has to change the EMM state.
+ *
+ * mme_ue is NULL if the UE has been removed in the meantime.
+ * teid is the TEID in the header of the response.
+ */
 int mme_gn_handle_sgsn_context_response(
-        ogs_gtp_xact_t *xact, mme_ue_t *mme_ue, ogs_gtp1_sgsn_context_response_t *resp)
+        ogs_gtp_xact_t *xact, mme_ue_t *mme_ue, uint32_t teid,
+        ogs_gtp1_sgsn_context_response_t *resp)
 {
     int rv;
     int gtp1_cause, emm_cause = OGS_NAS_EMM_CAUSE_NETWORK_FAILURE;
@@ -354,19 +365,19 @@ int mme_gn_handle_sgsn_context_response(
     ogs_gtp1_pdp_context_decoded_t gtp1_pdp_ctx;
     enb_ue_t *enb_ue = NULL;
     mme_sess_t *sess = NULL;
-    uint8_t ret_cause = OGS_GTP1_CAUSE_REQUEST_ACCEPTED;
 
     ogs_debug("[Gn] Rx SGSN Context Response");
 
+    /* Commit first. No check below may skip it. */
     rv = ogs_gtp_xact_commit(xact);
     if (rv != OGS_OK) {
         ogs_error("ogs_gtp_xact_commit() failed");
-        return OGS_GTP1_CAUSE_SYSTEM_FAILURE;
+        return OGS_ERROR;
     }
 
     if (!mme_ue) {
         ogs_error("MME-UE Context has already been removed");
-        return OGS_GTP1_CAUSE_IMSI_IMEI_NOT_KNOWN;
+        return OGS_ERROR;
     }
 
     enb_ue = enb_ue_find_by_id(mme_ue->enb_ue_id);
@@ -392,7 +403,7 @@ int mme_gn_handle_sgsn_context_response(
     if (resp->cause.u8 != OGS_GTP1_CAUSE_REQUEST_ACCEPTED) {
         ogs_error("[Gn] Rx SGSN Context Response cause:%u", resp->cause.u8);
         rv = nas_eps_send_tau_reject(enb_ue, mme_ue, emm_cause);
-        return OGS_GTP1_CAUSE_SYSTEM_FAILURE;
+        return OGS_ERROR;
     }
 
     if (!resp->imsi.presence) {
@@ -416,6 +427,22 @@ int mme_gn_handle_sgsn_context_response(
     }
 
     mme_ue->gn.sgsn_gn_teid = resp->tunnel_endpoint_identifier_control_plane.u32;
+
+    /* TS 29.060 8.2: The SGSN shall use the TEID that we have sent in the
+     * request. Check it before the IMSI of the response is used below, because
+     * mme_ue_confirm_imsi() removes the old UE context with the same IMSI. */
+    if (teid != xact->local_teid) {
+        ogs_error("[Gn] Rx SGSN Context Response with invalid TEID "
+                "[0x%x, expected:0x%x]", teid, xact->local_teid);
+        gtp1_cause = OGS_GTP1_CAUSE_SYSTEM_FAILURE;
+        goto nack_and_reject;
+    }
+
+    if (!enb_ue) {
+        ogs_error("ENB-S1 Context has already been removed");
+        gtp1_cause = OGS_GTP1_CAUSE_SYSTEM_FAILURE;
+        goto nack_and_reject;
+    }
 
     if (!resp->mm_context.presence) {
         ogs_error("[Gn] Rx SGSN Context Response with no MM Context!");
@@ -463,7 +490,7 @@ int mme_gn_handle_sgsn_context_response(
     imeisv = (ogs_nas_mobile_identity_imeisv_t *)gtp1_mm_ctx.imeisv;
     if (gtp1_mm_ctx.imeisv_len == 0) {
         /* 3GPP TS 23.401 D3.6: we need to request IMEI to the UE over EUTRAN */
-        ret_cause = OGS_GTP1_CAUSE_REQUEST_IMEI;
+        ogs_info("[Gn] No IMEISV in SGSN Context Response [UE:%d]", mme_ue->id);
     } else if (imeisv->type != OGS_NAS_MOBILE_IDENTITY_IMEISV ||
                 ogs_nas_imeisv_to_bcd(imeisv, gtp1_mm_ctx.imeisv_len,
                     imeisv_bcd) != OGS_OK) {
@@ -472,7 +499,6 @@ int mme_gn_handle_sgsn_context_response(
         ogs_error("[Gn] Ignore invalid IMEISV in SGSN Context Response "
                 "[UE:%d,type:%d,len:%d]", mme_ue->id,
                 imeisv->type, gtp1_mm_ctx.imeisv_len);
-        ret_cause = OGS_GTP1_CAUSE_REQUEST_IMEI;
     } else {
         memcpy(&mme_ue->nas_mobile_identity_imeisv, imeisv,
                 sizeof(mme_ue->nas_mobile_identity_imeisv));
@@ -510,13 +536,15 @@ int mme_gn_handle_sgsn_context_response(
     }
     xact->data = OGS_UINT_TO_POINTER(sess->id);
 
-    return ret_cause;
+    mme_s6a_send_air_from_gn(enb_ue, mme_ue, xact);
+
+    return OGS_OK;
 
 nack_and_reject:
     rv = mme_gtp1_send_sgsn_context_ack(mme_ue, gtp1_cause, xact);
     ogs_info("[%s] TAU Reject [OGS_NAS_EMM_CAUSE:%d]", mme_ue->imsi_bcd, emm_cause);
     rv = nas_eps_send_tau_reject(enb_ue, mme_ue, emm_cause);
-    return OGS_GTP1_CAUSE_SYSTEM_FAILURE;
+    return OGS_ERROR;
 }
 
 /* TS 29.060 7.5.5 SGSN Context Acknowledge */
