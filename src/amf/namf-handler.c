@@ -1560,6 +1560,31 @@ static OpenAPI_list_t *amf_namf_comm_encode_ue_session_context_list(
     ogs_assert(PduSessionList);
 
     ogs_list_for_each(&amf_ue->sess_list, sess) {
+        /*
+         * [Issue #5366]
+         *
+         * A session can be in this list without an SM context:
+         *  - the SMF has not answered the create request yet,
+         *  - the create request failed or timed out, or
+         *  - the session is being released and CLEAR_SESSION_CONTEXT() has
+         *    already run, but the SMF has not completed the release.
+         *
+         * Such a session has no smContextRef, which TS 29.518 requires in
+         * PduSessionContext, so leave it out of the transferred list. It
+         * stays in amf_ue->sess_list, and the procedure in progress is not
+         * affected. The caller omits sessionContextList if the list is empty.
+         *
+         * Check the resource URI itself, not SESSION_CONTEXT_IN_SMF(), which
+         * looks at sm_context_ref. The URI is the value copied below, so one
+         * session with an inconsistent state is skipped here and can never
+         * stop the AMF for all the other UEs.
+         */
+        if (!sess->sm_context_resource_uri) {
+            ogs_warn("[%s:%d] No SM context URI: session is not transferred",
+                    amf_ue->supi, sess->psi);
+            continue;
+        }
+
         PduSessionContext = ogs_calloc(1, sizeof(*PduSessionContext));
         ogs_assert(PduSessionContext);
 
@@ -1567,7 +1592,6 @@ static OpenAPI_list_t *amf_namf_comm_encode_ue_session_context_list(
         ogs_assert(sNSSAI);
 
         PduSessionContext->pdu_session_id = sess->psi;
-        ogs_assert(sess->sm_context_resource_uri);
         PduSessionContext->sm_context_ref =
             ogs_strdup(sess->sm_context_resource_uri);
 
