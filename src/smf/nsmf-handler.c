@@ -284,12 +284,27 @@ bool smf_nsmf_handle_create_sm_context(
         ogs_debug("%s: ogs_sbi_client_add()", OGS_FUNC);
         client = ogs_sbi_client_add(scheme, fqdn, fqdn_port, addr, addr6);
         if (!client) {
-            ogs_error("%s: ogs_sbi_client_add() failed", OGS_FUNC);
-
             ogs_free(fqdn);
             ogs_freeaddrinfo(addr);
             ogs_freeaddrinfo(addr6);
 
+            /*
+             * The URI is valid, but the SMF has no resource left for
+             * a new client. Report it as a failure of the network, not as
+             * an error in the request.
+             *
+             * Answer the AMF before returning. The caller only removes the
+             * session and does not send any response, so the AMF would
+             * otherwise wait until its own timer expires.
+             */
+            ogs_error("[%s:%d] Cannot add AMF client [%s]",
+                    smf_ue->supi, sess->psi, sess->sm_context_status_uri);
+            n1smbuf = gsm_build_pdu_session_establishment_reject(sess,
+                    OGS_5GSM_CAUSE_NETWORK_FAILURE);
+            smf_sbi_send_sm_context_create_error(stream,
+                    OGS_SBI_HTTP_STATUS_INTERNAL_SERVER_ERROR,
+                    OGS_SBI_APP_ERRNO_NULL,
+                    "Cannot add AMF client", smf_ue->supi, n1smbuf);
             return false;
         }
     }
@@ -418,7 +433,22 @@ bool smf_nsmf_handle_create_sm_context(
         if (rc == false || scheme == OpenAPI_uri_scheme_NULL) {
             ogs_error("[%s:%d] Invalid URI [%s]",
                     smf_ue->supi, sess->psi, sess->h_smf_uri);
-            return OGS_ERROR;
+            /*
+             * Return false, not OGS_ERROR. This function returns bool, so
+             * OGS_ERROR (-1) would become true. sess->h_smf_uri is already
+             * set here, and the caller would then take this session for a
+             * Home-Routed one and wait for a PFCP response to a request
+             * that was never sent. (Issue #5360)
+             *
+             * Answer the AMF before returning. The caller only removes the
+             * session and does not send any response.
+             */
+            n1smbuf = gsm_build_pdu_session_establishment_reject(sess,
+                    OGS_5GSM_CAUSE_INVALID_MANDATORY_INFORMATION);
+            smf_sbi_send_sm_context_create_error(stream,
+                    OGS_SBI_HTTP_STATUS_BAD_REQUEST, OGS_SBI_APP_ERRNO_NULL,
+                    "Invalid H-SMF URI", smf_ue->supi, n1smbuf);
+            return false;
         }
 
         client = ogs_sbi_client_find(scheme, fqdn, fqdn_port, addr, addr6);
@@ -426,13 +456,24 @@ bool smf_nsmf_handle_create_sm_context(
             ogs_debug("%s: ogs_sbi_client_add()", OGS_FUNC);
             client = ogs_sbi_client_add(scheme, fqdn, fqdn_port, addr, addr6);
             if (!client) {
-                ogs_error("%s: ogs_sbi_client_add() failed", OGS_FUNC);
-
                 ogs_free(fqdn);
                 ogs_freeaddrinfo(addr);
                 ogs_freeaddrinfo(addr6);
 
-                return OGS_ERROR;
+                /*
+                 * The URI is valid, but the SMF has no resource left for
+                 * a new client. Report it as a failure of the network,
+                 * not as an error in the request.
+                 */
+                ogs_error("[%s:%d] Cannot add H-SMF client [%s]",
+                        smf_ue->supi, sess->psi, sess->h_smf_uri);
+                n1smbuf = gsm_build_pdu_session_establishment_reject(sess,
+                        OGS_5GSM_CAUSE_NETWORK_FAILURE);
+                smf_sbi_send_sm_context_create_error(stream,
+                        OGS_SBI_HTTP_STATUS_INTERNAL_SERVER_ERROR,
+                        OGS_SBI_APP_ERRNO_NULL,
+                        "Cannot add H-SMF client", smf_ue->supi, n1smbuf);
+                return false;
             }
         }
         OGS_SBI_SETUP_CLIENT(&sess->h_smf, client);
@@ -1563,12 +1604,28 @@ bool smf_nsmf_handle_create_data_in_hsmf(
         ogs_debug("%s: ogs_sbi_client_add()", OGS_FUNC);
         client = ogs_sbi_client_add(scheme, fqdn, fqdn_port, addr, addr6);
         if (!client) {
-            ogs_error("%s: ogs_sbi_client_add() failed", OGS_FUNC);
-
             ogs_free(fqdn);
             ogs_freeaddrinfo(addr);
             ogs_freeaddrinfo(addr6);
 
+            /*
+             * The URI is valid, but the H-SMF has no resource left for
+             * a new client. Report it as a failure of the network, not as
+             * an error in the request.
+             *
+             * Answer the V-SMF before returning. The caller only removes
+             * the session and does not send any response, so the V-SMF
+             * would otherwise wait until its own timer expires. With this
+             * response, the V-SMF logs the 5GSM cause and removes its own
+             * session at once.
+             */
+            ogs_error("[%s:%d] Cannot add V-SMF client [%s]",
+                    smf_ue->supi, sess->psi, sess->vsmf_pdu_session_uri);
+            smf_sbi_send_pdu_session_create_error(stream,
+                    OGS_SBI_HTTP_STATUS_INTERNAL_SERVER_ERROR,
+                    OGS_SBI_APP_ERRNO_NULL,
+                    OGS_5GSM_CAUSE_NETWORK_FAILURE,
+                    "Cannot add V-SMF client", smf_ue->supi, NULL);
             return false;
         }
     }
