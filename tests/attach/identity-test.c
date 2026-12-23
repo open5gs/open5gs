@@ -26,7 +26,8 @@
  *   UE-1   attach, stay connected     -> owns the S1 context
  *   Attach Request(IMSI of UE-2) sent with the S1AP IDs of UE-1
  *
- * Before: mme_ue_set_imsi() moves UE-2's session into UE-1's context
+ * Before: mme_ue_release_old_context() moves UE-2's session into UE-1's
+ *         context
  *         -> ogs_assert(ogs_list_empty(&mme_ue->sess_list)) -> abort
  * After:  Attach discarded (TS 24.301 4.4.4.3), and UE-1 keeps its own
  *         session
@@ -1277,7 +1278,7 @@ static void attach_during_authentication_func(
  *   Attach Request(IMSI of UE-2) sent with the S1AP IDs of UE-1
  *
  * This context cannot be re-labelled - moving UE-2's session into it is
- * what breaks Phase-2 of mme_ue_set_imsi(). The Attach, not integrity
+ * what mme_ue_release_old_context() cannot do. The Attach, not integrity
  * protected after the secure exchange, is discarded, and UE-1 released.
  * UE-1 then attaches again to show that what the MME kept does not get
  * in the way, and UE-2 is detached to show it was untouched.

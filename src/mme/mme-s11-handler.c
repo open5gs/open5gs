@@ -1011,8 +1011,8 @@ void mme_s11_handle_delete_session_response(
      ************************/
     if (!mme_ue_from_teid) {
         /*
-         * In mme_ue_set_imsi(),
-         * OLD MME-UE Context could be switched to NEW MME-UE Context
+         * mme_ue_confirm_imsi() could have switched
+         * OLD MME-UE Context to NEW MME-UE Context
          *
          * OLD/NEW MME-UE Contexts have different MME-S11-TEID.
          * Since MME has NEW MME-S11-TEID and SGW-C has OLD MME-S11-TEID.

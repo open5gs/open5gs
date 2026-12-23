@@ -822,10 +822,10 @@ struct mme_ue_s {
  *
  * __hOLDER and __sERVING are the same MME-UE context in the ordinary
  * case, which HOLDING_S1_CONTEXT() below spells out. They differ only in
- * mme_ue_set_imsi(), where the S1 context and the sessions still belong
- * to the old MME-UE while the hold has to be recorded in the new one,
- * because the old context is removed as soon as its sessions have been
- * moved across.
+ * mme_ue_release_old_context(), where the S1 context and the sessions
+ * still belong to the old MME-UE while the hold has to be recorded in the
+ * new one, because the old context is removed as soon as its sessions
+ * have been moved across.
  *
  * Each half of this names the UE after the context it is about: the S1
  * context released on the way in is __hOLDER's, the one put on hold is
@@ -1388,19 +1388,28 @@ typedef enum {
 mme_ue_t *mme_ue_find_by_message(
         const ogs_nas_eps_message_t *message, mme_ue_match_e *match);
 
-/* Which procedure supplied the IMSI - logged at the OLD UE context
- * migration, so we can tell which callers actually reach it. */
-typedef enum {
-    MME_UE_IMSI_FROM_ATTACH_REQUEST = 0,
-    MME_UE_IMSI_FROM_IDENTITY_RESPONSE,
-    MME_UE_IMSI_FROM_SGSN_CONTEXT_RESPONSE,
-    MME_UE_IMSI_FROM_SECURITY_MODE_COMPLETE,
-} mme_ue_imsi_source_e;
+/*
+ * A UE names its IMSI before it is authenticated, so the MME takes it in two
+ * steps. The AMF does the same, see amf_ue_set_suci() :
+ *
+ *   MME                                  AMF
+ *   Attach Request, Identity Response    Registration Request, Identity Resp.
+ *     mme_ue_set_imsi()                    amf_ue_set_suci()
+ *   AKA                                  AKA
+ *                                          amf_ue_set_supi()
+ *   Security Mode Complete               Security Mode Complete
+ *     mme_ue_confirm_imsi()                amf_ue_confirm_supi()
+ *
+ * If the context comes from the old SGSN, the IMSI is already authenticated.
+ * SGSN Context Response calls both.
+ */
 
-/* Return OGS_ERROR if imsi_bcd is not 1 to 15 decimal digits. Neither this
- * UE nor the old UE context with the same IMSI is changed then. */
-int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
-        mme_ue_imsi_source_e source);
+/* Set the IMSI. An old UE context with the same IMSI is still in use.
+ * Return OGS_ERROR if imsi_bcd is not 1 to 15 decimal digits. Neither UE
+ * context is changed then. */
+int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd);
+/* Replace the old UE context with the same IMSI. */
+void mme_ue_confirm_imsi(mme_ue_t *mme_ue);
 
 bool mme_ue_have_indirect_tunnel(mme_ue_t *mme_ue);
 void mme_ue_clear_indirect_tunnel(mme_ue_t *mme_ue);

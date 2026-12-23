@@ -4840,21 +4840,6 @@ mme_ue_t *mme_ue_find_by_message(
     return mme_ue;
 }
 
-static const char *mme_ue_imsi_source_name(mme_ue_imsi_source_e source)
-{
-    switch (source) {
-    case MME_UE_IMSI_FROM_ATTACH_REQUEST:
-        return "ATTACH_REQUEST";
-    case MME_UE_IMSI_FROM_IDENTITY_RESPONSE:
-        return "IDENTITY_RESPONSE";
-    case MME_UE_IMSI_FROM_SGSN_CONTEXT_RESPONSE:
-        return "SGSN_CONTEXT_RESPONSE";
-    case MME_UE_IMSI_FROM_SECURITY_MODE_COMPLETE:
-        return "SECURITY_MODE_COMPLETE";
-    }
-    return "UNKNOWN";
-}
-
 static const char *mme_ue_emm_state_name(mme_ue_t *mme_ue)
 {
     ogs_assert(mme_ue);
@@ -4877,261 +4862,252 @@ static const char *mme_ue_emm_state_name(mme_ue_t *mme_ue)
     return "OTHER";
 }
 
-int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
-        mme_ue_imsi_source_e source)
+/*
+ * Move the sessions, their bearers and EBIs, and the SGW-S11-TEID.
+ *
+ * All unnecessary SESSIONs would remain in SMF/UPF if they were removed here.
+ * The Attach of the new UE deletes them later through its own context. Do not
+ * send Session-Release to the SGW-C at this point : another GTPv2-C
+ * Transaction can cause fatal errors.
+ */
+static void mme_ue_move_sessions(mme_ue_t *mme_ue, mme_ue_t *old_mme_ue)
 {
-    mme_ue_t *old_mme_ue = NULL;
     mme_sess_t *old_sess = NULL;
     mme_bearer_t *old_bearer = NULL;
     sgw_ue_t *sgw_ue = NULL, *old_sgw_ue = NULL;
     uint16_t target_bitmap_before = 0;
-    bool target_had_imsi = false;
-    bool old_sessions_deleting = false;
-    char target_imsi_bcd[OGS_MAX_IMSI_BCD_LEN+1];
-    int i;
-    ogs_assert(mme_ue && imsi_bcd);
+
+    ogs_assert(mme_ue);
+    ogs_assert(old_mme_ue);
+    ogs_assert(ogs_list_empty(&mme_ue->sess_list));
+
+    /* Phase-1 : Change MME-UE Context in Session and Bearer Context */
+    target_bitmap_before = mme_ue->ebi_bitmap;
+    ogs_info("[EBI-TRACK] UE-MIGRATION begin: "
+            "old_ue_id[%d] new_ue_id[%d] "
+            "old_bitmap[0x%04x] new_bitmap[0x%04x] IMSI[%s]",
+            old_mme_ue->id, mme_ue->id,
+            old_mme_ue->ebi_bitmap, mme_ue->ebi_bitmap,
+            mme_ue->imsi_bcd);
+    ogs_list_for_each(&old_mme_ue->sess_list, old_sess) {
+        ogs_list_for_each(&old_sess->bearer_list, old_bearer) {
+            old_bearer->mme_ue_id = mme_ue->id;
+
+            if (mme_ebi_reserve(mme_ue, old_bearer->ebi) == OGS_OK)
+                ogs_info("Bearer reserved (EBI=%d IMSI=%s)",
+                        old_bearer->ebi, mme_ue->imsi_bcd);
+            else {
+                /*
+                 * Interpreting the collision:
+                 *   - EBI bit set in target_bitmap_before:
+                 *     the target UE carried a stale reservation
+                 *     from before this migration.
+                 *   - EBI bit set only in target_bitmap_now:
+                 *     the source held duplicate bearer contexts
+                 *     with the same EBI (cross-check with the
+                 *     source dump's duplicate field).
+                 *
+                 * The target UE is NOT dumped here: its
+                 * sess_list is still empty before Phase-2, so a
+                 * SUMMARY would misreport the legitimately
+                 * migrated reservations as bitmap_only.
+                 */
+                ogs_error("[EBI-TRACK] UE-MIGRATION reserve failed "
+                        "EBI[%d] target_bitmap_before[0x%04x] "
+                        "target_bitmap_now[0x%04x] IMSI[%s]",
+                        old_bearer->ebi,
+                        target_bitmap_before,
+                        mme_ue->ebi_bitmap,
+                        mme_ue->imsi_bcd);
+                mme_ebi_track_dump(old_mme_ue,
+                        "UE-MIGRATION-SOURCE-RESERVE-FAIL");
+            }
+        }
+        old_sess->mme_ue_id = mme_ue->id;
+    }
+    ogs_info("[EBI-TRACK] UE-MIGRATION end: new_bitmap[0x%04x]",
+            mme_ue->ebi_bitmap);
+
+    /* Phase-2 : Move Session Context from OLD to NEW MME-UE Context */
+    memcpy(&mme_ue->sess_list,
+            &old_mme_ue->sess_list, sizeof(mme_ue->sess_list));
+
+    /* Phase-3 : Clear Session Context in OLD MME-UE Context */
+    memset(&old_mme_ue->sess_list, 0, sizeof(old_mme_ue->sess_list));
+
+    /* Phase-4 : Move sgw_ue->sgw_s11_teid */
+    sgw_ue = sgw_ue_find_by_id(mme_ue->sgw_ue_id);
+    ogs_assert(sgw_ue);
+    old_sgw_ue = sgw_ue_find_by_id(old_mme_ue->sgw_ue_id);
+    ogs_assert(old_sgw_ue);
+    sgw_ue->sgw_s11_teid = old_sgw_ue->sgw_s11_teid;
+}
+
+/*
+ * Move the subscription list and the default APN identifier.
+ *
+ * Preserve subscription data when migrating retained PDNs, even
+ * when the target already has a subscription but no PDNs.
+ *
+ * Keeping PDNs through GUTI re-attach authentication (#4577) also
+ * requires their APN data to survive old-UE removal. Commit
+ * d86e013f fixed this by transferring the subscription list and
+ * rebinding sess->session, which pointed into the old UE's array.
+ *
+ * mme_sess_set_session() now gives each PDN its own configuration
+ * and APN name. These allocations stay with the same PDN objects
+ * during migration, so pointer rebinding is no longer needed.
+ *
+ * The subscription list and default APN identifier must still
+ * move to the new UE. Free the target's previous subscription
+ * first, then clear the old count after the shallow copy so
+ * old-UE removal cannot free the transferred APN names.
+ */
+static void mme_ue_move_subscription(mme_ue_t *mme_ue, mme_ue_t *old_mme_ue)
+{
+    ogs_assert(mme_ue);
+    ogs_assert(old_mme_ue);
+    ogs_assert(old_mme_ue->num_of_session <= OGS_MAX_NUM_OF_SESS);
+
+    mme_session_remove_all(mme_ue);
+
+    mme_ue->num_of_session = old_mme_ue->num_of_session;
+    mme_ue->context_identifier = old_mme_ue->context_identifier;
+    memcpy(mme_ue->session, old_mme_ue->session,
+            sizeof(mme_ue->session[0]) * mme_ue->num_of_session);
+
+    old_mme_ue->num_of_session = 0;
+}
+
+/*
+ * The same IMSI may return on a new UE context. Take the S1 connection to
+ * release, the sessions and the subscription of the old UE context, and
+ * remove it. The 5GS counterpart is amf_ue_release_old_context().
+ */
+static void mme_ue_release_old_context(mme_ue_t *mme_ue, mme_ue_t *old_mme_ue)
+{
+    ogs_assert(mme_ue);
+    ogs_assert(old_mme_ue);
+    ogs_assert(mme_ue != old_mme_ue);
+
+    ogs_warn("[%s] Release old UE context and move sessions "
+            "[old_ue_id:%d, new_ue_id:%d]",
+            mme_ue->imsi_bcd, old_mme_ue->id, mme_ue->id);
 
     /*
-     * The only step that can fail. ogs_bcd_to_buffer() below checks nothing,
-     * so check the IMSI here, before the hash entry, the stored IMSI or the
-     * sessions of the old UE context are changed.
+     * The migration hands session, bearer, EBI and SGW-S11-TEID ownership from
+     * one context to another. Log the state of both, to diagnose it later.
+     * target_state[SECURITY_MODE] is a verified Attach. Any other state is an
+     * SGSN Context Response, where the identity arrives mid-procedure.
      */
+    ogs_warn("[MIGRATION-TRACK] "
+            "target_ue_id[%d] target_imsi[%s] target_state[%s] "
+            "target_sessions[%d] target_bitmap[0x%04x]",
+            mme_ue->id,
+            mme_ue->imsi_bcd,
+            mme_ue_emm_state_name(mme_ue),
+            ogs_list_count(&mme_ue->sess_list),
+            mme_ue->ebi_bitmap);
+    ogs_warn("[MIGRATION-TRACK]     "
+            "old_ue_id[%d] old_imsi[%s] old_state[%s] "
+            "old_sessions[%d] old_bitmap[0x%04x] "
+            "old_ecm_connected[%d]",
+            old_mme_ue->id,
+            old_mme_ue->imsi_bcd,
+            mme_ue_emm_state_name(old_mme_ue),
+            ogs_list_count(&old_mme_ue->sess_list),
+            old_mme_ue->ebi_bitmap,
+            ECM_CONNECTED(old_mme_ue) ? 1 : 0);
+
+    if (ECM_CONNECTED(old_mme_ue)) {
+        /*
+         * CLEAR_S1_CONTEXT on the new UE will release the old
+         * connection. Record the hold there because the old UE
+         * is removed below.
+         */
+        ogs_warn("[%s] Holding old S1 context", mme_ue->imsi_bcd);
+        HOLDING_S1_CONTEXT_FOR(mme_ue, old_mme_ue);
+
+        /*
+         * Unlike the ordinary callers, nothing associates a new S1
+         * context with old_mme_ue after this, so clear it here
+         * rather than in the macro. ECM_IDLE(old_mme_ue) has to
+         * see the context as released.
+         */
+        old_mme_ue->enb_ue_id = OGS_INVALID_POOL_ID;
+    }
+
+    /*
+     * The old UE may still be waiting for Delete Session Responses
+     * of a UE-initiated Detach or an Attach (#5334). If the sessions
+     * moved, those responses would act on the new UE: a Detach
+     * response sends Detach Accept and releases the new connection,
+     * and the new Attach deletes the same sessions again and waits
+     * for a response that finds no session.
+     *
+     * The SGW is already deleting them, so drop them with the old
+     * UE and keep its SGW-S11-TEID out of the new UE as well.
+     * The new UE then attaches without old sessions.
+     */
+    if (old_mme_ue->attach_session_delete_pending ||
+        old_mme_ue->detach_session_delete_pending) {
+        ogs_warn("[%s] Old UE is deleting sessions; not moved "
+                "[old_ue_id:%d, new_ue_id:%d]",
+                mme_ue->imsi_bcd, old_mme_ue->id, mme_ue->id);
+        mme_sess_remove_all(old_mme_ue);
+    } else {
+        mme_ue_move_sessions(mme_ue, old_mme_ue);
+    }
+
+    mme_ue_move_subscription(mme_ue, old_mme_ue);
+
+    mme_ue_remove(old_mme_ue);
+}
+
+int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd)
+{
+    mme_ue_t *old_mme_ue = NULL;
+
+    ogs_assert(mme_ue);
+    ogs_assert(imsi_bcd);
+
+    /* The only step that can fail. ogs_bcd_to_buffer() below checks nothing,
+     * so check the IMSI before anything is changed. */
     if (ogs_imsi_bcd_is_valid(imsi_bcd) == false) {
-        ogs_error("[UE:%d] Cannot set invalid IMSI [%s] from %s",
-                mme_ue->id, imsi_bcd, mme_ue_imsi_source_name(source));
+        ogs_error("[UE:%d] Cannot set invalid IMSI [%s]",
+                mme_ue->id, imsi_bcd);
         return OGS_ERROR;
     }
 
     /*
-     * Remember who this context was before the overwrite below - by the
-     * time the migration logs, mme_ue->imsi_bcd is already the new IMSI.
+     * An IMSI alone cannot take over a registration (TS 24.301 5.5.1.2.7 f)).
+     * If an old UE context has the same IMSI, keep using it until
+     * mme_ue_confirm_imsi(). This Attach can still fail.
      */
-    target_had_imsi = MME_UE_HAVE_IMSI(mme_ue) ? true : false;
-    ogs_cpystrn(target_imsi_bcd, mme_ue->imsi_bcd, OGS_MAX_IMSI_BCD_LEN+1);
+    old_mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
+    if (old_mme_ue && old_mme_ue != mme_ue)
+        CLEAR_SECURITY_CONTEXT(mme_ue);
 
     /*
      * Issues: #4357
      *
-     * Remove the old IMSI hash entry BEFORE overwriting mme_ue->imsi.
-     *
-     * Previously, the hash removal at the end of this function used
-     * mme_ue->imsi AFTER it had already been overwritten with the new IMSI,
-     * so the OLD IMSI entry was never actually removed from the hash table.
-     *
-     * This caused a dangling pointer: the old IMSI key still pointed to
-     * this mme_ue_t, and after mme_ue_remove() freed the object (with
-     * mme_ue_fsm_fini()), a subsequent lookup by the old IMSI would return
-     * a context with an invalid FSM state, leading to ogs_assert_if_reached()
-     * in mme_state_operational().
+     * Remove the previous IMSI hash entry BEFORE overwriting mme_ue->imsi.
+     * Its key would be lost otherwise, and the entry would still point to
+     * this mme_ue_t after mme_ue_remove() freed it. A lookup by the previous
+     * IMSI then returned a context with an invalid FSM state, leading to
+     * ogs_assert_if_reached() in mme_state_operational().
      */
-    if (MME_UE_HAVE_IMSI(mme_ue))
-        ogs_hash_unset_if_owner(mme_self()->imsi_ue_hash,
+    if (MME_UE_HAVE_IMSI(mme_ue)) {
+        if (strcmp(mme_ue->imsi_bcd, imsi_bcd) != 0)
+            ogs_warn("[UE:%d] IMSI changes from [%s] to [%s]",
+                    mme_ue->id, mme_ue->imsi_bcd, imsi_bcd);
+        ogs_hash_unset_if_owner(self.imsi_ue_hash,
                 mme_ue->imsi, mme_ue->imsi_len, mme_ue);
+    }
 
     ogs_cpystrn(mme_ue->imsi_bcd, imsi_bcd, OGS_MAX_IMSI_BCD_LEN+1);
     ogs_bcd_to_buffer(mme_ue->imsi_bcd, mme_ue->imsi, &mme_ue->imsi_len);
 
-    /* Check if OLD mme_ue_t is existed */
-    old_mme_ue = mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len);
-    if (old_mme_ue && (source == MME_UE_IMSI_FROM_ATTACH_REQUEST ||
-                source == MME_UE_IMSI_FROM_IDENTITY_RESPONSE)) {
-        /*
-         * An Attach Request or Identity Response supplies an IMSI, not
-         * proof of ownership (TS 24.301 5.5.1.2.7 f)). Keep the old UE
-         * indexed until Security Mode Complete on the new connection.
-         */
-        CLEAR_SECURITY_CONTEXT(mme_ue);
-        old_mme_ue = NULL;
-    }
-    if (old_mme_ue) {
-        /* Check if OLD mme_ue_t is different with NEW mme_ue_t */
-        if (ogs_pool_index(&mme_ue_pool, mme_ue) !=
-            ogs_pool_index(&mme_ue_pool, old_mme_ue)) {
-            ogs_warn("[%s] Release old UE context and move sessions "
-                    "[old_ue_id:%d, new_ue_id:%d]",
-                    mme_ue->imsi_bcd, old_mme_ue->id, mme_ue->id);
-
-            /*
-             * Who reached the OLD UE context migration?
-             *
-             *   SECURITY_MODE_COMPLETE   verified Attach
-             *   SGSN_CONTEXT_RESPONSE    identity arrives mid-procedure
-             *
-             * The migration hands session, bearer, EBI and SGW-S11-TEID
-             * ownership from one context to another. Replacing it means
-             * keeping the context that owns the identity and moving the
-             * S1 association instead, so first we need to know which
-             * callers actually get here, and in what state.
-             */
-            ogs_warn("[MIGRATION-TRACK] source[%s] "
-                    "target_ue_id[%d] target_imsi[%s] target_state[%s] "
-                    "target_sessions[%d] target_bitmap[0x%04x]",
-                    mme_ue_imsi_source_name(source),
-                    mme_ue->id,
-                    target_had_imsi ? target_imsi_bcd : "Unknown",
-                    mme_ue_emm_state_name(mme_ue),
-                    ogs_list_count(&mme_ue->sess_list),
-                    mme_ue->ebi_bitmap);
-            ogs_warn("[MIGRATION-TRACK]     "
-                    "old_ue_id[%d] old_imsi[%s] old_state[%s] "
-                    "old_sessions[%d] old_bitmap[0x%04x] "
-                    "old_ecm_connected[%d]",
-                    old_mme_ue->id,
-                    old_mme_ue->imsi_bcd,
-                    mme_ue_emm_state_name(old_mme_ue),
-                    ogs_list_count(&old_mme_ue->sess_list),
-                    old_mme_ue->ebi_bitmap,
-                    ECM_CONNECTED(old_mme_ue) ? 1 : 0);
-            if (ECM_CONNECTED(old_mme_ue)) {
-                /*
-                 * CLEAR_S1_CONTEXT on the new UE will release the old
-                 * connection. Record the hold there because the old UE
-                 * is removed below.
-                 */
-                ogs_warn("[%s] Holding old S1 context", mme_ue->imsi_bcd);
-                HOLDING_S1_CONTEXT_FOR(mme_ue, old_mme_ue);
-
-                /*
-                 * Unlike the ordinary callers, nothing associates a new S1
-                 * context with old_mme_ue after this, so clear it here
-                 * rather than in the macro. ECM_IDLE(old_mme_ue) has to
-                 * see the context as released.
-                 */
-                old_mme_ue->enb_ue_id = OGS_INVALID_POOL_ID;
-            }
-
-            /*
-             * The old UE may still be waiting for Delete Session Responses
-             * of a UE-initiated Detach or an Attach (#5334). If the sessions
-             * moved, those responses would act on the new UE: a Detach
-             * response sends Detach Accept and releases the new connection,
-             * and the new Attach deletes the same sessions again and waits
-             * for a response that finds no session.
-             *
-             * The SGW is already deleting them, so drop them with the old
-             * UE and keep its SGW-S11-TEID out of the new UE as well.
-             * The new UE then attaches without old sessions.
-             */
-            if (old_mme_ue->attach_session_delete_pending ||
-                old_mme_ue->detach_session_delete_pending) {
-                ogs_warn("[%s] Old UE is deleting sessions; not moved "
-                        "[old_ue_id:%d, new_ue_id:%d]",
-                        mme_ue->imsi_bcd, old_mme_ue->id, mme_ue->id);
-                old_sessions_deleting = true;
-                mme_sess_remove_all(old_mme_ue);
-            }
-
-    /*
-     * We should delete the MME-Session Context in the MME-UE Context.
-     * Otherwise, all unnecessary SESSIONs remain in SMF/UPF.
-     *
-     * In order to do this, MME-Session Context should be moved
-     * from OLD MME-UE Context to NEW MME-UE Context.
-     *
-     * If needed, The Session deletion process in NEW-MME UE context will work.
-     *
-     * Note that we should not send Session-Release to the SGW-C at this point.
-     * Another GTPv2-C Transaction can cause fatal errors.
-     */
-            /* Phase-1 : Change MME-UE Context in Session Context */
-            target_bitmap_before = mme_ue->ebi_bitmap;
-            ogs_info("[EBI-TRACK] UE-MIGRATION begin: "
-                    "old_ue_id[%d] new_ue_id[%d] "
-                    "old_bitmap[0x%04x] new_bitmap[0x%04x] IMSI[%s]",
-                    old_mme_ue->id, mme_ue->id,
-                    old_mme_ue->ebi_bitmap, mme_ue->ebi_bitmap,
-                    mme_ue->imsi_bcd);
-            ogs_list_for_each(&old_mme_ue->sess_list, old_sess) {
-                ogs_list_for_each(&old_sess->bearer_list, old_bearer) {
-                    old_bearer->mme_ue_id = mme_ue->id;
-
-                    if (mme_ebi_reserve(mme_ue, old_bearer->ebi) == OGS_OK)
-                        ogs_info("Bearer reserved (EBI=%d IMSI=%s)",
-                                old_bearer->ebi, mme_ue->imsi_bcd);
-                    else {
-                        /*
-                         * Interpreting the collision:
-                         *   - EBI bit set in target_bitmap_before:
-                         *     the target UE carried a stale reservation
-                         *     from before this migration.
-                         *   - EBI bit set only in target_bitmap_now:
-                         *     the source held duplicate bearer contexts
-                         *     with the same EBI (cross-check with the
-                         *     source dump's duplicate field).
-                         *
-                         * The target UE is NOT dumped here: its
-                         * sess_list is still empty before Phase-2, so a
-                         * SUMMARY would misreport the legitimately
-                         * migrated reservations as bitmap_only.
-                         */
-                        ogs_error("[EBI-TRACK] UE-MIGRATION reserve failed "
-                                "EBI[%d] target_bitmap_before[0x%04x] "
-                                "target_bitmap_now[0x%04x] IMSI[%s]",
-                                old_bearer->ebi,
-                                target_bitmap_before,
-                                mme_ue->ebi_bitmap,
-                                mme_ue->imsi_bcd);
-                        mme_ebi_track_dump(old_mme_ue,
-                                "UE-MIGRATION-SOURCE-RESERVE-FAIL");
-                    }
-                }
-                old_sess->mme_ue_id = mme_ue->id;
-            }
-            ogs_info("[EBI-TRACK] UE-MIGRATION end: new_bitmap[0x%04x]",
-                    mme_ue->ebi_bitmap);
-
-            /* Phase-2 : Move Session Context from OLD to NEW MME-UE Context */
-            ogs_assert(ogs_list_empty(&mme_ue->sess_list));
-
-            /*
-             * Preserve subscription data when migrating retained PDNs, even
-             * when the target already has a subscription but no PDNs.
-             *
-             * Keeping PDNs through GUTI re-attach authentication (#4577) also
-             * requires their APN data to survive old-UE removal. Commit
-             * d86e013f fixed this by transferring the subscription list and
-             * rebinding sess->session, which pointed into the old UE's array.
-             *
-             * mme_sess_set_session() now gives each PDN its own configuration
-             * and APN name. These allocations stay with the same PDN objects
-             * during migration, so pointer rebinding is no longer needed.
-             *
-             * The subscription list and default APN identifier must still
-             * move to the new UE. Free the target's previous subscription
-             * first, then clear the old count after the shallow copy so
-             * old-UE removal cannot free the transferred APN names.
-             */
-            ogs_assert(old_mme_ue->num_of_session <= OGS_MAX_NUM_OF_SESS);
-            mme_session_remove_all(mme_ue);
-            mme_ue->num_of_session = old_mme_ue->num_of_session;
-            mme_ue->context_identifier = old_mme_ue->context_identifier;
-            for (i = 0; i < mme_ue->num_of_session; i++) {
-                mme_ue->session[i] = old_mme_ue->session[i];
-            }
-            old_mme_ue->num_of_session = 0;
-
-            memcpy(&mme_ue->sess_list,
-                    &old_mme_ue->sess_list, sizeof(mme_ue->sess_list));
-
-            /* Phase-3 : Clear Session Context in OLD MME-UE Context */
-            memset(&old_mme_ue->sess_list, 0, sizeof(old_mme_ue->sess_list));
-
-            /* Phase-4 : Move sgw_ue->sgw_s11_teid */
-            if (!old_sessions_deleting) {
-                sgw_ue = sgw_ue_find_by_id(mme_ue->sgw_ue_id);
-                ogs_assert(sgw_ue);
-                old_sgw_ue = sgw_ue_find_by_id(old_mme_ue->sgw_ue_id);
-                ogs_assert(old_sgw_ue);
-                sgw_ue->sgw_s11_teid = old_sgw_ue->sgw_s11_teid;
-            }
-
-            mme_ue_remove(old_mme_ue);
-        }
-    }
-
-    /* Register new IMSI in hash, unless another context keeps it.
-     * Old IMSI hash entry was already removed at the top of this function. */
-    old_mme_ue = mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len);
     if (!old_mme_ue || old_mme_ue == mme_ue)
         ogs_hash_set(self.imsi_ue_hash,
                 mme_ue->imsi, mme_ue->imsi_len, mme_ue);
@@ -5145,10 +5121,37 @@ int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
         ogs_plmn_id_to_string(&mme_ue->hssmap->plmn_id, plmn_id_str);
         ogs_debug("[%s]: HSS Map HPLMN[%s] Realm[%s] Host[%s]",
                    mme_ue->imsi_bcd, plmn_id_str, realm, host);
-
     }
 
     return OGS_OK;
+}
+
+void mme_ue_confirm_imsi(mme_ue_t *mme_ue)
+{
+    mme_ue_t *old_mme_ue = NULL;
+
+    ogs_assert(mme_ue);
+    ogs_assert(MME_UE_HAVE_IMSI(mme_ue));
+
+    /*
+     * Take the sessions of the old UE context and remove it.
+     *
+     * If this UE already has a session, the two session lists cannot be
+     * merged. Only the IMSI moves to this UE and the old UE context stays.
+     * This is not expected, but do not abort the MME in
+     * mme_ue_move_sessions().
+     */
+    old_mme_ue = mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len);
+    if (old_mme_ue && old_mme_ue != mme_ue) {
+        if (ogs_list_empty(&mme_ue->sess_list))
+            mme_ue_release_old_context(mme_ue, old_mme_ue);
+        else
+            ogs_error("[%s] New UE already has a session; only IMSI moves "
+                    "[old_ue_id:%d, new_ue_id:%d]",
+                    mme_ue->imsi_bcd, old_mme_ue->id, mme_ue->id);
+    }
+
+    ogs_hash_set(self.imsi_ue_hash, mme_ue->imsi, mme_ue->imsi_len, mme_ue);
 }
 
 bool mme_ue_have_indirect_tunnel(mme_ue_t *mme_ue)

@@ -2599,26 +2599,26 @@ amf_ue_t *amf_ue_find_by_ue_context_id(char *ue_context_id)
 /*
  * The same SUPI may return with a different SUCI. Transfer sessions
  * from the current SUPI owner before removing it, even on a SUCI miss.
+ * The EPS counterpart is mme_ue_release_old_context().
  */
-static void amf_ue_release_old_context(
-        amf_ue_t *amf_ue, amf_ue_t *old_amf_ue, const char *display)
+static void amf_ue_release_old_context(amf_ue_t *amf_ue, amf_ue_t *old_amf_ue)
 {
     amf_sess_t *old_sess = NULL;
 
     ogs_assert(amf_ue);
     ogs_assert(old_amf_ue);
     ogs_assert(amf_ue != old_amf_ue);
-    ogs_assert(display);
 
     ogs_warn("[%s] Release old UE context and move sessions "
             "[old_ue_id:%d, new_ue_id:%d]",
-            display, old_amf_ue->id, amf_ue->id);
+            amf_ue->supi, old_amf_ue->id, amf_ue->id);
+
     if (CM_CONNECTED(old_amf_ue)) {
         /*
          * CLEAR_NG_CONTEXT on the new UE will release the old connection.
          * Record the hold there because the old UE is removed below.
          */
-        ogs_warn("[%s] Holding old NG context", display);
+        ogs_warn("[%s] Holding old NG context", amf_ue->supi);
         HOLDING_NG_CONTEXT_FOR(amf_ue, old_amf_ue);
 
         /*
@@ -2685,9 +2685,9 @@ int amf_ue_set_suci(amf_ue_t *amf_ue,
     }
 
     /*
-     * A SUCI alone cannot transfer a registration (TS 24.501 5.5.1.2.8 f)).
-     * Keep the old UE indexed until Security Mode Complete confirms the
-     * new connection and we can look up the owner by SUPI.
+     * A SUCI alone cannot take over a registration (TS 24.501 5.5.1.2.8 f)).
+     * If an old UE context has the same SUCI, keep using it until
+     * amf_ue_confirm_supi(). This registration can still fail.
      */
     old_amf_ue = amf_ue_find_by_suci(suci);
     if (old_amf_ue && old_amf_ue != amf_ue)
@@ -2748,9 +2748,14 @@ void amf_ue_confirm_supi(amf_ue_t *amf_ue)
      *   in amf_ue_release_old_context().
      */
     old_amf_ue = amf_ue_find_by_supi(amf_ue->supi);
-    if (old_amf_ue && old_amf_ue != amf_ue &&
-        ogs_list_empty(&amf_ue->sess_list))
-        amf_ue_release_old_context(amf_ue, old_amf_ue, amf_ue->supi);
+    if (old_amf_ue && old_amf_ue != amf_ue) {
+        if (ogs_list_empty(&amf_ue->sess_list))
+            amf_ue_release_old_context(amf_ue, old_amf_ue);
+        else
+            ogs_error("[%s] New UE already has a session; only SUPI moves "
+                    "[old_ue_id:%d, new_ue_id:%d]",
+                    amf_ue->supi, old_amf_ue->id, amf_ue->id);
+    }
 
     ogs_hash_set(self.supi_hash, amf_ue->supi, strlen(amf_ue->supi), amf_ue);
 

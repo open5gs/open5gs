@@ -32,6 +32,7 @@ testunit_unit_sources = files('''
     crash-test.c
     mme-s13-test.c
     mme-s6a-test.c
+    mme-imsi-test.c
     mme-apn-test.c
     mme-attach-test.c
     mme-enb-id-test.c

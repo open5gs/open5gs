@@ -34,6 +34,7 @@ static void reassignment_func(abts_case *tc, void *data)
     ogs_hash_index_t *hi;
     amf_ue_t *ue = ogs_calloc(2, sizeof(*ue));
     amf_sess_t sess = { .psi = 5 };
+    ogs_log_level_e level = ogs_log_get_domain_level(__amf_log_domain);
 
     ogs_assert(ue);
     amf_self()->supi_hash = ogs_hash_make();
@@ -47,7 +48,10 @@ static void reassignment_func(abts_case *tc, void *data)
      * ue[1] has its own session, so ue[0] is not merged into it. */
     ogs_list_add(&ue[1].sess_list, &sess);
     amf_ue_set_supi(&ue[1], (char *)SUPI_1);
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__amf_log_domain, OGS_LOG_FATAL);
     amf_ue_confirm_supi(&ue[1]);
+    ogs_log_set_domain_level(__amf_log_domain, level);
     ABTS_PTR_EQUAL(tc, &ue[1], amf_ue_find_by_supi((char *)SUPI_1));
     ABTS_PTR_EQUAL(tc, NULL, amf_ue_find_by_supi((char *)SUPI_2));
     ABTS_INT_EQUAL(tc, 1, ogs_hash_count(amf_self()->supi_hash));

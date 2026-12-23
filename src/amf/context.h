@@ -1237,11 +1237,31 @@ typedef enum {
 /* If supplied, match tells which identity matched the UE. */
 amf_ue_t *amf_ue_find_by_message(
         ogs_nas_5gs_message_t *message, amf_ue_match_e *match);
+
+/*
+ * A UE names its SUCI before it is authenticated, so the AMF takes the
+ * identity in steps. The MME does the same, see mme_ue_set_imsi() :
+ *
+ *   AMF                                      MME
+ *   Registration Request, Identity Resp.     Attach Request, Identity Response
+ *     amf_ue_set_suci()                        mme_ue_set_imsi()
+ *   AKA                                      AKA
+ *     amf_ue_set_supi()
+ *   Security Mode Complete                   Security Mode Complete
+ *     amf_ue_confirm_supi()                    mme_ue_confirm_imsi()
+ *
+ * If the context comes from the old AMF, the SUPI is already authenticated.
+ * UE context transfer calls amf_ue_set_supi() and amf_ue_confirm_supi().
+ */
+
+/* Set the SUCI. An old UE context with the same SUCI is still in use.
+ * Return OGS_ERROR if the SUCI is invalid. Neither UE context is changed
+ * then. */
 int amf_ue_set_suci(amf_ue_t *amf_ue,
         ogs_nas_5gs_mobile_identity_t *mobile_identity);
-/* After AKA: set the SUPI. The old UE context is still in use. */
+/* Set the SUPI. An old UE context with the same SUPI is still in use. */
 void amf_ue_set_supi(amf_ue_t *amf_ue, char *supi);
-/* After Security Mode Complete: replace the old UE context. */
+/* Replace the old UE context with the same SUPI. */
 void amf_ue_confirm_supi(amf_ue_t *amf_ue);
 
 OpenAPI_rat_type_e amf_ue_rat_type(amf_ue_t *amf_ue);

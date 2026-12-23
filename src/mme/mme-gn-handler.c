@@ -443,14 +443,15 @@ int mme_gn_handle_sgsn_context_response(
         goto nack_and_reject;
     }
 
-    /* Binding the IMSI can transfer sessions from the old UE context. */
-    if (mme_ue_set_imsi(mme_ue, imsi_bcd,
-            MME_UE_IMSI_FROM_SGSN_CONTEXT_RESPONSE) != OGS_OK) {
+    if (mme_ue_set_imsi(mme_ue, imsi_bcd) != OGS_OK) {
         ogs_error("[Gn] Cannot set IMSI from SGSN Context Response [UE:%d]",
                 mme_ue->id);
         gtp1_cause = OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT;
         goto nack_and_reject;
     }
+    /* Replace the old UE context now. The sessions of the SGSN are added to
+     * this UE below. */
+    mme_ue_confirm_imsi(mme_ue);
 
     /*
      * Forget the IMEISV of an earlier procedure first. If the SGSN sends none

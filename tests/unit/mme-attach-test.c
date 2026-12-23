@@ -42,6 +42,7 @@ static struct {
     int pages, modifies;
     int setups, tau_accepts, csfb, sgs_detaches, detach_accepts;
     int detach_requests, pdn_requests;
+    int confirms;
     uint8_t air_tsc, air_ksi;
     uint8_t reject_cause;
     uint32_t m_tmsi;
@@ -51,6 +52,9 @@ static mme_ue_t *attach_ue(ogs_pool_id_t id)
 { return id == f->ue.id ? &f->ue : NULL; }
 static mme_ue_t *attach_ue_by_imsi(const uint8_t *imsi, int imsi_len)
 { return &f->ue; }
+/* The real one is covered by mme-imsi-test.c. */
+static void attach_confirm_imsi(mme_ue_t *ue)
+{ f->confirms++; }
 static enb_ue_t *attach_enb(ogs_pool_id_t id)
 { return id == f->enb.id ? &f->enb : NULL; }
 static void attach_air(enb_ue_t *enb, mme_ue_t *ue,
@@ -159,6 +163,7 @@ void attach_sgs_detach_ack(mme_ue_t *);
 #define emm_state_exception attach_state_exception
 #define mme_ue_find_by_id attach_ue
 #define mme_ue_find_by_imsi attach_ue_by_imsi
+#define mme_ue_confirm_imsi attach_confirm_imsi
 #define enb_ue_find_by_id attach_enb
 #define mme_s6a_send_air attach_air
 #define mme_s6a_send_ulr attach_ulr
@@ -602,7 +607,10 @@ static void authenticated_session_delete(abts_case *tc, void *data)
         authenticate();
         ABTS_INT_EQUAL(tc, 0, f->deletes);
         ABTS_INT_EQUAL(tc, 0, f->continuation);
+        /* AKA alone must not replace the old UE context. */
+        ABTS_INT_EQUAL(tc, 0, f->confirms);
         dispatch(OGS_NAS_EPS_SECURITY_MODE_COMPLETE, 1, false);
+        ABTS_INT_EQUAL(tc, 1, f->confirms);
         ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, emm_state_initial_context_setup));
         ABTS_INT_EQUAL(tc, sessions, f->deletes);
         if (sessions)
@@ -626,7 +634,10 @@ static void authenticated_session_delete(abts_case *tc, void *data)
 
 static void invalid_imeisv_clears_previous(abts_case *tc, void *data)
 {
+    int core = ogs_log_get_domain_id("core");
     ogs_log_level_e level = ogs_log_get_domain_level(__emm_log_domain);
+    ogs_log_level_e nas_level = ogs_log_get_domain_level(__ogs_nas_domain);
+    ogs_log_level_e core_level = ogs_log_get_domain_level(core);
     ogs_nas_eps_security_mode_complete_t complete;
     ogs_nas_mobile_identity_imeisv_t *imeisv = &complete.imeisv.imeisv;
 
@@ -644,10 +655,18 @@ static void invalid_imeisv_clears_previous(abts_case *tc, void *data)
 
     /* The procedure goes on, but without the IMEISV stored above */
     imeisv->digit1 = 0xa;
-    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+    /* Suppress only the errors deliberately triggered by this test. The NAS
+     * library reports the invalid digit, and ogs_log_hexdump() prints in the
+     * core domain. */
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG) {
         ogs_log_set_domain_level(__emm_log_domain, OGS_LOG_FATAL);
+        ogs_log_set_domain_level(__ogs_nas_domain, OGS_LOG_FATAL);
+        ogs_log_set_domain_level(core, OGS_LOG_FATAL);
+    }
     ABTS_INT_EQUAL(tc, OGS_OK,
             attach_security_complete(&f->enb, &f->ue, &complete));
+    ogs_log_set_domain_level(core, core_level);
+    ogs_log_set_domain_level(__ogs_nas_domain, nas_level);
     ogs_log_set_domain_level(__emm_log_domain, level);
     ABTS_STR_EQUAL(tc, "", f->ue.imeisv_bcd);
     ABTS_INT_EQUAL(tc, 0, f->ue.imeisv_len);
@@ -666,8 +685,7 @@ static void invalid_imsi_is_not_set(abts_case *tc, void *data)
         ogs_log_set_domain_level(__mme_log_domain, OGS_LOG_FATAL);
     for (i = 0; i < OGS_ARRAY_SIZE(invalid); i++) {
         ABTS_INT_EQUAL(tc, OGS_ERROR,
-                mme_ue_set_imsi(&f->ue, invalid[i],
-                    MME_UE_IMSI_FROM_ATTACH_REQUEST));
+                mme_ue_set_imsi(&f->ue, invalid[i]));
         ABTS_STR_EQUAL(tc, "001010123456789", f->ue.imsi_bcd);
         ABTS_INT_EQUAL(tc, 8, f->ue.imsi_len);
         assert_sessions(tc);

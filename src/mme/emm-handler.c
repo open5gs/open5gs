@@ -322,8 +322,7 @@ int emm_handle_attach_request(enb_ue_t *enb_ue, mme_ue_t *mme_ue,
             return OGS_ERROR;
         }
 
-        if (mme_ue_set_imsi(mme_ue, imsi_bcd,
-                MME_UE_IMSI_FROM_ATTACH_REQUEST) != OGS_OK) {
+        if (mme_ue_set_imsi(mme_ue, imsi_bcd) != OGS_OK) {
             ogs_error("[UE:%d] Cannot set IMSI from Attach Request",
                     mme_ue->id);
             r = nas_eps_send_attach_reject(enb_ue, mme_ue,
@@ -603,8 +602,7 @@ int emm_handle_identity_response(
 
         /* A 14-digit IMSI is valid and takes 7 octets in mme_ue->imsi, so
          * imsi_len is not checked here. Attach Request accepts it too. */
-        if (mme_ue_set_imsi(mme_ue, imsi_bcd,
-                MME_UE_IMSI_FROM_IDENTITY_RESPONSE) != OGS_OK) {
+        if (mme_ue_set_imsi(mme_ue, imsi_bcd) != OGS_OK) {
             ogs_error("[UE:%d] Cannot set IMSI from Identity Response",
                     mme_ue->id);
             r = nas_eps_send_attach_reject(enb_ue, mme_ue,
