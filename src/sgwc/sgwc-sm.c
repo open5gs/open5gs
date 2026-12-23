@@ -73,6 +73,7 @@ void sgwc_state_operational(ogs_fsm_t *s, sgwc_event_t *e)
     ogs_pfcp_node_t *pfcp_node = NULL;
     ogs_pfcp_xact_t *pfcp_xact = NULL;
     ogs_pfcp_message_t *pfcp_message = NULL;
+    ogs_pkbuf_t *gtpbuf = NULL;
 
     sgwc_sm_debug(e);
 
@@ -105,8 +106,16 @@ void sgwc_state_operational(ogs_fsm_t *s, sgwc_event_t *e)
         e->pfcp_xact_id = pfcp_xact ? pfcp_xact->id : OGS_INVALID_POOL_ID;
 
         e->gtp_message = NULL;
-        if (pfcp_xact->gtpbuf) {
-            rv = ogs_gtp2_parse_msg(&gtp_message, pfcp_xact->gtpbuf);
+
+        /*
+         * The handlers called below may commit the transaction, which
+         * releases it. Do not read pfcp_xact after the dispatch: keep the
+         * buffer pointer here. Releasing the transaction does not free
+         * this buffer, so it is still freed once below.
+         */
+        gtpbuf = pfcp_xact->gtpbuf;
+        if (gtpbuf) {
+            rv = ogs_gtp2_parse_msg(&gtp_message, gtpbuf);
             e->gtp_message = &gtp_message;
         }
 
@@ -115,8 +124,8 @@ void sgwc_state_operational(ogs_fsm_t *s, sgwc_event_t *e)
             ogs_error("PFCP state machine exception");
         }
 
-        if (pfcp_xact->gtpbuf)
-            ogs_pkbuf_free(pfcp_xact->gtpbuf);
+        if (gtpbuf)
+            ogs_pkbuf_free(gtpbuf);
         ogs_pkbuf_free(recvbuf);
         ogs_pfcp_message_free(pfcp_message);
         break;
