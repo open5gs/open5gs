@@ -177,10 +177,13 @@ char *ogs_supi_from_suci(const char *suci)
                             ogs_error("ecdh_shared_secret() failed");
                             ogs_log_hexdump(OGS_LOG_ERROR,
                                     pubkey.data, OGS_ECCKEY_LEN);
-                            ogs_log_hexdump(OGS_LOG_ERROR,
-                                ogs_sbi_self()->
-                                    hnet[home_network_pki_value].key,
-                                    OGS_ECCKEY_LEN);
+                            /*
+                             * Never log the home network private key here.
+                             * A UE can trigger this failure with a public key
+                             * that is not on the P-256 curve, and anyone who
+                             * reads the key can de-conceal every SUCI
+                             * protected with it (Issues #5351).
+                             */
                             goto cleanup;
                         }
                     } else
