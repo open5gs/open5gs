@@ -240,6 +240,15 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
             } else {
                 ogs_warn("[%s] RAN-NG Context has already been removed",
                             amf_ue->supi);
+
+                /*
+                 * The gNB connection was lost while the SMF was creating
+                 * the session, for example after a radio link failure.
+                 * There is no NGAP message to build, so neither buffer
+                 * is handed over. Both are still ours to free.
+                 */
+                ogs_pkbuf_free(gmmbuf);
+                ogs_pkbuf_free(n2buf);
             }
 
         } else {
@@ -323,6 +332,9 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
 
     case OpenAPI_ngap_ie_type_PDU_RES_MOD_REQ:
         if (!n1buf) {
+            /* n2buf was copied above and has not been handed over yet. */
+            if (n2buf)
+                ogs_pkbuf_free(n2buf);
             ogs_error("[%s] No N1 SM Content", amf_ue->supi);
             return OGS_ERROR;
         }
@@ -543,6 +555,12 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
     default:
         ogs_error("Unsupported ngapIeType[%d]", ngapIeType);
         status = OGS_SBI_HTTP_STATUS_BAD_REQUEST;
+
+        /* No handler took the copies made above. n1buf is optional. */
+        if (n1buf)
+            ogs_pkbuf_free(n1buf);
+        if (n2buf)
+            ogs_pkbuf_free(n2buf);
         break;
     }
 
