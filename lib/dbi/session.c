@@ -19,6 +19,13 @@
 
 #include "ogs-dbi.h"
 
+/*
+ * Returns
+ *   OGS_OK        session data found
+ *   OGS_NOTFOUND  the query succeeded and there is no subscriber document,
+ *                 or the document has no session for this S-NSSAI and DNN
+ *   OGS_ERROR     the query failed or the document cannot be read
+ */
 int ogs_dbi_session_data(
         const char *supi, const ogs_s_nssai_t *s_nssai, const char *dnn,
         ogs_session_data_t *session_data)
@@ -55,9 +62,14 @@ int ogs_dbi_session_data(
 #endif
 
     if (!mongoc_cursor_next(cursor, &document)) {
-        ogs_warn("[%s] Cannot find IMSI in DB", supi);
+        if (mongoc_cursor_error(cursor, &error)) {
+            ogs_error("Cursor Failure: %s", error.message);
+            rv = OGS_ERROR;
+        } else {
+            ogs_warn("[%s] Cannot find IMSI in DB", supi);
+            rv = OGS_NOTFOUND;
+        }
 
-        rv = OGS_ERROR;
         goto out;
     }
 
@@ -146,7 +158,7 @@ done:
                 s_nssai ? s_nssai->sd.v : 0,
                 dnn);
 
-        rv = OGS_ERROR;
+        rv = OGS_NOTFOUND;
         goto out;
     }
 
