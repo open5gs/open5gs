@@ -243,17 +243,38 @@ int emm_handle_attach_request(enb_ue_t *enb_ue, mme_ue_t *mme_ue,
             &attach_request->ue_network_capability,
             sizeof(attach_request->ue_network_capability));
 
+    /*
+     * Issue #5363
+     *
+     * The UE omits these two IEs when it does not support the feature, so
+     * an absent IE means that the capability is gone. Clear the stored one
+     * in that case. Otherwise that of an earlier request stays here and is
+     * replayed in the SECURITY MODE COMMAND, although the UE did not send
+     * it in this request.
+     *
+     * - TS 24.301 8.2.4.6: MS network capability is included by a UE
+     *   supporting A/Gb mode or Iu mode (2G/3G).
+     * - TS 24.301 8.2.4.21: UE additional security capability is included
+     *   by a UE supporting dual connectivity with NR or N1 mode. It is
+     *   replayed only if this request included it (8.2.20.6).
+     */
     if (attach_request->presencemask &
             OGS_NAS_EPS_ATTACH_REQUEST_MS_NETWORK_CAPABILITY_PRESENT) {
         memcpy(&mme_ue->ms_network_capability,
                 &attach_request->ms_network_capability,
                 sizeof(attach_request->ms_network_capability));
+    } else {
+        memset(&mme_ue->ms_network_capability, 0,
+                sizeof(mme_ue->ms_network_capability));
     }
     if (attach_request->presencemask &
         OGS_NAS_EPS_ATTACH_REQUEST_UE_ADDITIONAL_SECURITY_CAPABILITY_PRESENT) {
         memcpy(&mme_ue->ue_additional_security_capability,
                 &attach_request->ue_additional_security_capability,
                 sizeof(attach_request->ue_additional_security_capability));
+    } else {
+        memset(&mme_ue->ue_additional_security_capability, 0,
+                sizeof(mme_ue->ue_additional_security_capability));
     }
 
     /* TS 24.301 5.5.1.2.7 j): no EPS encryption algorithm (all bits zero) */
@@ -906,11 +927,46 @@ int emm_handle_tau_request(
                 sizeof(tau_request->ue_network_capability));
     }
 
+    /*
+     * Issue #5363
+     *
+     * TS 24.301 8.2.29.12: a UE supporting A/Gb mode or Iu mode (2G/3G)
+     * includes this IE, except in a periodic tracking area update.
+     *
+     * - Periodic update: an absent IE tells nothing about the capability.
+     *   Keep the stored one.
+     * - Any other update: an absent IE means that the capability is gone,
+     *   for example after 2G/3G was disabled. Clear the stored one, so that
+     *   the old GEA bits are not replayed in the SECURITY MODE COMMAND.
+     */
     if (tau_request->presencemask &
             OGS_NAS_EPS_TRACKING_AREA_UPDATE_REQUEST_MS_NETWORK_CAPABILITY_PRESENT) {
         memcpy(&mme_ue->ms_network_capability,
                 &tau_request->ms_network_capability,
                 sizeof(tau_request->ms_network_capability));
+    } else if (eps_update_type->value !=
+            OGS_NAS_EPS_UPDATE_TYPE_PERIODIC_UPDATING) {
+        memset(&mme_ue->ms_network_capability, 0,
+                sizeof(mme_ue->ms_network_capability));
+    }
+
+    /*
+     * Issue #5363
+     *
+     * TS 24.301 8.2.29.27: a UE supporting dual connectivity with NR or N1
+     * mode includes this IE, with no exception for a periodic update. An
+     * absent IE means that the capability is gone, so clear the stored one
+     * in that case. It is replayed in the SECURITY MODE COMMAND only if
+     * this request included it (8.2.20.6).
+     */
+    if (tau_request->presencemask &
+            OGS_NAS_EPS_TRACKING_AREA_UPDATE_REQUEST_UE_ADDITIONAL_SECURITY_CAPABILITY_PRESENT) {
+        memcpy(&mme_ue->ue_additional_security_capability,
+                &tau_request->ue_additional_security_capability,
+                sizeof(tau_request->ue_additional_security_capability));
+    } else {
+        memset(&mme_ue->ue_additional_security_capability, 0,
+                sizeof(mme_ue->ue_additional_security_capability));
     }
 
     if (tau_request->presencemask &

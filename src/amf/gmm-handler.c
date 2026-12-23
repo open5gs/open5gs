@@ -362,6 +362,28 @@ ogs_nas_5gmm_cause_t gmm_handle_registration_request(amf_ue_t *amf_ue,
 
     if (registration_request->presencemask &
             OGS_NAS_5GS_REGISTRATION_REQUEST_UE_SECURITY_CAPABILITY_PRESENT) {
+        /*
+         * Issue #5363
+         *
+         * This IE replaces the stored capability. Clear the stored one
+         * first, since the copy below covers only the received octets.
+         *
+         * TS 24.501 9.11.3.54: octets 5 and 6 (E-UTRA algorithms) are
+         * omitted if the UE does not support them. For example, a UE sends
+         * four octets, disables E-UTRA, and then sends only the two 5GS
+         * octets. Without the clear, the E-UTRA algorithms of the earlier
+         * request stay here. The AMF then replays them in the SECURITY
+         * MODE COMMAND, which the UE rejects with cause #23 (UE security
+         * capabilities mismatch), and also sends them to the gNB.
+         *
+         * If the request does not contain this IE at all, keep the stored
+         * capability. TS 24.501 8.2.6.4: a UE omits this IE in a periodic
+         * registration update, although its capability has not changed.
+         * Clearing it then would leave no integrity algorithm to select,
+         * and the periodic update would be rejected below.
+         */
+        memset(&amf_ue->ue_security_capability, 0,
+                sizeof(amf_ue->ue_security_capability));
         memcpy(&amf_ue->ue_security_capability,
                 &registration_request->ue_security_capability,
                 registration_request->ue_security_capability.length +
