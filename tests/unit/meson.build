@@ -31,6 +31,7 @@ testunit_unit_sources = files('''
     nnrf-subscription-test.c
     crash-test.c
     mme-s13-test.c
+    mme-s6a-test.c
     mme-apn-test.c
     mme-attach-test.c
     mme-enb-id-test.c
@@ -99,3 +100,12 @@ testunit_upf_exe = executable('upf-unit',
     dependencies : [libpfcp_dep, libupf_dep])
 
 test('upf-unit', testunit_upf_exe, is_parallel : false, suite: 'unit')
+
+# SMF UE identity tests link libsmf alone.
+testunit_smf_exe = executable('smf-unit',
+    sources : files('smf-abts-main.c', 'smf-identity-test.c'),
+    c_args : testunit_core_cc_flags,
+    include_directories : [srcinc, include_directories('../../src/smf')],
+    dependencies : [libsmf_dep])
+
+test('smf-unit', testunit_smf_exe, is_parallel : false, suite: 'unit')

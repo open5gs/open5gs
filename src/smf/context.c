@@ -1429,6 +1429,66 @@ error:
     return NULL;
 }
 
+void smf_ue_set_imeisv_from_pei(smf_ue_t *smf_ue, const char *pei)
+{
+    const size_t type_len = strlen(OGS_ID_SUPI_TYPE_IMEISV);
+
+    ogs_assert(smf_ue);
+    ogs_assert(pei);
+
+    if (strncmp(pei, OGS_ID_SUPI_TYPE_IMEISV, type_len) != 0)
+        return;
+
+    smf_ue->imeisv_bcd[0] = 0;
+    smf_ue->imeisv_len = 0;
+
+    /* Also rejects "imeisv" without '-', which has no value to convert */
+    if (ogs_id_bcd_is_valid(pei, OGS_ID_SUPI_TYPE_IMEISV,
+            OGS_MAX_IMEISV_BCD_LEN, OGS_MAX_IMEISV_BCD_LEN) == false) {
+        ogs_error("[%s] Ignore invalid PEI [%s]", smf_ue->supi, pei);
+        return;
+    }
+
+    ogs_cpystrn(smf_ue->imeisv_bcd, pei + type_len + 1,
+            sizeof(smf_ue->imeisv_bcd));
+    ogs_bcd_to_buffer(smf_ue->imeisv_bcd,
+            smf_ue->imeisv, &smf_ue->imeisv_len);
+}
+
+void smf_ue_set_gpsi(smf_ue_t *smf_ue, const char *gpsi)
+{
+    const size_t type_len = strlen(OGS_ID_GPSI_TYPE_MSISDN);
+
+    ogs_assert(smf_ue);
+    ogs_assert(gpsi);
+
+    if (smf_ue->gpsi) {
+        ogs_free(smf_ue->gpsi);
+        smf_ue->gpsi = NULL;
+    }
+
+    if (strncmp(gpsi, OGS_ID_GPSI_TYPE_MSISDN, type_len) == 0) {
+        smf_ue->msisdn_bcd[0] = 0;
+        smf_ue->msisdn_len = 0;
+
+        /* Also rejects "msisdn" without '-', which has no value to convert */
+        if (ogs_id_bcd_is_valid(gpsi, OGS_ID_GPSI_TYPE_MSISDN,
+                1, OGS_MAX_MSISDN_BCD_LEN) == false) {
+            ogs_error("[%s] Ignore invalid GPSI [%s]", smf_ue->supi, gpsi);
+            return;
+        }
+
+        ogs_cpystrn(smf_ue->msisdn_bcd, gpsi + type_len + 1,
+                sizeof(smf_ue->msisdn_bcd));
+        ogs_bcd_to_buffer(smf_ue->msisdn_bcd,
+                smf_ue->msisdn, &smf_ue->msisdn_len);
+    }
+
+    smf_ue->gpsi = ogs_strdup(gpsi);
+    if (!smf_ue->gpsi)
+        ogs_error("[%s] ogs_strdup() failed for GPSI", smf_ue->supi);
+}
+
 smf_ue_t *smf_ue_add_by_imsi(uint8_t *imsi, int imsi_len)
 {
     smf_ue_t *smf_ue = NULL;
@@ -1714,6 +1774,8 @@ smf_sess_t *smf_sess_add_by_gtp1_message(ogs_gtp1_message_t *message)
     smf_ue_t *smf_ue = NULL;
     smf_sess_t *sess = NULL;
     char apn[OGS_MAX_APN_LEN+1];
+    char imsi_bcd[OGS_MAX_IMSI_BCD_LEN+1];
+    int imsi_len = 0;
 
     ogs_gtp1_create_pdp_context_request_t *req = &message->create_pdp_context_request;
 
@@ -1724,13 +1786,9 @@ smf_sess_t *smf_sess_add_by_gtp1_message(ogs_gtp1_message_t *message)
 
     /* Validate the peer's IMSI before the hash lookup, whose key must be
      * nonempty, and before removing any context selected by that key. */
-    if (req->imsi.len == 0 || req->imsi.len > OGS_MAX_IMSI_LEN) {
-        ogs_error("Invalid IMSI length [%u], expected [1..%d]",
-                req->imsi.len, OGS_MAX_IMSI_LEN);
-        return NULL;
-    }
-    if (!req->imsi.data) {
-        ogs_error("Missing IMSI data [len:%u]", req->imsi.len);
+    if (ogs_gtp1_parse_imsi(&req->imsi, imsi_bcd, &imsi_len) != OGS_OK) {
+        ogs_error("Invalid IMSI in Create PDP Context Request [len:%u]",
+                req->imsi.len);
         return NULL;
     }
     if (req->tunnel_endpoint_identifier_data_i.presence == 0) {
@@ -1795,11 +1853,14 @@ smf_sess_t *smf_sess_add_by_gtp1_message(ogs_gtp1_message_t *message)
      * session is created.
      */
 
-    smf_ue = smf_ue_find_by_imsi(req->imsi.data, req->imsi.len);
+    /* Use the key without padding, as for the same UE over GTPv2 or SBI */
+    smf_ue = smf_ue_find_by_imsi(req->imsi.data, imsi_len);
     if (!smf_ue) {
-        smf_ue = smf_ue_add_by_imsi(req->imsi.data, req->imsi.len);
-        if (!smf_ue)
+        smf_ue = smf_ue_add_by_imsi(req->imsi.data, imsi_len);
+        if (!smf_ue) {
+            ogs_error("smf_ue_add_by_imsi() failed [%s]", imsi_bcd);
             return NULL;
+        }
     }
 
     sess = smf_sess_find_by_apn(smf_ue, apn, req->rat_type.u8);

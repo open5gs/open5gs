@@ -34,7 +34,13 @@ void ogs_nas_imsi_to_buffer(
     const ogs_nas_mobile_identity_imsi_t *imsi, uint8_t imsi_len,
     uint8_t *buf, uint8_t *buf_len);
 
-void ogs_nas_eps_imsi_to_bcd(
+/*
+ * Return OGS_ERROR if imsi_len is not the size of the IMSI identity, if one
+ * of the 14 (even) or 15 (odd) digits is not decimal, or if the filler of
+ * a 14-digit IMSI is not 0xf.
+ * bcd needs OGS_MAX_IMSI_BCD_LEN + 1 bytes; unchanged on error.
+ */
+int ogs_nas_eps_imsi_to_bcd(
     const ogs_nas_mobile_identity_imsi_t *imsi, uint8_t imsi_len, char *bcd);
 
 #ifdef __cplusplus

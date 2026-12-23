@@ -21,6 +21,52 @@
 #include "ogs-nas-eps.h"
 #include "core/abts.h"
 
+static void gtp1_imsi_test(abts_case *tc, void *data)
+{
+    uint8_t buf[] = { 0x00, 0x01, 0x01, 0x21, 0x43, 0x65, 0x87, 0xf9 };
+    ogs_tlv_octet_t imsi;
+    char bcd[OGS_MAX_IMSI_BCD_LEN+1];
+    int len = 0;
+    int id = ogs_log_get_domain_id("gtp");
+    ogs_log_level_e level = ogs_log_get_domain_level(id);
+
+    memset(&imsi, 0, sizeof(imsi));
+    imsi.data = buf;
+    imsi.len = sizeof(buf);
+
+    /* 15, 14 and 13 digits */
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_gtp1_parse_imsi(&imsi, bcd, &len));
+    ABTS_STR_EQUAL(tc, "001010123456789", bcd);
+    ABTS_INT_EQUAL(tc, 8, len);
+    buf[7] = 0xff;
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_gtp1_parse_imsi(&imsi, bcd, &len));
+    ABTS_STR_EQUAL(tc, "00101012345678", bcd);
+    ABTS_INT_EQUAL(tc, 7, len);
+    buf[6] = 0xf7;
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_gtp1_parse_imsi(&imsi, bcd, &len));
+    ABTS_STR_EQUAL(tc, "0010101234567", bcd);
+    ABTS_INT_EQUAL(tc, 7, len);
+
+    /* Suppress only the errors deliberately triggered by this test. */
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+
+    /* Digits after the padding, wrong length, and padding only */
+    buf[6] = 0xff;
+    buf[7] = 0xf9;
+    ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_gtp1_parse_imsi(&imsi, bcd, &len));
+    imsi.len = sizeof(buf) - 1;
+    ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_gtp1_parse_imsi(&imsi, bcd, &len));
+    imsi.len = sizeof(buf);
+    memset(buf, 0xff, sizeof(buf));
+    ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_gtp1_parse_imsi(&imsi, bcd, &len));
+    ogs_log_set_domain_level(id, level);
+
+    /* Unchanged by the failures */
+    ABTS_STR_EQUAL(tc, "0010101234567", bcd);
+    ABTS_INT_EQUAL(tc, 7, len);
+}
+
 static void gtp1_pdp_context_qos_test(abts_case *tc, void *data)
 {
     ogs_gtp1_pdp_context_decoded_t dec;
@@ -545,6 +591,7 @@ abts_suite *test_gtp_message(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
 
+    abts_run_test(suite, gtp1_imsi_test, NULL);
     abts_run_test(suite, gtp1_pdp_context_qos_test, NULL);
     abts_run_test(suite, gtp_message_test1, NULL);
     abts_run_test(suite, gtp1_mm_context_test, NULL);

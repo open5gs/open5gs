@@ -1397,6 +1397,8 @@ typedef enum {
     MME_UE_IMSI_FROM_SECURITY_MODE_COMPLETE,
 } mme_ue_imsi_source_e;
 
+/* Return OGS_ERROR if imsi_bcd is not 1 to 15 decimal digits. Neither this
+ * UE nor the old UE context with the same IMSI is changed then. */
 int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
         mme_ue_imsi_source_e source);
 

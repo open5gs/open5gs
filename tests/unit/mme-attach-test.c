@@ -624,6 +624,58 @@ static void authenticated_session_delete(abts_case *tc, void *data)
     }
 }
 
+static void invalid_imeisv_clears_previous(abts_case *tc, void *data)
+{
+    ogs_log_level_e level = ogs_log_get_domain_level(__emm_log_domain);
+    ogs_nas_eps_security_mode_complete_t complete;
+    ogs_nas_mobile_identity_imeisv_t *imeisv = &complete.imeisv.imeisv;
+
+    fixture_init(false);
+    memset(&complete, 0, sizeof(complete));
+    complete.presencemask = OGS_NAS_EPS_SECURITY_MODE_COMPLETE_IMEISV_PRESENT;
+    complete.imeisv.length = sizeof(*imeisv);
+    imeisv->type = OGS_NAS_MOBILE_IDENTITY_IMEISV;
+    imeisv->digit1 = 1;
+    imeisv->digit17 = 0xf;
+    ABTS_INT_EQUAL(tc, OGS_OK,
+            attach_security_complete(&f->enb, &f->ue, &complete));
+    ABTS_STR_EQUAL(tc, "1000000000000000", f->ue.imeisv_bcd);
+    ABTS_INT_EQUAL(tc, OGS_MAX_IMEISV_LEN, f->ue.imeisv_len);
+
+    /* The procedure goes on, but without the IMEISV stored above */
+    imeisv->digit1 = 0xa;
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__emm_log_domain, OGS_LOG_FATAL);
+    ABTS_INT_EQUAL(tc, OGS_OK,
+            attach_security_complete(&f->enb, &f->ue, &complete));
+    ogs_log_set_domain_level(__emm_log_domain, level);
+    ABTS_STR_EQUAL(tc, "", f->ue.imeisv_bcd);
+    ABTS_INT_EQUAL(tc, 0, f->ue.imeisv_len);
+    ABTS_INT_EQUAL(tc, 0, f->ue.masked_imeisv_len);
+    fixture_final();
+}
+
+static void invalid_imsi_is_not_set(abts_case *tc, void *data)
+{
+    ogs_log_level_e level = ogs_log_get_domain_level(__mme_log_domain);
+    char *invalid[] = { "", "00101012345678:", "0010101234567890" };
+    size_t i;
+
+    fixture_init(true);
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__mme_log_domain, OGS_LOG_FATAL);
+    for (i = 0; i < OGS_ARRAY_SIZE(invalid); i++) {
+        ABTS_INT_EQUAL(tc, OGS_ERROR,
+                mme_ue_set_imsi(&f->ue, invalid[i],
+                    MME_UE_IMSI_FROM_ATTACH_REQUEST));
+        ABTS_STR_EQUAL(tc, "001010123456789", f->ue.imsi_bcd);
+        ABTS_INT_EQUAL(tc, 8, f->ue.imsi_len);
+        assert_sessions(tc);
+    }
+    ogs_log_set_domain_level(__mme_log_domain, level);
+    fixture_final();
+}
+
 static void verified_attach(abts_case *tc, void *data)
 {
     ogs_log_level_e level = ogs_log_get_domain_level(__emm_log_domain);
@@ -1442,6 +1494,8 @@ abts_suite *test_mme_attach(abts_suite *suite)
         abts_run_test(suite, attach_failure, OGS_UINT_TO_POINTER(i));
     abts_run_test(suite, invalid_security_complete, NULL);
     abts_run_test(suite, authenticated_session_delete, NULL);
+    abts_run_test(suite, invalid_imeisv_clears_previous, NULL);
+    abts_run_test(suite, invalid_imsi_is_not_set, NULL);
     abts_run_test(suite, verified_attach, NULL);
     abts_run_test(suite, unverified_detach_during_attach, NULL);
     abts_run_test(suite, last_delete_resumes_pdn, NULL);

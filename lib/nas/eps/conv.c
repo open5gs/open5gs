@@ -19,38 +19,72 @@
 
 #include "ogs-nas-eps.h"
 
-void ogs_nas_eps_imsi_to_bcd(
+int ogs_nas_eps_imsi_to_bcd(
     const ogs_nas_mobile_identity_imsi_t *imsi, uint8_t imsi_len, char *bcd)
 {
-    int bcd_len;
+    uint8_t digits[OGS_MAX_IMSI_BCD_LEN];
+    int num_of_digit = OGS_MAX_IMSI_BCD_LEN;
+    int i;
 
-    ogs_assert(imsi && imsi_len);
+    ogs_assert(imsi);
+    ogs_assert(bcd);
 
-    bcd[0] = '0' + imsi->digit1;
-    bcd[1] = '0' + imsi->digit2;
-    bcd[2] = '0' + imsi->digit3;
-    bcd[3] = '0' + imsi->digit4;
-    bcd[4] = '0' + imsi->digit5;
-    bcd[5] = '0' + imsi->digit6;
-    bcd[6] = '0' + imsi->digit7;
-    bcd[7] = '0' + imsi->digit8;
-    bcd[8] = '0' + imsi->digit9;
-    bcd[9] = '0' + imsi->digit10;
-    bcd[10] = '0' + imsi->digit11;
-    bcd[11] = '0' + imsi->digit12;
-    bcd[12] = '0' + imsi->digit13;
-    bcd[13] = '0' + imsi->digit14;
-    bcd[14] = '0' + imsi->digit15;
-
-    bcd_len = imsi_len * 2 - 1;
-    if (!imsi->odd_even) { /* if bcd length is even */
-        if (imsi->digit15 != 0xf)
-            ogs_warn("Spec warning : bcd[%d] = 0x%x, 0x%x",
-                    bcd_len-1, imsi->digit15, bcd[bcd_len-1]);
-        (bcd_len)--;
+    if (imsi_len != sizeof(*imsi)) {
+        ogs_error("Invalid IMSI length [%d], expected [%zu]",
+                imsi_len, sizeof(*imsi));
+        return OGS_ERROR;
     }
 
-    bcd[bcd_len] = 0;
+    digits[0] = imsi->digit1;
+    digits[1] = imsi->digit2;
+    digits[2] = imsi->digit3;
+    digits[3] = imsi->digit4;
+    digits[4] = imsi->digit5;
+    digits[5] = imsi->digit6;
+    digits[6] = imsi->digit7;
+    digits[7] = imsi->digit8;
+    digits[8] = imsi->digit9;
+    digits[9] = imsi->digit10;
+    digits[10] = imsi->digit11;
+    digits[11] = imsi->digit12;
+    digits[12] = imsi->digit13;
+    digits[13] = imsi->digit14;
+    digits[14] = imsi->digit15;
+
+    /*
+     * An even number of digits leaves digit15 as the 0xf filler
+     * (TS 24.008 10.5.1.4). Do not drop another value there : a 15-digit
+     * IMSI announced as even would become the 14-digit IMSI of another
+     * subscriber.
+     */
+    if (!imsi->odd_even) {
+        if (imsi->digit15 != 0xf) {
+            ogs_error("Invalid IMSI filler [0x%x], expected [0xf]",
+                    (unsigned int)imsi->digit15);
+            return OGS_ERROR;
+        }
+        num_of_digit--;
+    }
+
+    /*
+     * An IMSI has decimal digits only (TS 23.003 2.2). '0' + 0xa..0xf would
+     * store ':'..'?' instead of a digit.
+     *
+     * Check every digit before writing, to leave bcd[] unchanged on error.
+     */
+    for (i = 0; i < num_of_digit; i++) {
+        if (digits[i] > 9) {
+            ogs_error("Invalid IMSI digit%d [0x%x], expected [0..9]",
+                    i + 1, (unsigned int)digits[i]);
+            return OGS_ERROR;
+        }
+    }
+
+    for (i = 0; i < num_of_digit; i++)
+        bcd[i] = '0' + digits[i];
+    bcd[num_of_digit] = 0;
+
+    return OGS_OK;
 }
 
 void ogs_nas_imsi_to_buffer(

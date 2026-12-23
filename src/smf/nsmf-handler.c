@@ -33,7 +33,6 @@ bool smf_nsmf_handle_create_sm_context(
     smf_bearer_t *qos_flow = NULL;
     ogs_pfcp_pdr_t *dl_pdr = NULL;
     ogs_pfcp_pdr_t *ul_pdr = NULL;
-    char *type = NULL;
 
     ogs_nas_5gsm_header_t *gsm_header = NULL;
     ogs_pkbuf_t *n1smbuf = NULL;
@@ -240,45 +239,11 @@ bool smf_nsmf_handle_create_sm_context(
      * SUPI/IMSI identity is canonicalized in smf_ue_add_by_supi().
      * Do not rewrite smf_ue->imsi here; it may already be a hash key.
      */
-    if (SmContextCreateData->pei) {
-        type = ogs_id_get_type(SmContextCreateData->pei);
-        if (type) {
-            if (strncmp(type, OGS_ID_SUPI_TYPE_IMEISV,
-                        strlen(OGS_ID_SUPI_TYPE_IMEISV)) == 0) {
-                char *imeisv_bcd = ogs_id_get_value(SmContextCreateData->pei);
+    if (SmContextCreateData->pei)
+        smf_ue_set_imeisv_from_pei(smf_ue, SmContextCreateData->pei);
 
-                ogs_cpystrn(smf_ue->imeisv_bcd, imeisv_bcd,
-                        ogs_min(strlen(imeisv_bcd), OGS_MAX_IMEISV_BCD_LEN)+1);
-                ogs_bcd_to_buffer(smf_ue->imeisv_bcd,
-                        smf_ue->imeisv, &smf_ue->imeisv_len);
-
-                ogs_free(imeisv_bcd);
-            }
-            ogs_free(type);
-        }
-    }
-
-    if (SmContextCreateData->gpsi) {
-        type = ogs_id_get_type(SmContextCreateData->gpsi);
-        if (type) {
-            if (strncmp(type, OGS_ID_GPSI_TYPE_MSISDN,
-                        strlen(OGS_ID_GPSI_TYPE_MSISDN)) == 0) {
-                char *msisdn_bcd = ogs_id_get_value(SmContextCreateData->gpsi);
-
-                ogs_cpystrn(smf_ue->msisdn_bcd, msisdn_bcd,
-                        ogs_min(strlen(msisdn_bcd), OGS_MAX_MSISDN_BCD_LEN)+1);
-                ogs_bcd_to_buffer(smf_ue->msisdn_bcd,
-                        smf_ue->msisdn, &smf_ue->msisdn_len);
-
-                ogs_free(msisdn_bcd);
-            }
-            ogs_free(type);
-        }
-
-        if (smf_ue->gpsi)
-            ogs_free(smf_ue->gpsi);
-        smf_ue->gpsi = ogs_strdup(SmContextCreateData->gpsi);
-    }
+    if (SmContextCreateData->gpsi)
+        smf_ue_set_gpsi(smf_ue, SmContextCreateData->gpsi);
 
     sess->request_type = SmContextCreateData->request_type;
 
@@ -1261,7 +1226,6 @@ bool smf_nsmf_handle_create_data_in_hsmf(
 {
     bool rc;
     smf_ue_t *smf_ue = NULL;
-    char *type = NULL;
 
     int rv, r;
     ogs_nas_5gs_message_t nas_message;
@@ -1618,41 +1582,11 @@ bool smf_nsmf_handle_create_data_in_hsmf(
      * SUPI/IMSI identity is canonicalized in smf_ue_add_by_supi().
      * Do not rewrite smf_ue->imsi here; it may already be a hash key.
      */
-    if (PduSessionCreateData->pei) {
-        type = ogs_id_get_type(PduSessionCreateData->pei);
-        if (type) {
-            if (strncmp(type, OGS_ID_SUPI_TYPE_IMEISV,
-                        strlen(OGS_ID_SUPI_TYPE_IMEISV)) == 0) {
-                char *imeisv_bcd = ogs_id_get_value(PduSessionCreateData->pei);
+    if (PduSessionCreateData->pei)
+        smf_ue_set_imeisv_from_pei(smf_ue, PduSessionCreateData->pei);
 
-                ogs_cpystrn(smf_ue->imeisv_bcd, imeisv_bcd,
-                        ogs_min(strlen(imeisv_bcd), OGS_MAX_IMEISV_BCD_LEN)+1);
-                ogs_bcd_to_buffer(smf_ue->imeisv_bcd,
-                        smf_ue->imeisv, &smf_ue->imeisv_len);
-
-                ogs_free(imeisv_bcd);
-            }
-            ogs_free(type);
-        }
-    }
-
-    if (PduSessionCreateData->gpsi) {
-        type = ogs_id_get_type(PduSessionCreateData->gpsi);
-        if (type) {
-            if (strncmp(type, OGS_ID_GPSI_TYPE_MSISDN,
-                        strlen(OGS_ID_GPSI_TYPE_MSISDN)) == 0) {
-                char *msisdn_bcd = ogs_id_get_value(PduSessionCreateData->gpsi);
-
-                ogs_cpystrn(smf_ue->msisdn_bcd, msisdn_bcd,
-                        ogs_min(strlen(msisdn_bcd), OGS_MAX_MSISDN_BCD_LEN)+1);
-                ogs_bcd_to_buffer(smf_ue->msisdn_bcd,
-                        smf_ue->msisdn, &smf_ue->msisdn_len);
-
-                ogs_free(msisdn_bcd);
-            }
-            ogs_free(type);
-        }
-    }
+    if (PduSessionCreateData->gpsi)
+        smf_ue_set_gpsi(smf_ue, PduSessionCreateData->gpsi);
 
     sess->request_type = PduSessionCreateData->request_type;
 

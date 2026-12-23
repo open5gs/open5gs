@@ -177,16 +177,19 @@ uint8_t smf_gn_handle_create_pdp_context_request(
             (req->msisdn.len - 1), sizeof(smf_ue->msisdn));
         return OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT;
     }
-    smf_ue->msisdn_len = req->msisdn.len - 1;
-    if (smf_ue->msisdn_len > 0) {
-        memcpy(smf_ue->msisdn,
-            (uint8_t*)req->msisdn.data + 1, smf_ue->msisdn_len);
-        if (!ogs_buffer_to_bcd(smf_ue->msisdn, smf_ue->msisdn_len,
+    if (req->msisdn.len > 1) {
+        /* Decode first : on failure msisdn_bcd is unchanged, so msisdn and
+         * msisdn_len must still belong to it. */
+        if (!ogs_buffer_to_bcd((uint8_t*)req->msisdn.data + 1,
+                    req->msisdn.len - 1,
                     smf_ue->msisdn_bcd, sizeof(smf_ue->msisdn_bcd))) {
-            ogs_error("Invalid MSISDN [len:%d]", smf_ue->msisdn_len);
+            ogs_error("Invalid MSISDN [len:%d]", req->msisdn.len - 1);
             return OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT;
         }
+        memcpy(smf_ue->msisdn,
+            (uint8_t*)req->msisdn.data + 1, req->msisdn.len - 1);
     }
+    smf_ue->msisdn_len = req->msisdn.len - 1;
 
     /* Common Flags 7.7.48 */
     if (req->common_flags.presence &&
@@ -251,14 +254,15 @@ uint8_t smf_gn_handle_create_pdp_context_request(
             return OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT;
         }
 
+        /* Decode first, as for the MSISDN above */
+        if (!ogs_buffer_to_bcd(req->imei.data, req->imei.len,
+                    smf_ue->imeisv_bcd, sizeof(smf_ue->imeisv_bcd))) {
+            ogs_error("Invalid IMEI(SV) [len:%d]", req->imei.len);
+            return OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT;
+        }
         smf_ue->imeisv_len = req->imei.len;
         memcpy(smf_ue->imeisv,
             (uint8_t*)req->imei.data, smf_ue->imeisv_len);
-        if (!ogs_buffer_to_bcd(smf_ue->imeisv, smf_ue->imeisv_len,
-                    smf_ue->imeisv_bcd, sizeof(smf_ue->imeisv_bcd))) {
-            ogs_error("Invalid IMEI(SV) [len:%d]", smf_ue->imeisv_len);
-            return OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT;
-        }
     }
 
     /* UE IP Address */

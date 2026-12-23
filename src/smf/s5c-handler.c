@@ -535,14 +535,24 @@ uint8_t smf_s5c_handle_create_session_request(
 
     /* Set IMEI(SV) */
     if (req->me_identity.presence && req->me_identity.len > 0) {
-        smf_ue->imeisv_len = ogs_min(req->me_identity.len, OGS_MAX_IMEISV_LEN);
-        memcpy(smf_ue->imeisv,
-            (uint8_t*)req->me_identity.data, smf_ue->imeisv_len);
-        if (!ogs_buffer_to_bcd(smf_ue->imeisv, smf_ue->imeisv_len,
-                    smf_ue->imeisv_bcd, sizeof(smf_ue->imeisv_bcd))) {
-            ogs_error("Invalid IMEI(SV) [len:%d]", smf_ue->imeisv_len);
+        /* Do not cut a longer one down to a valid IMEI(SV). The Gn handler
+         * rejects it too. */
+        if (req->me_identity.len > sizeof(smf_ue->imeisv)) {
+            ogs_error("IMEI(SV) wrong size %u > %zu",
+                    req->me_identity.len, sizeof(smf_ue->imeisv));
             return OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
         }
+
+        /* Decode first : on failure imeisv_bcd is unchanged, so imeisv and
+         * imeisv_len must still belong to it. */
+        if (!ogs_buffer_to_bcd(req->me_identity.data, req->me_identity.len,
+                    smf_ue->imeisv_bcd, sizeof(smf_ue->imeisv_bcd))) {
+            ogs_error("Invalid IMEI(SV) [len:%d]", req->me_identity.len);
+            return OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+        }
+        smf_ue->imeisv_len = req->me_identity.len;
+        memcpy(smf_ue->imeisv,
+            (uint8_t*)req->me_identity.data, smf_ue->imeisv_len);
     }
 
     /* Set Node Identifier */

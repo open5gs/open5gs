@@ -564,7 +564,7 @@ static void imeisv_conversion_test(abts_case *tc, void *data)
 
     ogs_log_set_domain_level(__ogs_nas_domain, level);
 
-    /* Filler and digit validity keep the previous acceptance policy. */
+    /* A nonstandard filler is outside the 16 digits and is still accepted. */
     identity.digit17 = 0;
     if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
         ogs_log_set_domain_level(__ogs_nas_domain, OGS_LOG_FATAL);
@@ -573,12 +573,94 @@ static void imeisv_conversion_test(abts_case *tc, void *data)
     ogs_log_set_domain_level(__ogs_nas_domain, level);
     ABTS_TRUE(tc, !memcmp(&saved, &output, sizeof(output)));
     identity.digit17 = 0xf;
+
+    /*
+     * A digit over 9 is rejected at either end of the IMEISV. The output is
+     * unchanged even if only the last digit is invalid.
+     */
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__ogs_nas_domain, OGS_LOG_FATAL);
+    memset(&output, 0xa5, sizeof(output));
+    memcpy(&saved, &output, sizeof(saved));
     identity.digit1 = 0xa;
-    ABTS_INT_EQUAL(tc, OGS_OK,
+    ABTS_INT_EQUAL(tc, OGS_ERROR,
             ogs_nas_imeisv_to_bcd(&identity, sizeof(identity), output.bcd));
-    ABTS_INT_EQUAL(tc, ':', output.bcd[0]);
-    ABTS_INT_EQUAL(tc, 0, output.bcd[OGS_MAX_IMEISV_BCD_LEN]);
+    ABTS_TRUE(tc, !memcmp(&saved, &output, sizeof(output)));
+    identity.digit1 = 1;
+    identity.digit16 = 0xf;
+    ABTS_INT_EQUAL(tc, OGS_ERROR,
+            ogs_nas_imeisv_to_bcd(&identity, sizeof(identity), output.bcd));
+    ABTS_TRUE(tc, !memcmp(&saved, &output, sizeof(output)));
+    ogs_log_set_domain_level(__ogs_nas_domain, level);
+}
+
+static void eps_imsi_conversion_test(abts_case *tc, void *data)
+{
+    ogs_nas_mobile_identity_imsi_t identity = {
+        .digit1 = 0, .digit2 = 0, .digit3 = 1, .digit4 = 0,
+        .digit5 = 1, .digit6 = 0, .digit7 = 1, .digit8 = 2,
+        .digit9 = 3, .digit10 = 4, .digit11 = 5, .digit12 = 6,
+        .digit13 = 7, .digit14 = 8, .digit15 = 9,
+        .odd_even = 1, .type = OGS_NAS_MOBILE_IDENTITY_IMSI
+    };
+    struct {
+        char bcd[OGS_MAX_IMSI_BCD_LEN + 1];
+        uint8_t guard;
+    } output, saved;
+    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_nas_domain);
+    const uint8_t invalid_lengths[] = {0, 7, 9};
+    size_t i;
+
+    /* 15 digits */
+    memset(&output, 0xa5, sizeof(output));
+    ABTS_INT_EQUAL(tc, OGS_OK,
+            ogs_nas_eps_imsi_to_bcd(&identity, sizeof(identity), output.bcd));
+    ABTS_STR_EQUAL(tc, "001010123456789", output.bcd);
     ABTS_INT_EQUAL(tc, 0xa5, output.guard);
+
+    /* 14 digits : the 0xf filler in digit15 is not a digit */
+    identity.odd_even = 0;
+    identity.digit15 = 0xf;
+    ABTS_INT_EQUAL(tc, OGS_OK,
+            ogs_nas_eps_imsi_to_bcd(&identity, sizeof(identity), output.bcd));
+    ABTS_STR_EQUAL(tc, "00101012345678", output.bcd);
+
+    /* Suppress only the errors deliberately triggered by this test. */
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(__ogs_nas_domain, OGS_LOG_FATAL);
+
+    memset(&output, 0xa5, sizeof(output));
+    memcpy(&saved, &output, sizeof(saved));
+
+    /* The same 0xf is invalid if 15 digits are announced. Only the last
+     * digit is wrong, and the output is still unchanged. */
+    identity.odd_even = 1;
+    ABTS_INT_EQUAL(tc, OGS_ERROR,
+            ogs_nas_eps_imsi_to_bcd(&identity, sizeof(identity), output.bcd));
+    ABTS_TRUE(tc, !memcmp(&saved, &output, sizeof(output)));
+
+    /* A 15th digit in place of the filler is not dropped silently */
+    identity.odd_even = 0;
+    identity.digit15 = 9;
+    ABTS_INT_EQUAL(tc, OGS_ERROR,
+            ogs_nas_eps_imsi_to_bcd(&identity, sizeof(identity), output.bcd));
+    ABTS_TRUE(tc, !memcmp(&saved, &output, sizeof(output)));
+
+    identity.odd_even = 1;
+    identity.digit1 = 0xa;
+    ABTS_INT_EQUAL(tc, OGS_ERROR,
+            ogs_nas_eps_imsi_to_bcd(&identity, sizeof(identity), output.bcd));
+    ABTS_TRUE(tc, !memcmp(&saved, &output, sizeof(output)));
+
+    identity.digit1 = 0;
+    for (i = 0; i < OGS_ARRAY_SIZE(invalid_lengths); i++) {
+        ABTS_INT_EQUAL(tc, OGS_ERROR,
+                ogs_nas_eps_imsi_to_bcd(&identity,
+                    invalid_lengths[i], output.bcd));
+        ABTS_TRUE(tc, !memcmp(&saved, &output, sizeof(output)));
+    }
+
+    ogs_log_set_domain_level(__ogs_nas_domain, level);
 }
 
 static void ogs_nas_5gs_qos_rules_prefix_length_test(abts_case *tc, void *data)
@@ -821,6 +903,7 @@ abts_suite *test_nas_message(abts_suite *suite)
     abts_run_test(suite, nas_5gs_encoder_capacity_test, NULL);
     abts_run_test(suite, nas_5gs_plain_encode_error_test, NULL);
     abts_run_test(suite, imeisv_conversion_test, NULL);
+    abts_run_test(suite, eps_imsi_conversion_test, NULL);
     abts_run_test(suite, eps_message_container_length_test, NULL);
     abts_run_test(suite, ogs_nas_eps_message_test1, NULL);
     abts_run_test(suite, ogs_nas_eps_message_test2, NULL);

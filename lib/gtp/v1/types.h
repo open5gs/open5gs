@@ -31,6 +31,23 @@ extern "C" {
 
 #define OGS_GTP1_MAX_INDIRECT_TUNNEL 8
 
+/*
+ * TS 29.060 7.7.2 : the IMSI IE is always 8 octets, and an IMSI of fewer than
+ * 15 digits is padded with 0xf.
+ *
+ *   00 01 01 21 43 65 87 f9 : 001010123456789, imsi_len 8
+ *   00 01 01 21 43 65 87 ff : 00101012345678,  imsi_len 7
+ *   00 01 01 21 43 65 f7 ff : 0010101234567,   imsi_len 7
+ *
+ * imsi_bcd needs OGS_MAX_IMSI_BCD_LEN + 1 bytes. imsi_len is the number of
+ * octets of the IE without padding, as used by the UE lookup key.
+ *
+ * Return OGS_ERROR if the length is not 8, or if the IMSI is empty or not
+ * decimal. imsi_bcd and imsi_len are unchanged then.
+ */
+int ogs_gtp1_parse_imsi(
+        const ogs_tlv_octet_t *octet, char *imsi_bcd, int *imsi_len);
+
 #define OGS_GTPV1U_5GC_HEADER_LEN 16
 /*
  * 5GC GTP Header (16byte)

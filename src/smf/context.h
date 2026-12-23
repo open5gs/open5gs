@@ -761,6 +761,28 @@ void smf_gtp_node_free(smf_gtp_node_t *smf_gnode);
 
 smf_ue_t *smf_ue_add_by_supi(char *supi);
 smf_ue_t *smf_ue_add_by_imsi(uint8_t *imsi, int imsi_len);
+
+/*
+ * Store the IMEISV of a PEI such as "imeisv-4370816125816151". A PEI of
+ * another type is left alone.
+ *
+ * TS 29.571 lets the PEI be any string, so it does not make a request
+ * invalid. If the IMEISV is missing or not 16 decimal digits, no IMEISV is
+ * stored, and the one of an earlier session is not kept.
+ */
+void smf_ue_set_imeisv_from_pei(smf_ue_t *smf_ue, const char *pei);
+
+/*
+ * Store a GPSI, which is sent to the PCF as it is, and the MSISDN of a GPSI
+ * such as "msisdn-821012345678". A GPSI of another type, such as an external
+ * identifier, is stored and leaves the MSISDN alone.
+ *
+ * As for the PEI, an invalid GPSI does not make a request invalid. If the
+ * MSISDN is missing or not 1 to 15 decimal digits, neither the GPSI nor the
+ * MSISDN is stored, and those of an earlier session are not kept.
+ */
+void smf_ue_set_gpsi(smf_ue_t *smf_ue, const char *gpsi);
+
 void smf_ue_remove(smf_ue_t *smf_ue);
 void smf_ue_remove_all(void);
 smf_ue_t *smf_ue_find_by_supi(char *supi);

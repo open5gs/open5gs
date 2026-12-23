@@ -4593,6 +4593,16 @@ mme_ue_t *mme_ue_find_by_imsi_bcd(const char *imsi_bcd)
 
     ogs_assert(imsi_bcd);
 
+    /*
+     * ogs_bcd_to_buffer() checks nothing : a string over 15 digits overflows
+     * imsi[], and an empty one gives the zero-length key on which
+     * mme_ue_find_by_imsi() asserts.
+     */
+    if (ogs_imsi_bcd_is_valid(imsi_bcd) == false) {
+        ogs_error("Cannot find UE : invalid IMSI [%s]", imsi_bcd);
+        return NULL;
+    }
+
     ogs_bcd_to_buffer(imsi_bcd, imsi, &imsi_len);
 
     return mme_ue_find_by_imsi(imsi, imsi_len);
@@ -4681,9 +4691,12 @@ mme_ue_t *mme_ue_find_by_message(
                         eps_mobile_identity->length);
                 return NULL;
             }
-            ogs_nas_eps_imsi_to_bcd(
-                &eps_mobile_identity->imsi, eps_mobile_identity->length,
-                imsi_bcd);
+            if (ogs_nas_eps_imsi_to_bcd(
+                    &eps_mobile_identity->imsi, eps_mobile_identity->length,
+                    imsi_bcd) != OGS_OK) {
+                ogs_error("Cannot find UE : invalid IMSI in Attach Request");
+                return NULL;
+            }
 
             mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
             if (mme_ue) {
@@ -4877,6 +4890,17 @@ int mme_ue_set_imsi(mme_ue_t *mme_ue, char *imsi_bcd,
     char target_imsi_bcd[OGS_MAX_IMSI_BCD_LEN+1];
     int i;
     ogs_assert(mme_ue && imsi_bcd);
+
+    /*
+     * The only step that can fail. ogs_bcd_to_buffer() below checks nothing,
+     * so check the IMSI here, before the hash entry, the stored IMSI or the
+     * sessions of the old UE context are changed.
+     */
+    if (ogs_imsi_bcd_is_valid(imsi_bcd) == false) {
+        ogs_error("[UE:%d] Cannot set invalid IMSI [%s] from %s",
+                mme_ue->id, imsi_bcd, mme_ue_imsi_source_name(source));
+        return OGS_ERROR;
+    }
 
     /*
      * Remember who this context was before the overwrite below - by the

@@ -142,6 +142,35 @@ static void mme_store_hss_identity(ogs_diam_s6a_message_t *s6a_message,
     s6a_message->origin_realm_len = (uint16_t)orealm_len;
 }
 
+int mme_s6a_store_msisdn(const uint8_t *data, size_t len,
+        uint8_t *msisdn, int *msisdn_len, char *msisdn_bcd)
+{
+    ogs_assert(data);
+    ogs_assert(msisdn);
+    ogs_assert(msisdn_len);
+    ogs_assert(msisdn_bcd);
+
+    while (len > 0 && data[len-1] == 0xff)
+        len--;
+
+    if (len == 0 || len > OGS_MAX_MSISDN_LEN) {
+        ogs_error("Invalid MSISDN length without padding [%zu], "
+                "expected [1..%d]", len, OGS_MAX_MSISDN_LEN);
+        return OGS_ERROR;
+    }
+
+    /* msisdn_bcd is unchanged on failure, so it always belongs to the same
+     * number as msisdn, which is stored only after this succeeds. */
+    if (!ogs_buffer_to_bcd(data, len, msisdn_bcd, OGS_MAX_MSISDN_BCD_LEN+1)) {
+        ogs_error("Invalid MSISDN digits [len:%zu]", len);
+        return OGS_ERROR;
+    }
+    memcpy(msisdn, data, len);
+    *msisdn_len = len;
+
+    return OGS_OK;
+}
+
 /* s6a process Subscription-Data from avp */
 static int mme_s6a_subscription_data_from_avp(struct avp *avp,
     ogs_subscription_data_t *subscription_data,
@@ -174,20 +203,14 @@ static int mme_s6a_subscription_data_from_avp(struct avp *avp,
         ret = fd_msg_avp_hdr(avpch1, &hdr);
         ogs_assert(ret == 0);
         if (hdr->avp_value->os.data && hdr->avp_value->os.len) {
-            int msisdn_len =
-                ogs_min(hdr->avp_value->os.len, OGS_MAX_MSISDN_LEN);
-            char msisdn_bcd[OGS_MAX_MSISDN_BCD_LEN+1];
-
             /* Keep the stored MSISDN if this one does not decode */
-            if (!ogs_buffer_to_bcd(hdr->avp_value->os.data, msisdn_len,
-                        msisdn_bcd, sizeof(msisdn_bcd))) {
-                ogs_warn("Invalid MSISDN [len:%d] : ignored", msisdn_len);
+            if (mme_s6a_store_msisdn(
+                    hdr->avp_value->os.data, hdr->avp_value->os.len,
+                    mme_ue->msisdn, &mme_ue->msisdn_len,
+                    mme_ue->msisdn_bcd) != OGS_OK) {
+                ogs_error("Invalid MSISDN [len:%zu] : ignored",
+                        (size_t)hdr->avp_value->os.len);
             } else {
-                mme_ue->msisdn_len = msisdn_len;
-                memcpy(mme_ue->msisdn,
-                        hdr->avp_value->os.data, mme_ue->msisdn_len);
-                ogs_cpystrn(mme_ue->msisdn_bcd,
-                        msisdn_bcd, sizeof(mme_ue->msisdn_bcd));
                 *subdatamask = (*subdatamask | OGS_DIAM_S6A_SUBDATA_MSISDN);
             }
         }
@@ -207,20 +230,14 @@ static int mme_s6a_subscription_data_from_avp(struct avp *avp,
         ret = fd_msg_avp_hdr(avpch1, &hdr);
         ogs_assert(ret == 0);
         if (hdr->avp_value->os.data && hdr->avp_value->os.len) {
-            int a_msisdn_len =
-                ogs_min(hdr->avp_value->os.len, OGS_MAX_MSISDN_LEN);
-            char a_msisdn_bcd[OGS_MAX_MSISDN_BCD_LEN+1];
-
             /* Keep the stored A-MSISDN if this one does not decode */
-            if (!ogs_buffer_to_bcd(hdr->avp_value->os.data, a_msisdn_len,
-                        a_msisdn_bcd, sizeof(a_msisdn_bcd))) {
-                ogs_warn("Invalid A-MSISDN [len:%d] : ignored", a_msisdn_len);
+            if (mme_s6a_store_msisdn(
+                    hdr->avp_value->os.data, hdr->avp_value->os.len,
+                    mme_ue->a_msisdn, &mme_ue->a_msisdn_len,
+                    mme_ue->a_msisdn_bcd) != OGS_OK) {
+                ogs_error("Invalid A-MSISDN [len:%zu] : ignored",
+                        (size_t)hdr->avp_value->os.len);
             } else {
-                mme_ue->a_msisdn_len = a_msisdn_len;
-                memcpy(mme_ue->a_msisdn,
-                        hdr->avp_value->os.data, mme_ue->a_msisdn_len);
-                ogs_cpystrn(mme_ue->a_msisdn_bcd,
-                        a_msisdn_bcd, sizeof(mme_ue->a_msisdn_bcd));
                 *subdatamask = (*subdatamask | OGS_DIAM_S6A_SUBDATA_A_MSISDN);
             }
         }
@@ -2273,14 +2290,20 @@ static int mme_s6a_clr_cb(struct msg **msg, struct avp *avp,
 
     ret = fd_msg_avp_hdr(avp, &hdr);
     ogs_assert(ret == 0);
-    if (!hdr->avp_value->os.data || hdr->avp_value->os.len == 0) {
-        ogs_error("Invalid User-Name AVP data");
+    /*
+     * Check the whole AVP before copying it. A longer User-Name, or one with
+     * an embedded NUL, must not be cut down to the IMSI of another UE.
+     */
+    if (!ogs_bcd_string_is_valid_n((char *)hdr->avp_value->os.data,
+                hdr->avp_value->os.len, 1, OGS_MAX_IMSI_BCD_LEN)) {
+        ogs_error("Invalid User-Name in Cancel Location [len:%zu]",
+                (size_t)hdr->avp_value->os.len);
         result_code = OGS_DIAM_INVALID_AVP_VALUE;
         goto error_out;
     }
 
-    ogs_cpystrn(imsi_bcd, (char*)hdr->avp_value->os.data,
-        ogs_min(hdr->avp_value->os.len, OGS_MAX_IMSI_BCD_LEN)+1);
+    memcpy(imsi_bcd, hdr->avp_value->os.data, hdr->avp_value->os.len);
+    imsi_bcd[hdr->avp_value->os.len] = 0;
 
     mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
     if (!mme_ue) {
@@ -2463,14 +2486,20 @@ static int mme_s6a_idr_cb(struct msg **msg, struct avp *avp,
 
     ret = fd_msg_avp_hdr(avp, &hdr);
     ogs_assert(ret == 0);
-    if (!hdr->avp_value->os.data || hdr->avp_value->os.len == 0) {
-        ogs_error("Invalid User-Name AVP data");
+    /*
+     * Check the whole AVP before copying it. A longer User-Name, or one with
+     * an embedded NUL, must not be cut down to the IMSI of another UE.
+     */
+    if (!ogs_bcd_string_is_valid_n((char *)hdr->avp_value->os.data,
+                hdr->avp_value->os.len, 1, OGS_MAX_IMSI_BCD_LEN)) {
+        ogs_error("Invalid User-Name in Insert Subscriber Data [len:%zu]",
+                (size_t)hdr->avp_value->os.len);
         result_code = OGS_DIAM_INVALID_AVP_VALUE;
         goto error_out;
     }
 
-    ogs_cpystrn(imsi_bcd, (char*)hdr->avp_value->os.data,
-        ogs_min(hdr->avp_value->os.len, OGS_MAX_IMSI_BCD_LEN)+1);
+    memcpy(imsi_bcd, hdr->avp_value->os.data, hdr->avp_value->os.len);
+    imsi_bcd[hdr->avp_value->os.len] = 0;
 
     mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
     if (!mme_ue) {

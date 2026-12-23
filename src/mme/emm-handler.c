@@ -292,6 +292,23 @@ int emm_handle_attach_request(enb_ue_t *enb_ue, mme_ue_t *mme_ue,
                     eps_mobile_identity->length);
             return OGS_ERROR;
         }
+
+        /*
+         * Decode before storing anything : nas_mobile_identity_imsi is sent
+         * to the VLR in SGsAP, so it must not hold an IMSI that was rejected
+         * here while imsi_bcd still holds the previous one.
+         */
+        if (ogs_nas_eps_imsi_to_bcd(
+                &eps_mobile_identity->imsi, eps_mobile_identity->length,
+                imsi_bcd) != OGS_OK) {
+            ogs_error("[UE:%d] Invalid IMSI in Attach Request", mme_ue->id);
+            r = nas_eps_send_attach_reject(enb_ue, mme_ue,
+                    OGS_NAS_EMM_CAUSE_SEMANTICALLY_INCORRECT_MESSAGE,
+                    OGS_NAS_ESM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return OGS_ERROR;
+        }
         memcpy(&mme_ue->nas_mobile_identity_imsi,
             &eps_mobile_identity->imsi, eps_mobile_identity->length);
 
@@ -305,10 +322,17 @@ int emm_handle_attach_request(enb_ue_t *enb_ue, mme_ue_t *mme_ue,
             return OGS_ERROR;
         }
 
-        ogs_nas_eps_imsi_to_bcd(
-            &eps_mobile_identity->imsi, eps_mobile_identity->length,
-            imsi_bcd);
-        mme_ue_set_imsi(mme_ue, imsi_bcd, MME_UE_IMSI_FROM_ATTACH_REQUEST);
+        if (mme_ue_set_imsi(mme_ue, imsi_bcd,
+                MME_UE_IMSI_FROM_ATTACH_REQUEST) != OGS_OK) {
+            ogs_error("[UE:%d] Cannot set IMSI from Attach Request",
+                    mme_ue->id);
+            r = nas_eps_send_attach_reject(enb_ue, mme_ue,
+                    OGS_NAS_EMM_CAUSE_SEMANTICALLY_INCORRECT_MESSAGE,
+                    OGS_NAS_ESM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return OGS_ERROR;
+        }
 
         ogs_info("    IMSI[%s]", imsi_bcd);
 
@@ -547,6 +571,23 @@ int emm_handle_identity_response(
             ogs_assert(r != OGS_ERROR);
             return OGS_ERROR;
         }
+
+        /*
+         * Decode before storing anything : nas_mobile_identity_imsi is sent
+         * to the VLR in SGsAP, so it must not hold an IMSI that was rejected
+         * here while imsi_bcd still holds the previous one.
+         */
+        if (ogs_nas_eps_imsi_to_bcd(
+                &mobile_identity->imsi, mobile_identity->length,
+                imsi_bcd) != OGS_OK) {
+            ogs_error("[UE:%d] Invalid IMSI in Identity Response", mme_ue->id);
+            r = nas_eps_send_attach_reject(enb_ue, mme_ue,
+                    OGS_NAS_EMM_CAUSE_SEMANTICALLY_INCORRECT_MESSAGE,
+                    OGS_NAS_ESM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return OGS_ERROR;
+        }
         memcpy(&mme_ue->nas_mobile_identity_imsi,
             &mobile_identity->imsi, mobile_identity->length);
 
@@ -560,12 +601,12 @@ int emm_handle_identity_response(
             return OGS_ERROR;
         }
 
-        ogs_nas_eps_imsi_to_bcd(
-            &mobile_identity->imsi, mobile_identity->length, imsi_bcd);
-        mme_ue_set_imsi(mme_ue, imsi_bcd, MME_UE_IMSI_FROM_IDENTITY_RESPONSE);
-
-        if (mme_ue->imsi_len != OGS_MAX_IMSI_LEN) {
-            ogs_error("Invalid IMSI LEN[%d]", mme_ue->imsi_len);
+        /* A 14-digit IMSI is valid and takes 7 octets in mme_ue->imsi, so
+         * imsi_len is not checked here. Attach Request accepts it too. */
+        if (mme_ue_set_imsi(mme_ue, imsi_bcd,
+                MME_UE_IMSI_FROM_IDENTITY_RESPONSE) != OGS_OK) {
+            ogs_error("[UE:%d] Cannot set IMSI from Identity Response",
+                    mme_ue->id);
             r = nas_eps_send_attach_reject(enb_ue, mme_ue,
                     OGS_NAS_EMM_CAUSE_SEMANTICALLY_INCORRECT_MESSAGE,
                     OGS_NAS_ESM_CAUSE_PROTOCOL_ERROR_UNSPECIFIED);
@@ -1028,7 +1069,18 @@ int emm_handle_security_mode_complete(
     ogs_assert(enb_ue);
 
     if (security_mode_complete->presencemask &
-        OGS_NAS_EPS_SECURITY_MODE_COMMAND_IMEISV_REQUEST_PRESENT) {
+        OGS_NAS_EPS_SECURITY_MODE_COMPLETE_IMEISV_PRESENT) {
+        /*
+         * Forget the IMEISV of an earlier procedure first. If the new one is
+         * invalid, S13 must see no IMEISV instead of checking the previous
+         * equipment, and S11 must not send the previous one to the SMF.
+         */
+        mme_ue->imeisv_bcd[0] = 0;
+        mme_ue->imeisv_len = 0;
+        mme_ue->masked_imeisv_len = 0;
+        memset(&mme_ue->nas_mobile_identity_imeisv, 0,
+                sizeof(mme_ue->nas_mobile_identity_imeisv));
+
         switch (imeisv->imeisv.type) {
         case OGS_NAS_MOBILE_IDENTITY_IMEISV:
             /* TS23.003 6.2.2 Composition of IMEISV

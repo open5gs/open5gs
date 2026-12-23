@@ -20,6 +20,44 @@
 
 #include "ogs-gtp.h"
 
+/* 7.7.2 International Mobile Subscriber Identity (IMSI) */
+int ogs_gtp1_parse_imsi(
+        const ogs_tlv_octet_t *octet, char *imsi_bcd, int *imsi_len)
+{
+    const uint8_t *data = NULL;
+    int len = 0;
+
+    ogs_assert(octet);
+    ogs_assert(imsi_bcd);
+    ogs_assert(imsi_len);
+
+    data = octet->data;
+    if (!data || octet->len != OGS_MAX_IMSI_LEN) {
+        ogs_error("Missing IMSI or invalid IMSI length [%u], expected [%d]",
+                octet->len, OGS_MAX_IMSI_LEN);
+        return OGS_ERROR;
+    }
+
+    /* Only a whole octet of padding is dropped. The 0xf in the high nibble
+     * of an odd-length IMSI is the filler that ogs_buffer_to_bcd() expects. */
+    len = octet->len;
+    while (len > 0 && data[len-1] == 0xff)
+        len--;
+
+    if (len == 0) {
+        ogs_error("Empty IMSI");
+        return OGS_ERROR;
+    }
+
+    if (!ogs_buffer_to_bcd(data, len, imsi_bcd, OGS_MAX_IMSI_BCD_LEN+1)) {
+        ogs_error("Invalid IMSI [len:%d]", len);
+        return OGS_ERROR;
+    }
+    *imsi_len = len;
+
+    return OGS_OK;
+}
+
 /* 7.7.51 User Location Information (ULI) */
 int16_t ogs_gtp1_parse_uli(ogs_gtp1_uli_t *uli, ogs_tlv_octet_t *octet)
 {

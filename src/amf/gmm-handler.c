@@ -1189,6 +1189,21 @@ ogs_nas_5gmm_cause_t gmm_handle_security_mode_complete(amf_ue_t *amf_ue,
         mobile_identity_imeisv =
             (ogs_nas_mobile_identity_imeisv_t *)imeisv->buffer;
         ogs_assert(mobile_identity_imeisv);
+
+        /*
+         * Forget the IMEISV of an earlier procedure first. If the new one is
+         * invalid, the 5G-EIR check must see no PEI instead of checking the
+         * previous equipment, and the SMF, UDM and PCF must not get it.
+         */
+        if (amf_ue->pei) {
+            ogs_free(amf_ue->pei);
+            amf_ue->pei = NULL;
+        }
+        amf_ue->imeisv_bcd[0] = 0;
+        amf_ue->masked_imeisv_len = 0;
+        memset(&amf_ue->nas_mobile_identity_imeisv, 0,
+                sizeof(amf_ue->nas_mobile_identity_imeisv));
+
         /* Check the container before reading even its identity type. */
         if (imeisv->length != sizeof(*mobile_identity_imeisv)) {
             ogs_error("[%s] Invalid IMEISV length [%d]",
@@ -1218,8 +1233,6 @@ ogs_nas_5gmm_cause_t gmm_handle_security_mode_complete(amf_ue_t *amf_ue,
                         amf_ue->masked_imeisv, &amf_ue->masked_imeisv_len);
                 amf_ue->masked_imeisv[5] = 0xff;
                 amf_ue->masked_imeisv[6] = 0xff;
-                if (amf_ue->pei)
-                    ogs_free(amf_ue->pei);
                 amf_ue->pei = ogs_msprintf("imeisv-%s", amf_ue->imeisv_bcd);
                 ogs_assert(amf_ue->pei);
                 break;

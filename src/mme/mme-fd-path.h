@@ -41,6 +41,25 @@ void mme_s6a_send_ulr(enb_ue_t *enb_ue, mme_ue_t *mme_ue, uint32_t extra_ulr_fla
 /* MME Sends Purge UE Request to HSS */
 void mme_s6a_send_pur(enb_ue_t *enb_ue, mme_ue_t *mme_ue);
 
+/*
+ * Decode an MSISDN or A-MSISDN AVP and store both of its forms.
+ *
+ * Whole 0xff octets after the number are dropped. TBCD needs only one filler
+ * nibble, but a number that an HSS pads further is still unambiguous. Any
+ * other octet after the number makes it invalid, instead of being cut off :
+ *
+ *   21 43 65 87 09 21 43 f5       : 123456789012345
+ *   21 43 65 87 09 21 43 f5 ff ff : 123456789012345
+ *   21 43 65 87 09 21 43 f5 12    : invalid
+ *   21 43 65 87 09 21 43 f5 ff 34 : invalid
+ *
+ * msisdn needs OGS_MAX_MSISDN_LEN bytes and msisdn_bcd needs
+ * OGS_MAX_MSISDN_BCD_LEN + 1. Return OGS_ERROR with nothing stored if the
+ * number is empty, too long or not decimal.
+ */
+int mme_s6a_store_msisdn(const uint8_t *data, size_t len,
+        uint8_t *msisdn, int *msisdn_len, char *msisdn_bcd);
+
 /* MME Sends ME Identity Check Request to EIR */
 void mme_s13_send_ecr(enb_ue_t *enb_ue, mme_ue_t *mme_ue);
 

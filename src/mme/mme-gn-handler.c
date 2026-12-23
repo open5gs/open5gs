@@ -183,16 +183,17 @@ void mme_gn_handle_sgsn_context_request(
 
     if (req->imsi.presence) {
         char imsi_bcd[OGS_MAX_IMSI_BCD_LEN+1];
-        if (!ogs_buffer_to_bcd(req->imsi.data, req->imsi.len,
-                    imsi_bcd, sizeof(imsi_bcd))) {
-            ogs_warn("[Gn] Rx SGSN Context Request with invalid IMSI "
+        int imsi_len = 0;
+
+        if (ogs_gtp1_parse_imsi(&req->imsi, imsi_bcd, &imsi_len) != OGS_OK) {
+            ogs_error("[Gn] Rx SGSN Context Request with invalid IMSI "
                     "[len:%d]!", req->imsi.len);
             mme_gtp1_send_sgsn_context_response(
                     NULL, OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT, xact);
             return;
         }
         ogs_debug("    IMSI[%s]", imsi_bcd);
-        mme_ue = mme_ue_find_by_imsi(req->imsi.data, req->imsi.len);
+        mme_ue = mme_ue_find_by_imsi(req->imsi.data, imsi_len);
         if (!mme_ue)
             ogs_warn("[Gn] Rx SGSN Context Request: Unknown UE with IMSI[%s]", imsi_bcd);
     } else if (req->packet_tmsi.presence) { /* P-TMSI */
@@ -346,6 +347,9 @@ int mme_gn_handle_sgsn_context_response(
     int rv;
     int gtp1_cause, emm_cause = OGS_NAS_EMM_CAUSE_NETWORK_FAILURE;
     char imsi_bcd[OGS_MAX_IMSI_BCD_LEN+1];
+    int imsi_len = 0;
+    char imeisv_bcd[OGS_MAX_IMEISV_BCD_LEN+1];
+    ogs_nas_mobile_identity_imeisv_t *imeisv = NULL;
     ogs_gtp1_mm_context_decoded_t gtp1_mm_ctx;
     ogs_gtp1_pdp_context_decoded_t gtp1_pdp_ctx;
     enb_ue_t *enb_ue = NULL;
@@ -397,8 +401,7 @@ int mme_gn_handle_sgsn_context_response(
         goto nack_and_reject;
     }
 
-    if (!ogs_buffer_to_bcd(resp->imsi.data, resp->imsi.len,
-                imsi_bcd, sizeof(imsi_bcd))) {
+    if (ogs_gtp1_parse_imsi(&resp->imsi, imsi_bcd, &imsi_len) != OGS_OK) {
         ogs_error("[Gn] Rx SGSN Context Response with invalid IMSI [len:%d]!",
                 resp->imsi.len);
         gtp1_cause = OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT;
@@ -441,15 +444,37 @@ int mme_gn_handle_sgsn_context_response(
     }
 
     /* Binding the IMSI can transfer sessions from the old UE context. */
-    mme_ue_set_imsi(mme_ue, imsi_bcd,
-            MME_UE_IMSI_FROM_SGSN_CONTEXT_RESPONSE);
+    if (mme_ue_set_imsi(mme_ue, imsi_bcd,
+            MME_UE_IMSI_FROM_SGSN_CONTEXT_RESPONSE) != OGS_OK) {
+        ogs_error("[Gn] Cannot set IMSI from SGSN Context Response [UE:%d]",
+                mme_ue->id);
+        gtp1_cause = OGS_GTP1_CAUSE_MANDATORY_IE_INCORRECT;
+        goto nack_and_reject;
+    }
 
-    if (gtp1_mm_ctx.imeisv_len > 0) {
-        memcpy(&mme_ue->nas_mobile_identity_imeisv, &gtp1_mm_ctx.imeisv[0],
-               ogs_min(gtp1_mm_ctx.imeisv_len, sizeof(mme_ue->nas_mobile_identity_imeisv)));
-    } else {
+    /*
+     * Forget the IMEISV of an earlier procedure first. If the SGSN sends none
+     * or an invalid one, the previous one must not be sent to another SGSN.
+     */
+    memset(&mme_ue->nas_mobile_identity_imeisv, 0,
+            sizeof(mme_ue->nas_mobile_identity_imeisv));
+
+    imeisv = (ogs_nas_mobile_identity_imeisv_t *)gtp1_mm_ctx.imeisv;
+    if (gtp1_mm_ctx.imeisv_len == 0) {
         /* 3GPP TS 23.401 D3.6: we need to request IMEI to the UE over EUTRAN */
         ret_cause = OGS_GTP1_CAUSE_REQUEST_IMEI;
+    } else if (imeisv->type != OGS_NAS_MOBILE_IDENTITY_IMEISV ||
+                ogs_nas_imeisv_to_bcd(imeisv, gtp1_mm_ctx.imeisv_len,
+                    imeisv_bcd) != OGS_OK) {
+        /* The IMEISV is optional. Go on as if the SGSN had sent none.
+         * imeisv_bcd is only used to check the digits. */
+        ogs_error("[Gn] Ignore invalid IMEISV in SGSN Context Response "
+                "[UE:%d,type:%d,len:%d]", mme_ue->id,
+                imeisv->type, gtp1_mm_ctx.imeisv_len);
+        ret_cause = OGS_GTP1_CAUSE_REQUEST_IMEI;
+    } else {
+        memcpy(&mme_ue->nas_mobile_identity_imeisv, imeisv,
+                sizeof(mme_ue->nas_mobile_identity_imeisv));
     }
 
     mme_ue->ms_network_capability.length = gtp1_mm_ctx.ms_network_capability_len;

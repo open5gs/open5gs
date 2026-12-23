@@ -1430,18 +1430,26 @@ void emm_state_authentication(ogs_fsm_t *s, mme_event_t *e)
     }
 }
 
-static void mme_ue_claim_imsi(mme_ue_t *mme_ue)
+/* Return OGS_ERROR if the IMSI cannot be set. The old UE context then still
+ * owns the IMSI and its sessions. */
+static int mme_ue_claim_imsi(mme_ue_t *mme_ue)
 {
     char imsi_bcd[OGS_MAX_IMSI_BCD_LEN+1];
 
     if (!MME_UE_HAVE_IMSI(mme_ue) ||
         mme_ue_find_by_imsi(mme_ue->imsi, mme_ue->imsi_len) == mme_ue)
-        return;
+        return OGS_OK;
 
     /* The setter rewrites mme_ue->imsi_bcd, so pass a separate source. */
     ogs_cpystrn(imsi_bcd, mme_ue->imsi_bcd, sizeof(imsi_bcd));
-    mme_ue_set_imsi(mme_ue, imsi_bcd,
-            MME_UE_IMSI_FROM_SECURITY_MODE_COMPLETE);
+    if (mme_ue_set_imsi(mme_ue, imsi_bcd,
+            MME_UE_IMSI_FROM_SECURITY_MODE_COMPLETE) != OGS_OK) {
+        ogs_error("[UE:%d] Cannot set IMSI from Security Mode Complete",
+                mme_ue->id);
+        return OGS_ERROR;
+    }
+
+    return OGS_OK;
 }
 
 void emm_state_security_mode(ogs_fsm_t *s, mme_event_t *e)
@@ -1552,7 +1560,12 @@ void emm_state_security_mode(ogs_fsm_t *s, mme_event_t *e)
              * serving UE intact. Claim the IMSI and its sessions only now,
              * before CLEAR_S1_CONTEXT releases the old connection.
              */
-            mme_ue_claim_imsi(mme_ue);
+            if (mme_ue_claim_imsi(mme_ue) != OGS_OK) {
+                ogs_error("[UE:%d] Cannot claim IMSI after Security Mode "
+                        "Complete", mme_ue->id);
+                MME_RESTORE_CONTEXT_ON_FAILURE(mme_ue, s);
+                break;
+            }
             mme_ue->can_restore_context = false;
             CLEAR_S1_CONTEXT(mme_ue);
 

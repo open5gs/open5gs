@@ -87,8 +87,11 @@ void sgsap_handle_location_update_accept(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
     }
 
     if (nas_mobile_identity_imsi->type == OGS_NAS_MOBILE_IDENTITY_IMSI) {
-        ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
-                nas_mobile_identity_imsi_len, imsi_bcd);
+        if (ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
+                nas_mobile_identity_imsi_len, imsi_bcd) != OGS_OK) {
+            ogs_error("Invalid IMSI in SGsAP Location Update Accept");
+            goto error;
+        }
         mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
     } else {
         ogs_error("nas_mobile_identity_imsi->type == "
@@ -273,8 +276,11 @@ void sgsap_handle_location_update_reject(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
     }
 
     if (nas_mobile_identity_imsi->type == OGS_NAS_MOBILE_IDENTITY_IMSI) {
-        ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
-                nas_mobile_identity_imsi_len, imsi_bcd);
+        if (ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
+                nas_mobile_identity_imsi_len, imsi_bcd) != OGS_OK) {
+            ogs_error("Invalid IMSI in SGsAP Location Update Reject");
+            goto error;
+        }
         mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
     } else {
         ogs_error("nas_mobile_identity_imsi->type == "
@@ -439,8 +445,12 @@ void sgsap_handle_alert_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
         goto alert_reject;
     }
 
-    ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
-                            nas_mobile_identity_imsi_len, imsi_bcd);
+    if (ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
+            nas_mobile_identity_imsi_len, imsi_bcd) != OGS_OK) {
+        ogs_error("Invalid IMSI in SGsAP Alert Request");
+        sgs_cause = SGSAP_SGS_CAUSE_INVALID_MANDATORY_IE;
+        goto alert_reject;
+    }
     mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
 
     if (!mme_ue) {
@@ -531,8 +541,11 @@ void sgsap_handle_detach_ack(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
     }
 
     if (nas_mobile_identity_imsi->type == OGS_NAS_MOBILE_IDENTITY_IMSI) {
-        ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
-                nas_mobile_identity_imsi_len, imsi_bcd);
+        if (ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
+                nas_mobile_identity_imsi_len, imsi_bcd) != OGS_OK) {
+            ogs_error("Invalid IMSI in SGsAP Detach Ack");
+            return;
+        }
         mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
     } else {
         ogs_error("Unknown type [%d]", nas_mobile_identity_imsi->type);
@@ -659,8 +672,12 @@ void sgsap_handle_paging_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
 
     if (nas_mobile_identity_imsi->type == OGS_NAS_MOBILE_IDENTITY_IMSI) {
 
-        ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
-                nas_mobile_identity_imsi_len, imsi_bcd);
+        if (ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
+                nas_mobile_identity_imsi_len, imsi_bcd) != OGS_OK) {
+            ogs_error("Invalid IMSI in SGsAP Paging Request");
+            sgs_cause = SGSAP_SGS_CAUSE_INVALID_MANDATORY_IE;
+            goto paging_reject;
+        }
         mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
     } else {
         ogs_error("Unknown type [%d]", nas_mobile_identity_imsi->type);
@@ -820,8 +837,11 @@ void sgsap_handle_downlink_unitdata(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
         return;
     }
 
-    ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
-            nas_mobile_identity_imsi_len, imsi_bcd);
+    if (ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
+            nas_mobile_identity_imsi_len, imsi_bcd) != OGS_OK) {
+        ogs_error("Invalid IMSI in SGsAP Downlink Unitdata");
+        return;
+    }
     mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
 
     if (!mme_ue) {
@@ -900,8 +920,11 @@ void sgsap_handle_release_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
 
     if (nas_mobile_identity_imsi->type == OGS_NAS_MOBILE_IDENTITY_IMSI) {
 
-        ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
-                nas_mobile_identity_imsi_len, imsi_bcd);
+        if (ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
+                nas_mobile_identity_imsi_len, imsi_bcd) != OGS_OK) {
+            ogs_error("Invalid IMSI in SGsAP Release Request");
+            return;
+        }
         mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
     } else {
         ogs_error("Unknown type [%d]", nas_mobile_identity_imsi->type);
@@ -968,8 +991,11 @@ void sgsap_handle_mm_information_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
 
     if (nas_mobile_identity_imsi->type == OGS_NAS_MOBILE_IDENTITY_IMSI) {
 
-        ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
-                nas_mobile_identity_imsi_len, imsi_bcd);
+        if (ogs_nas_eps_imsi_to_bcd(nas_mobile_identity_imsi,
+                nas_mobile_identity_imsi_len, imsi_bcd) != OGS_OK) {
+            ogs_error("Invalid IMSI in SGsAP MM Information Request");
+            return;
+        }
         mme_ue = mme_ue_find_by_imsi_bcd(imsi_bcd);
     } else {
         ogs_error("Unknown type [%d]", nas_mobile_identity_imsi->type);
