@@ -119,10 +119,22 @@ static const char *type_name(yaml_node_type_t type)
     }
 }
 
+/* The subscriber and policy files are parsed with the same iterators as the
+ * main configuration file. Name the file that the document came from. */
+static const char *document_file(yaml_document_t *document)
+{
+    if (document == ogs_app()->subscriber_document)
+        return ogs_app()->subscriber_file;
+    if (document == ogs_app()->policy_document)
+        return ogs_app()->policy_file;
+
+    return ogs_app()->file ? ogs_app()->file : "configuration";
+}
+
 /* Report the location without exposing configuration values. The caller
  * identifies the option in its own log domain. libyaml counts from zero. */
-#define YAML_LOCATION(node) \
-    (ogs_app()->file ? ogs_app()->file : "configuration"), \
+#define YAML_LOCATION(iter, node) \
+    document_file((iter)->document), \
     (node)->start_mark.line + 1, (node)->start_mark.column + 1
 
 int ogs_yaml_iter_require_type(ogs_yaml_iter_t *iter,
@@ -130,7 +142,7 @@ int ogs_yaml_iter_require_type(ogs_yaml_iter_t *iter,
 {
     if (iter->node->type != type) {
         ogs_error("%s:%zu:%zu: Invalid %s: expected %s, got %s",
-                YAML_LOCATION(iter->node), key,
+                YAML_LOCATION(iter, iter->node), key,
                 type_name(type), type_name(iter->node->type));
         return OGS_ERROR;
     }
@@ -143,7 +155,7 @@ const char *ogs_yaml_iter_key(ogs_yaml_iter_t *iter)
 
     if (iter->node->type != YAML_MAPPING_NODE) {
         ogs_error("%s:%zu:%zu: Expected mapping, got %s",
-                YAML_LOCATION(iter->node), type_name(iter->node->type));
+                YAML_LOCATION(iter, iter->node), type_name(iter->node->type));
         return NULL;
     }
 
@@ -152,7 +164,7 @@ const char *ogs_yaml_iter_key(ogs_yaml_iter_t *iter)
     ogs_assert(node);
     if (node->type != YAML_SCALAR_NODE) {
         ogs_error("%s:%zu:%zu: Invalid mapping key: expected scalar, got %s",
-                YAML_LOCATION(node), type_name(node->type));
+                YAML_LOCATION(iter, node), type_name(node->type));
         return NULL;
     }
 
@@ -187,7 +199,8 @@ const char *ogs_yaml_iter_value(ogs_yaml_iter_t *iter)
             ogs_yaml_iter_key(iter) : NULL;
 
         ogs_error("%s:%zu:%zu: Invalid %s: expected scalar, got %s",
-                YAML_LOCATION(node), key ? key : "value", type_name(node->type));
+                YAML_LOCATION(iter, node), key ? key : "value",
+                type_name(node->type));
         return NULL;
     }
 
@@ -213,7 +226,7 @@ int ogs_yaml_iter_recurse_values(ogs_yaml_iter_t *parent, ogs_yaml_iter_t *iter)
         ogs_yaml_iter_key(parent) : NULL;
     if (iter->node->type != YAML_SEQUENCE_NODE) {
         ogs_error("%s:%zu:%zu: Invalid %s: expected scalar or sequence, got %s",
-                YAML_LOCATION(iter->node), key ? key : "value",
+                YAML_LOCATION(iter, iter->node), key ? key : "value",
                 type_name(iter->node->type));
         return OGS_ERROR;
     }
@@ -225,7 +238,7 @@ int ogs_yaml_iter_recurse_values(ogs_yaml_iter_t *parent, ogs_yaml_iter_t *iter)
         yaml_node_t *node = value_node(&item);
         if (node->type != YAML_SCALAR_NODE) {
             ogs_error("%s:%zu:%zu: Invalid %s: expected scalar, got %s",
-                    YAML_LOCATION(node), key ? key : "sequence item",
+                    YAML_LOCATION(iter, node), key ? key : "sequence item",
                     type_name(node->type));
             return OGS_ERROR;
         }
@@ -243,7 +256,7 @@ int ogs_yaml_iter_bool(ogs_yaml_iter_t *iter)
             ogs_yaml_iter_key(iter) : NULL;
 
         ogs_error("%s:%zu:%zu: Invalid %s: expected scalar, got %s",
-                YAML_LOCATION(node), key ? key : "boolean",
+                YAML_LOCATION(iter, node), key ? key : "boolean",
                 type_name(node->type));
         return OGS_ERROR;
     }

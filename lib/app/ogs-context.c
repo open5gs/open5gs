@@ -34,14 +34,22 @@ int ogs_app_context_init(void)
     return OGS_OK;
 }
 
+/* The documents are allocated with calloc() in ogs-init.c */
+static void free_yaml_document(yaml_document_t *document)
+{
+    if (document) {
+        yaml_document_delete(document);
+        free(document);
+    }
+}
+
 void ogs_app_context_final(void)
 {
     ogs_assert(initialized == 1);
 
-    if (self.document) {
-        yaml_document_delete(self.document);
-        free(self.document);
-    }
+    free_yaml_document(self.document);
+    free_yaml_document(self.subscriber_document);
+    free_yaml_document(self.policy_document);
 
     if (self.pollset)
         ogs_pollset_destroy(self.pollset);

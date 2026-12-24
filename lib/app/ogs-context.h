@@ -36,6 +36,14 @@ typedef struct ogs_app_context_s {
 
     const char *db_uri;
 
+    /* Optional files named in the main configuration file. A document stays
+     * NULL when its file is not configured. */
+    const char *subscriber_file;
+    void *subscriber_document;
+
+    const char *policy_file;
+    void *policy_document;
+
     struct {
         ogs_log_ts_e timestamp;
     } logger_default;

@@ -110,3 +110,13 @@ testunit_smf_exe = executable('smf-unit',
     dependencies : [libsmf_dep])
 
 test('smf-unit', testunit_smf_exe, is_parallel : false, suite: 'unit')
+
+# These tests call ogs_app_initialize(), which initializes the core library
+# itself, so they cannot run in the 'unit' executable.
+testunit_app_exe = executable('app-unit',
+    sources : files('app-abts-main.c', 'app-external-file-test.c'),
+    c_args : testunit_core_cc_flags,
+    include_directories : srcinc,
+    dependencies : [libapp_dep])
+
+test('app-unit', testunit_app_exe, is_parallel : false, suite: 'unit')
