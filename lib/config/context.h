@@ -37,6 +37,7 @@ typedef struct ogs_config_context_s {
     /* Paths of optional files, or NULL. The NFs that use a file read it. */
     const char *subscriber_file;
     const char *policy_file;
+    const char *equipment_file;
 
     struct {
         ogs_log_ts_e timestamp;

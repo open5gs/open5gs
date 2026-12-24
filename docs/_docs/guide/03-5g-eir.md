@@ -45,19 +45,45 @@ For Debian/Ubuntu packages, install the optional NF explicitly:
 $ sudo apt install open5gs-eir
 ```
 
-It uses the same MongoDB database as the rest of Open5GS. For a source installation, start it with:
+It reads the devices from MongoDB, the same database as the rest of Open5GS, or from a YAML file. For a source installation, start it with:
 
 ```bash
 $ open5gs-eird -c /etc/open5gs/eir.yaml
 ```
 
-On startup, the 5G-EIR automatically prepares missing indexes and a basic
-validator in the configured MongoDB database. Existing indexes and validation
+With MongoDB, the 5G-EIR automatically prepares missing indexes and a basic
+validator in the configured database at startup. Existing indexes and validation
 settings are preserved. If preparation fails, a warning identifies the problem
 and EIR continues with runtime record validation; check these warnings before
 provisioning devices. See [Data integrity](#data-integrity) for customization.
 
 ### Step 2 — Add a device to the list
+
+You can keep the list in a YAML file, in MongoDB, or in both.
+
+#### In a YAML file
+
+Set `equipment_file` at the top level of `eir.yaml`. To run the EIR without MongoDB, also remove `db_uri`:
+
+```yaml
+equipment_file: /etc/open5gs/equipment.yaml
+```
+
+Then add the devices to that file, and restart the EIR. It reads the file only when it starts:
+
+```yaml
+equipment:
+  # Block a specific device (by its IMEISV), for every subscriber
+  - pei: imeisv-4901542032375186
+    status: BLACKLISTED
+  # Trust a specific device
+  - pei: imei-490154203237518
+    status: WHITELISTED
+```
+
+The EIR does not start if the file is missing or invalid. The installed `equipment.yaml` describes all keys.
+
+#### In MongoDB
 
 Records live in MongoDB, in a collection called `eir`. Connect to the database
 configured in `eir.yaml`, for example `mongosh mongodb://localhost/open5gs`.
@@ -101,7 +127,7 @@ That's it — restart the AMF, and blacklisted devices will now be rejected at r
 
 | Setting | When it applies | `allow` (default) | `reject` |
 |---|---|---|---|
-| `unknown_action` | The device isn't in the `eir` collection at all | Let it register | Block it |
+| `unknown_action` | The device isn't in the equipment file or the `eir` collection at all | Let it register | Block it |
 | `failure_action` | The 5G-EIR can't be reached, times out, or returns an error | Let it register | Block it |
 | `missing_pei_action` | The AMF has no usable PEI | Let it register | Block it |
 
@@ -134,16 +160,29 @@ db.eir.insertOne({
 })
 ```
 
-A record naming a specific subscriber always wins over a general (device-only) record. This is useful if, say, a shared or loaned device is fine in general but should be blocked for one particular account.
+In `equipment.yaml`, the `supi` has no `imsi-` prefix, as in `subscriber.yaml`:
+
+```yaml
+equipment:
+  - pei: imeisv-4901542032375186
+    status: WHITELISTED
+  - pei: imeisv-4901542032375186
+    supi: 001010123456789
+    status: BLACKLISTED
+```
+
+A record naming a specific subscriber always wins over a general (device-only) record in the same place. This is useful if, say, a shared or loaned device is fine in general but should be blocked for one particular account.
 
 ## 6. Technical reference
 ---
 
 The details below are for operators writing tooling around the `eir` collection, or curious about the internals — you don't need them to use the feature.
 
-**Lookup precedence.** For a given `(supi, pei)`, the 5G-EIR checks, in order:
+**Lookup precedence.** The 5G-EIR first looks in `equipment_file`, and then in MongoDB if `db_uri` is set. A general record in the file is used even if MongoDB has a record naming the subscriber. If neither is configured, the EIR starts with a warning and treats every device as unknown.
+
+In each of them, for a given `(supi, pei)`, the 5G-EIR checks, in order:
 1. An exact `supi` + `pei` match.
-2. A `pei`-only match (a record with `supi` missing or `null`).
+2. A `pei`-only match (a record without `supi`). In MongoDB, `supi` can also be `null`. In `equipment.yaml`, leave it out.
 3. If neither exists, the device is treated as unknown (`404`, cause `ERROR_EQUIPMENT_UNKNOWN`).
 
 A record with an unrecognized `status`, or more than one record matching the same
@@ -257,7 +296,7 @@ attach after Security Mode Complete; TAU remains outside its check scope.
 ---
 
 `open5gs-eird` also answers the MME over S13 (Diameter, TS 29.272), so one
-`eir` collection serves both cores. S13 is disabled by default: uncomment
+list of devices serves both cores. S13 is disabled by default: uncomment
 `freeDiameter: /etc/freeDiameter/eir.conf` in `eir.yaml` to enable it
 (identity `eir.localdomain`, listening on `127.0.0.21`, MME peer
 `mme.localdomain`). An inline `freeDiameter:` mapping (identity, realm, listen_on,

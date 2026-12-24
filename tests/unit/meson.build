@@ -20,6 +20,7 @@ testunit_unit_sources = files('''
     proto-message-test.c
     dbi-subscriber-test.c
     dbi-subscriber-file-test.c
+    dbi-equipment-file-test.c
     s1ap-message-test.c
     nas-message-test.c
     gtp-message-test.c

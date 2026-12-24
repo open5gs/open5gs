@@ -1,0 +1,63 @@
+equipment:
+  - pei: imeisv-4901542032375186
+    status: WHITELISTED
+
+################################################################################
+# Equipment file for the EIR (5GC and EPC)
+################################################################################
+#
+# The EIR does not read this file by default. To use it, set equipment_file at
+# the top level of eir.yaml:
+#
+#   equipment_file: @sysconfdir@/open5gs/equipment.yaml
+#
+# The EIR does not start if the file is missing or invalid, or if it has an
+# unknown key. It reads the file only when it starts. Write a single YAML
+# document. Anything after a "---" line is not read.
+#
+################################################################################
+# Lookup order
+################################################################################
+#
+#   1. The entry in this file with the same PEI and SUPI
+#   2. The entry in this file with the same PEI and without a SUPI
+#   3. MongoDB in the same way, if there is none and db_uri is set
+#
+# An entry without a SUPI in this file is used even if MongoDB has a record for
+# the same PEI and the SUPI of the UE. In this case, add an entry with that SUPI
+# to this file too.
+#
+# The WebUI shows and changes only the records in MongoDB. To
+# use this file without MongoDB, remove db_uri from eir.yaml.
+#
+# Equipment that is in neither is unknown. The AMF and MME then follow
+# unknown_action in amf.yaml and mme.yaml.
+#
+################################################################################
+# equipment
+################################################################################
+#
+# Required:
+#
+#   pei    : "imeisv-" and 16 digits, or "imei-" and 15 digits. Most UEs send
+#            the IMEISV. An IMEI does not match the IMEISV of the same UE.
+#   status : WHITELISTED, BLACKLISTED or GREYLISTED
+#
+# Optional:
+#
+#   supi   : IMSI without "imsi-". Use the entry only for this subscriber.
+#
+# Only one entry can have the same pei and supi.
+#
+#  o Block one device for all subscribers
+#  equipment:
+#    - pei: imeisv-4901542032375186
+#      status: BLACKLISTED
+#
+#  o Allow one device, except for one subscriber
+#  equipment:
+#    - pei: imeisv-4901542032375186
+#      status: WHITELISTED
+#    - pei: imeisv-4901542032375186
+#      supi: 001010123456789
+#      status: BLACKLISTED

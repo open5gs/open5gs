@@ -24,6 +24,7 @@ libdbi_sources = files('''
     policy-file.h
     subscriber-file.h
     eir.h
+    equipment-file.h
 
     ogs-mongoc.c
     yaml-document.c
@@ -34,6 +35,7 @@ libdbi_sources = files('''
     session.c
     ims.c
     eir.c
+    equipment-file.c
 '''.split())
 
 libmongoc_dep = dependency('libmongoc-1.0', required : false)

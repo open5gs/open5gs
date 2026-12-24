@@ -60,9 +60,16 @@ int eir_initialize(void)
         return rv;
     }
 
-    if (!ogs_config()->db_uri) {
-        ogs_error("No db_uri in '%s'", ogs_config()->file);
-        return OGS_ERROR;
+    /* The EIR can still answer. The AMF and MME have a policy for unknown
+     * equipment. */
+    if (!ogs_config()->equipment_file && !ogs_config()->db_uri)
+        ogs_warn("No equipment_file or db_uri in '%s': "
+                "all equipment is unknown", ogs_config()->file);
+
+    rv = ogs_dbi_equipment_file_init(ogs_config()->equipment_file);
+    if (rv != OGS_OK) {
+        ogs_error("ogs_dbi_equipment_file_init() failed");
+        return rv;
     }
 
     rv = ogs_dbi_mongodb_init(ogs_config()->db_uri);
@@ -76,7 +83,7 @@ int eir_initialize(void)
         ogs_warn("EIR database constraints could not be prepared; "
                 "continuing with runtime validation");
 
-    /* S13 towards the MME, out of the same eir collection */
+    /* S13 towards the MME, with the same equipment records */
     if (eir_self()->s13_enabled) {
         rv = eir_fd_init();
         if (rv != OGS_OK) {
@@ -118,6 +125,7 @@ void eir_terminate(void)
         eir_fd_final();
 
     ogs_dbi_mongodb_final();
+    ogs_dbi_equipment_file_final();
 
     eir_context_final();
 

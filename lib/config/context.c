@@ -189,6 +189,14 @@ static int parse_config(void)
                 ogs_error("Cannot read policy_file");
                 return OGS_ERROR;
             }
+        } else if (!strcmp(root_key, "equipment_file")) {
+            ogs_config()->equipment_file = ogs_yaml_iter_value(&root_iter);
+            /* A key without a value is read as an empty string */
+            if (!ogs_config()->equipment_file ||
+                    !ogs_config()->equipment_file[0]) {
+                ogs_error("Cannot read equipment_file");
+                return OGS_ERROR;
+            }
         } else if (!strcmp(root_key, "logger")) {
             ogs_yaml_iter_t logger_iter;
             ogs_yaml_iter_recurse(&root_iter, &logger_iter);

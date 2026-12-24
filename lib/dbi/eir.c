@@ -271,6 +271,10 @@ int ogs_dbi_eir_init(void)
     bool exists, validation;
     bson_error_t error;
 
+    /* MongoDB is not used without db_uri */
+    if (!ogs_mongoc()->collection.eir)
+        return OGS_OK;
+
     if (eir_collection_info(&exists, &validation) != OGS_OK) {
         ogs_error("eir_collection_info() failed");
         return OGS_ERROR;
@@ -317,7 +321,7 @@ int ogs_dbi_eir_init(void)
     return rv;
 }
 
-static ogs_dbi_eir_status_t eir_status_from_string(const char *status)
+ogs_dbi_eir_status_t ogs_dbi_eir_status_from_string(const char *status)
 {
     if (!status) {
         ogs_error("Missing EIR equipment status string");
@@ -397,7 +401,7 @@ static int eir_find_one(bson_t *query, ogs_dbi_eir_record_t *record)
         } else if (!strcmp(key, OGS_EIR_STATUS_STRING)) {
             if (BSON_ITER_HOLDS_UTF8(&iter)) {
                 utf8 = bson_iter_utf8(&iter, &length);
-                record->status = eir_status_from_string(utf8);
+                record->status = ogs_dbi_eir_status_from_string(utf8);
             } else {
                 ogs_warn("Invalid EIR status field type [%d]",
                         bson_iter_type(&iter));
@@ -436,16 +440,56 @@ out:
     return rv;
 }
 
+static int eir_record_copy(
+        ogs_dbi_eir_record_t *record, const ogs_dbi_eir_record_t *source)
+{
+    ogs_assert(record);
+    ogs_assert(source);
+    ogs_assert(source->pei);
+
+    record->pei = ogs_strdup(source->pei);
+    if (!record->pei) {
+        ogs_error("ogs_strdup() failed");
+        return OGS_ERROR;
+    }
+
+    if (source->supi) {
+        record->supi = ogs_strdup(source->supi);
+        if (!record->supi) {
+            ogs_error("ogs_strdup() failed");
+            ogs_dbi_eir_record_free(record);
+            return OGS_ERROR;
+        }
+    }
+
+    record->status = source->status;
+
+    return OGS_OK;
+}
+
 int ogs_dbi_eir_check_equipment(
         const char *supi, const char *pei, ogs_dbi_eir_record_t *record)
 {
     int rv;
     bson_t *query;
+    const ogs_dbi_eir_record_t *file_record = NULL;
 
     ogs_assert(pei);
     ogs_assert(record);
 
     memset(record, 0, sizeof(*record));
+
+    file_record = ogs_dbi_file_equipment_find(supi, pei);
+    if (file_record) {
+        rv = eir_record_copy(record, file_record);
+        if (rv != OGS_OK)
+            ogs_error("eir_record_copy() failed");
+        return rv;
+    }
+
+    /* MongoDB is not used without db_uri */
+    if (!ogs_mongoc()->collection.eir)
+        return OGS_NOTFOUND;
 
     if (supi) {
         query = BCON_NEW(

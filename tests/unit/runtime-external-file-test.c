@@ -575,6 +575,7 @@ abts_suite *test_runtime_external_file(abts_suite *suite)
         "subscriber_file:\n",
         "policy_file: \"\"\n",
         "subscriber_file: [a.yaml]\n",
+        "equipment_file:\n",
         "subscriber_file: *missing\n",
     };
     static const char *const invalid_policies[] = {

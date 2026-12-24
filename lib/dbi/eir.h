@@ -50,8 +50,21 @@ typedef struct ogs_dbi_eir_record_s {
     ogs_dbi_eir_status_t status;
 } ogs_dbi_eir_record_t;
 
-/* EIR-only, best-effort setup; the caller may continue on OGS_ERROR. */
+/* Return OGS_DBI_EIR_STATUS_UNKNOWN if the string is not a status */
+ogs_dbi_eir_status_t ogs_dbi_eir_status_from_string(const char *status);
+
+/* EIR-only, best-effort setup; the caller may continue on OGS_ERROR. Do
+ * nothing if MongoDB is not used. */
 int ogs_dbi_eir_init(void);
+
+/*
+ * Look in equipment_file first, and then in MongoDB if db_uri is set. In each,
+ * a record with this SUPI is used before the one without a SUPI. A record in
+ * the file is used even if it has no SUPI and MongoDB has one with this SUPI.
+ *
+ * Return OGS_NOTFOUND if there is no record. On success, the caller frees the
+ * record with ogs_dbi_eir_record_free().
+ */
 int ogs_dbi_eir_check_equipment(
         const char *supi, const char *pei, ogs_dbi_eir_record_t *record);
 void ogs_dbi_eir_record_free(ogs_dbi_eir_record_t *record);

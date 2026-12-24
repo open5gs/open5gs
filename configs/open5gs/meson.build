@@ -41,6 +41,7 @@ open5gs_conf = '''
     nssf.yaml
     bsf.yaml
     eir.yaml
+    equipment.yaml
 '''.split()
 
 foreach file : open5gs_conf

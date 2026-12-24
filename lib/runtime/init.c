@@ -174,6 +174,8 @@ int ogs_runtime_initialize(
             ogs_info("Subscriber File: '%s'", ogs_config()->subscriber_file);
         if (ogs_config()->policy_file)
             ogs_info("Policy File: '%s'", ogs_config()->policy_file);
+        if (ogs_config()->equipment_file)
+            ogs_info("Equipment File: '%s'", ogs_config()->equipment_file);
 
         if (ogs_config()->logger.file) {
             ogs_info("File Logging: '%s'", ogs_config()->logger.file);
