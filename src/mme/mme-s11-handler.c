@@ -1827,7 +1827,7 @@ void mme_s11_handle_release_access_bearers_response(
 {
     int r, rv;
     uint8_t cause_value = OGS_GTP2_CAUSE_UNDEFINED_VALUE;
-    int action = 0;
+    ogs_pool_id_t enb_ue_id = OGS_INVALID_POOL_ID;
     enb_ue_t *enb_ue = NULL;
 
     sgw_ue_t *sgw_ue = NULL;;
@@ -1843,11 +1843,10 @@ void mme_s11_handle_release_access_bearers_response(
      * Check Transaction
      ********************/
     ogs_assert(xact);
-    action = xact->release_action;
-    ogs_assert(action);
 
     mme_ue = mme_ue_find_by_id(OGS_POINTER_TO_UINT(xact->data));
-    enb_ue = enb_ue_find_by_id(xact->enb_ue_id);
+    enb_ue_id = xact->enb_ue_id;
+    enb_ue = enb_ue_find_by_id(enb_ue_id);
 
     rv = ogs_gtp_xact_commit(xact);
     if (rv != OGS_OK) {
@@ -1866,7 +1865,7 @@ void mme_s11_handle_release_access_bearers_response(
      * Check MME-UE Context
      ***********************/
     if (!mme_ue_from_teid) {
-        ogs_error("No Context in TEID [ACTION:%d]", action);
+        ogs_error("No Context in TEID");
     }
 
     /********************
@@ -1878,7 +1877,7 @@ void mme_s11_handle_release_access_bearers_response(
 
         cause_value = cause->value;
         if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED)
-            ogs_error("GTP Cause [VALUE:%d, ACTION:%d]", cause_value, action);
+            ogs_error("GTP Cause [VALUE:%d]", cause_value);
     }
 
     /********************
@@ -1890,108 +1889,31 @@ void mme_s11_handle_release_access_bearers_response(
     ogs_debug("    MME_S11_TEID[%d] SGW_S11_TEID[%d]",
             mme_ue->mme_s11_teid, sgw_ue->sgw_s11_teid);
 
-    ogs_list_for_each(&mme_ue->sess_list, sess) {
-        ogs_list_for_each(&sess->bearer_list, bearer) {
-            CLEAR_ENB_S1U_PATH(bearer);
-        }
-    }
-
-    if (action == OGS_GTP_RELEASE_SEND_UE_CONTEXT_RELEASE_COMMAND) {
-        if (enb_ue) {
-            ogs_assert(enb_ue->relcause.group);
-            r = s1ap_send_ue_context_release_command(enb_ue,
-                    enb_ue->relcause.group, enb_ue->relcause.cause,
-                    S1AP_UE_CTX_REL_S1_REMOVE_AND_UNLINK, 0);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-        } else {
-            ogs_error("ENB-S1 Context has already been removed");
-        }
-    } else if (action == OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_LO_CONNREFUSED) {
-    /* enb_ue_unlink() and enb_ue_remove() has already been executed.
-     * So, there is no `enb_ue` context */
-
-    } else if (action == OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_RESET_ALL) {
     /*
-     * TS36.413
-     * 8.7.1.2.1 Reset Procedure Initiated from the MME
-     *
-     * The eNB does not need to wait for the release of radio resources
-     * to be completed before returning the RESET ACKNOWLEDGE message.
-     *
-     * 8.7.1.2.2 Reset Procedure Initiated from the E-UTRAN
-     * After the MME has released all assigned S1 resources and
-     * the UE S1AP IDs for all indicated UE associations which can be used
-     * for new UE-associated logical S1-connections over the S1 interface,
-     * the MME shall respond with the RESET ACKNOWLEDGE message.
+     * Clear the S1-U path only if this S1 connection still serves the UE.
+     * Otherwise the path belongs to a newer connection.
      */
-        if (enb_ue) {
-            mme_enb_t *enb = NULL;
-
-            enb = mme_enb_find_by_id(enb_ue->enb_id);
-
-            enb_ue_deassociate_mme_ue(enb_ue, mme_ue);
-            enb_ue_remove(enb_ue);
-
-            if (enb && ogs_list_count(&enb->enb_ue_list) == 0) {
-                r = s1ap_send_s1_reset_ack(enb, NULL);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+    if (mme_ue->enb_ue_id == enb_ue_id) {
+        ogs_list_for_each(&mme_ue->sess_list, sess) {
+            ogs_list_for_each(&sess->bearer_list, bearer) {
+                CLEAR_ENB_S1U_PATH(bearer);
             }
-        } else {
-            ogs_error("ENB-S1 Context has already been removed");
         }
-
-    } else if (action == OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_RESET_PARTIAL) {
-        /*
-         * [Issue #5337] Release the eNB UE context even if the SGW-C did
-         * not accept the request (the cause is logged above). The eNB has
-         * already reset this S1 connection.
-         */
-        mme_s11_complete_partial_s1_reset(enb_ue, mme_ue);
-
-    } else {
-        ogs_fatal("Invalid action = %d", action);
-        ogs_assert_if_reached();
     }
-}
 
-/*
- * [Issue #5337] Release the eNB UE context listed by a partial S1 Reset
- * once the Release Access Bearers exchange for it has finished.
- *
- * The SGW-C response, whatever its cause, and the GTP timeout both end
- * here, so that a failed exchange cannot keep the eNB UE (and therefore
- * every later RESET ACKNOWLEDGE of this eNB) waiting forever. The eNB has
- * already reset the S1 connection, so it is released locally in every case.
- */
-void mme_s11_complete_partial_s1_reset(enb_ue_t *enb_ue, mme_ue_t *mme_ue)
-{
-    int r;
-    mme_enb_t *enb = NULL;
-
-    ogs_assert(mme_ue);
-
+    /* mme_local_release_enb_ue() may have released this S1 connection */
     if (!enb_ue) {
-        ogs_error("ENB-S1 Context has already been removed");
+        ogs_info("[%s] S1 context has already been removed",
+                mme_ue->imsi_bcd);
         return;
     }
 
-    enb = mme_enb_find_by_id(enb_ue->enb_id);
-
-    enb_ue_deassociate_mme_ue(enb_ue, mme_ue);
-    enb_ue_remove(enb_ue);
-
-    /*
-     * Acknowledge the partial S1 Resets whose listed eNB UE contexts are
-     * now all removed. s1ap_send_completed_s1_reset_ack() alone decides
-     * which acknowledgements can be sent.
-     */
-    if (enb) {
-        r = s1ap_send_completed_s1_reset_ack(enb);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-    }
+    ogs_assert(enb_ue->relcause.group);
+    r = s1ap_send_ue_context_release_command(enb_ue,
+            enb_ue->relcause.group, enb_ue->relcause.cause,
+            S1AP_UE_CTX_REL_S1_REMOVE_AND_UNLINK, 0);
+    ogs_expect(r == OGS_OK);
+    ogs_assert(r != OGS_ERROR);
 }
 
 void mme_s11_handle_downlink_data_notification(

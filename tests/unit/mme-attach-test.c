@@ -296,6 +296,7 @@ static int attach_release(enb_ue_t *enb, S1AP_Cause_PR group, long cause,
 #define mme_gtp_send_update_bearer_response attach_gtp_update_bearer
 #define mme_gtp_send_delete_bearer_response attach_gtp_delete_bearer
 #define mme_gtp_send_release_access_bearers_request attach_gtp_release_access
+#define mme_local_release_enb_ue attach_local_release
 #define mme_gtp_send_release_all_ue_in_enb attach_gtp_release_all
 #define mme_gtp_send_downlink_data_notification_ack attach_gtp_notification_ack
 #define mme_gtp_send_create_indirect_data_forwarding_tunnel_request attach_gtp_create_tunnel
@@ -323,6 +324,7 @@ static int attach_release(enb_ue_t *enb, S1AP_Cause_PR group, long cause,
 #undef mme_gtp_send_update_bearer_response
 #undef mme_gtp_send_delete_bearer_response
 #undef mme_gtp_send_release_access_bearers_request
+#undef mme_local_release_enb_ue
 #undef mme_gtp_send_release_all_ue_in_enb
 #undef mme_gtp_send_downlink_data_notification_ack
 #undef mme_gtp_send_create_indirect_data_forwarding_tunnel_request

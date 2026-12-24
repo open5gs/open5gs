@@ -3695,7 +3695,6 @@ mme_enb_t *mme_enb_add(ogs_sock_t *sock, ogs_sockaddr_t *addr)
     enb->ostream_id = 0;
 
     ogs_list_init(&enb->enb_ue_list);
-    ogs_list_init(&enb->s1_reset_list);
 
     ogs_hash_set(self.enb_addr_hash,
             enb->sctp.addr, sizeof(ogs_sockaddr_t), enb);
@@ -3713,54 +3712,6 @@ mme_enb_t *mme_enb_add(ogs_sock_t *sock, ogs_sockaddr_t *addr)
     return enb;
 }
 
-/*
- * [Issue #5337] Track one partial S1 Reset of the eNB.
- *
- * On success the new entry owns 'ack' and is appended to the end of
- * enb->s1_reset_list, so acknowledgements keep the order of the requests.
- * On failure the caller keeps ownership of 'ack'.
- */
-mme_s1_reset_t *mme_s1_reset_add(mme_enb_t *enb, ogs_pkbuf_t *ack)
-{
-    mme_s1_reset_t *s1_reset = NULL;
-
-    ogs_assert(enb);
-    ogs_assert(ack);
-
-    s1_reset = ogs_calloc(1, sizeof(*s1_reset));
-    if (!s1_reset) {
-        ogs_error("ogs_calloc() failed for S1 Reset [eNB-ID:%llu]",
-                (unsigned long long)enb->id);
-        return NULL;
-    }
-
-    /* Skip MME_S1_RESET_ID_NONE, which marks an eNB UE as not listed */
-    enb->s1_reset_last_id++;
-    if (enb->s1_reset_last_id == MME_S1_RESET_ID_NONE)
-        enb->s1_reset_last_id++;
-
-    s1_reset->id = enb->s1_reset_last_id;
-    s1_reset->ack = ack;
-
-    ogs_list_add(&enb->s1_reset_list, s1_reset);
-
-    return s1_reset;
-}
-
-/* Remove the entry and free its acknowledgement if it was not sent */
-void mme_s1_reset_remove(mme_enb_t *enb, mme_s1_reset_t *s1_reset)
-{
-    ogs_assert(enb);
-    ogs_assert(s1_reset);
-
-    ogs_list_remove(&enb->s1_reset_list, s1_reset);
-
-    if (s1_reset->ack)
-        ogs_pkbuf_free(s1_reset->ack);
-
-    ogs_free(s1_reset);
-}
-
 void mme_enb_mark_setup_complete(mme_enb_t *enb)
 {
     ogs_assert(enb);
@@ -3775,7 +3726,6 @@ void mme_enb_mark_setup_complete(mme_enb_t *enb)
 int mme_enb_remove(mme_enb_t *enb)
 {
     mme_event_t e;
-    mme_s1_reset_t *s1_reset = NULL, *next_s1_reset = NULL;
 
     ogs_assert(enb);
     ogs_assert(enb->sctp.sock);
@@ -3800,15 +3750,6 @@ int mme_enb_remove(mme_enb_t *enb)
     if (enb->enb_id_presence == true)
         ogs_hash_unset_if_owner(self.enb_id_hash,
                 &enb->enb_id, sizeof(enb->enb_id), enb);
-
-    /*
-     * [Issue #5337] Partial S1 Resets still waiting for the SGW-C can no
-     * longer be acknowledged once the eNB is gone. Release their unsent
-     * acknowledgements here. ogs_sctp_flush_and_destroy() below only
-     * releases messages already queued on the SCTP socket.
-     */
-    ogs_list_for_each_safe(&enb->s1_reset_list, next_s1_reset, s1_reset)
-        mme_s1_reset_remove(enb, s1_reset);
 
     ogs_sctp_flush_and_destroy(&enb->sctp);
 

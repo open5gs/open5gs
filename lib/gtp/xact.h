@@ -144,12 +144,6 @@ typedef struct ogs_gtp_xact_s {
 
     int             delete_action;
 
-#define OGS_GTP_RELEASE_SEND_UE_CONTEXT_RELEASE_COMMAND     1
-#define OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_LO_CONNREFUSED 2
-#define OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_RESET_ALL      3
-#define OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_RESET_PARTIAL  4
-    int             release_action;
-
 #define OGS_GTP_DELETE_INDIRECT_HANDOVER_COMPLETE 1
 #define OGS_GTP_DELETE_INDIRECT_HANDOVER_CANCEL 2
     int             delete_indirect_action;

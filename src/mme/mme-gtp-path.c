@@ -209,38 +209,13 @@ static void timeout(ogs_gtp_xact_t *xact, void *data)
         /* Nothing to do */
         break;
     case OGS_GTP2_RELEASE_ACCESS_BEARERS_REQUEST_TYPE:
-        if (xact->release_action ==
-                OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_RESET_PARTIAL) {
-            /*
-             * [Issue #5337] No SGW-C answer for a partial S1 Reset.
-             * The eNB has already reset this S1 connection, so release
-             * the eNB UE listed in the request (xact->enb_ue_id), which
-             * may differ from the UE's current one, instead of tearing
-             * down the sessions. Later RESET ACKNOWLEDGEs wait for it.
-             */
-            ogs_error("[%s] No SGW-C answer to partial S1 Reset",
+        /*
+         * The S1 connection of this request no longer serves the UE.
+         * 'enb_ue' is a newer connection, if any, so keep its sessions.
+         */
+        if (mme_ue->enb_ue_id != xact->enb_ue_id) {
+            ogs_error("[%s] No SGW-C answer for a released S1 connection",
                     mme_ue->imsi_bcd);
-
-            /*
-             * Do what the Release Access Bearers Response handler does:
-             * forget the eNB S1-U TEIDs of the reset connection, then
-             * release the eNB UE. Otherwise a stale TEID would make
-             * MME_HAVE_ENB_S1U_PATH() report a path that no longer exists.
-             *
-             * The timeout can come after the UE has already moved to a new
-             * S1 connection. Its TEIDs then belong to that connection, so
-             * clear them only while the reset one is still the current.
-             */
-            if (mme_ue->enb_ue_id == xact->enb_ue_id) {
-                ogs_list_for_each(&mme_ue->sess_list, sess) {
-                    ogs_list_for_each(&sess->bearer_list, bearer) {
-                        CLEAR_ENB_S1U_PATH(bearer);
-                    }
-                }
-            }
-
-            mme_s11_complete_partial_s1_reset(
-                    enb_ue_find_by_id(xact->enb_ue_id), mme_ue);
             break;
         }
 
@@ -656,7 +631,7 @@ int mme_gtp_send_delete_bearer_response(
 }
 
 int mme_gtp_send_release_access_bearers_request(
-        enb_ue_t *enb_ue, mme_ue_t *mme_ue, int action)
+        enb_ue_t *enb_ue, mme_ue_t *mme_ue)
 {
     int rv;
     ogs_gtp2_header_t h;
@@ -665,7 +640,6 @@ int mme_gtp_send_release_access_bearers_request(
     sgw_ue_t *sgw_ue = NULL;
 
     ogs_assert(enb_ue);
-    ogs_assert(action);
     ogs_assert(mme_ue);
     sgw_ue = sgw_ue_find_by_id(mme_ue->sgw_ue_id);
     ogs_assert(sgw_ue);
@@ -687,7 +661,6 @@ int mme_gtp_send_release_access_bearers_request(
         ogs_error("ogs_gtp_xact_local_create() failed");
         return OGS_ERROR;
     }
-    xact->release_action = action;
     xact->local_teid = mme_ue->gn.mme_gn_teid;
     xact->enb_ue_id = enb_ue->id;
 
@@ -697,55 +670,90 @@ int mme_gtp_send_release_access_bearers_request(
     return rv;
 }
 
-void mme_gtp_send_release_all_ue_in_enb(mme_enb_t *enb, int action)
+/*
+ * Release one S1 connection that the eNB no longer has: the association
+ * was lost or the eNB reset it.
+ *
+ * The eNB UE is removed without waiting for the SGW-C. Whatever the SGW-C
+ * answers, this connection cannot be used again, and the eNB may reuse its
+ * S1AP IDs. A late answer or timeout finds that xact->enb_ue_id no longer
+ * serves the UE, and is only logged.
+ *
+ * The MME UE is never removed here. 'enb_ue' is freed when this function
+ * returns.
+ */
+void mme_local_release_enb_ue(enb_ue_t *enb_ue)
 {
+    int rv;
     mme_ue_t *mme_ue = NULL;
-    enb_ue_t *enb_ue = NULL, *next = NULL;
+    mme_sess_t *sess = NULL;
+    mme_bearer_t *bearer = NULL;
 
-    ogs_list_for_each_safe(&enb->enb_ue_list, next, enb_ue) {
-        mme_ue = mme_ue_find_by_id(enb_ue->mme_ue_id);
+    ogs_assert(enb_ue);
 
-        if (mme_ue) {
-            if (action == OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_LO_CONNREFUSED) {
-                /*
-                 * https://github.com/open5gs/open5gs/pull/1497
-                 *
-                 * 1. eNB, SGW-U and UPF go offline at the same time.
-                 * 2. MME sends Release Access Bearer Request to SGW-C
-                 * 3. SGW-C/SMF sends PFCP modification,
-                 *    but SGW-U/UPF does not respond.
-                 * 4. MME does not receive Release Access Bearer Response.
-                 * 5. timeout()
-                 * 6. MME sends Delete Session Request to the SGW-C/SMF
-                 * 7. No SGW-U/UPF, so timeout()
-                 * 8. MME sends UEContextReleaseRequest enb_ue.
-                 * 9. But there is no enb_ue, so MME crashed.
-                 *
-                 * To solve this situation,
-                 * Execute enb_ue_unlink(mme_ue) and enb_ue_remove(enb_ue)
-                 * before mme_gtp_send_release_access_bearers_request()
-                 */
-                enb_ue_deassociate_mme_ue(enb_ue, mme_ue);
-                enb_ue_remove(enb_ue);
-            }
+    mme_ue = mme_ue_find_by_id(enb_ue->mme_ue_id);
 
-            ogs_assert(OGS_OK ==
-                mme_gtp_send_release_access_bearers_request(
-                    enb_ue, mme_ue, action));
-        } else {
-            ogs_warn("mme_gtp_send_release_all_ue_in_enb()");
-            ogs_warn("    ENB_UE_S1AP_ID[%d] MME_UE_S1AP_ID[%d] Action[%d]",
-                enb_ue->enb_ue_s1ap_id, enb_ue->mme_ue_s1ap_id, action);
+    /* A held S1 context has no MME UE */
+    if (!mme_ue) {
+        ogs_warn("Release S1 context without MME UE "
+                "ENB_UE_S1AP_ID[%d] MME_UE_S1AP_ID[%d]",
+                enb_ue->enb_ue_s1ap_id, enb_ue->mme_ue_s1ap_id);
+        enb_ue_remove(enb_ue);
+        return;
+    }
 
-            if (action == OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_LO_CONNREFUSED ||
-                action == OGS_GTP_RELEASE_S1_CONTEXT_REMOVE_BY_RESET_ALL) {
-                enb_ue_remove(enb_ue);
-            } else {
-                /* At this point, it does not support other action */
-                ogs_assert_if_reached();
-            }
+    /*
+     * During an S1 handover, the source and the target share one MME UE.
+     * If the other one serves the UE, its bearers must stay active.
+     */
+    if (mme_ue->enb_ue_id != enb_ue->id) {
+        enb_ue_source_deassociate_target(enb_ue);
+        enb_ue_remove(enb_ue);
+        return;
+    }
+
+    if (SESSION_CONTEXT_IS_AVAILABLE(mme_ue)) {
+        rv = mme_gtp_send_release_access_bearers_request(enb_ue, mme_ue);
+        if (rv != OGS_OK)
+            ogs_error("[%s] Cannot send Release Access Bearers Request [%d]",
+                    mme_ue->imsi_bcd, rv);
+    }
+
+    /*
+     * Forget the eNB S1-U TEIDs now. When the SGW-C answers, the UE may
+     * already have a new S1 connection with its own TEIDs.
+     */
+    ogs_list_for_each(&mme_ue->sess_list, sess) {
+        ogs_list_for_each(&sess->bearer_list, bearer) {
+            CLEAR_ENB_S1U_PATH(bearer);
         }
     }
+
+    enb_ue_deassociate_mme_ue(enb_ue, mme_ue);
+    enb_ue_remove(enb_ue);
+
+    /*
+     * TS 24.301 5.3.5: supervise the periodic tracking area update from
+     * the release of the NAS signalling connection. The mobile reachable
+     * timer is 4 minutes longer than T3412.
+     */
+    if (OGS_FSM_CHECK(&mme_ue->sm, emm_state_registered))
+        ogs_timer_start(mme_ue->t_mobile_reachable.timer,
+                ogs_time_from_sec(mme_self()->time.t3412.value + 240));
+}
+
+/*
+ * Release all S1 connections of an eNB. enb->enb_ue_list is empty when this
+ * function returns.
+ */
+void mme_gtp_send_release_all_ue_in_enb(mme_enb_t *enb)
+{
+    enb_ue_t *enb_ue = NULL, *next_enb_ue = NULL;
+
+    ogs_assert(enb);
+
+    ogs_list_for_each_safe(&enb->enb_ue_list, next_enb_ue, enb_ue)
+        mme_local_release_enb_ue(enb_ue);
 }
 
 int mme_gtp_send_downlink_data_notification_ack(

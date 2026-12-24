@@ -45,8 +45,11 @@ int mme_gtp_send_update_bearer_response(
 int mme_gtp_send_delete_bearer_response(
         mme_bearer_t *bearer, uint8_t cause_value);
 int mme_gtp_send_release_access_bearers_request(
-        enb_ue_t *enb_ue, mme_ue_t *mme_ue, int action);
-void mme_gtp_send_release_all_ue_in_enb(mme_enb_t *enb, int action);
+        enb_ue_t *enb_ue, mme_ue_t *mme_ue);
+
+/* Release S1 connections that the eNB no longer has */
+void mme_local_release_enb_ue(enb_ue_t *enb_ue);
+void mme_gtp_send_release_all_ue_in_enb(mme_enb_t *enb);
 
 int mme_gtp_send_downlink_data_notification_ack(
         mme_bearer_t *bearer, uint8_t cause_value);

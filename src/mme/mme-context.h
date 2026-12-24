@@ -267,36 +267,6 @@ typedef struct mme_hssmap_s {
     char            *host;
 } mme_hssmap_t;
 
-/*
- * [Issue #5337] Upper bound of pending partial S1 Resets per eNB.
- * Each one keeps an S1 RESET ACKNOWLEDGE buffer until its eNB UE contexts
- * are released, so the eNB must not be able to grow the list without limit.
- */
-#define MME_MAX_NUM_OF_PENDING_S1_RESET 64
-
-/*
- * [Issue #5337] enb_ue->s1_reset_id value of an eNB UE that no pending
- * partial S1 Reset has listed. mme_s1_reset_add() never assigns it.
- */
-#define MME_S1_RESET_ID_NONE 0
-
-/*
- * [Issue #5337] One pending partial S1 Reset (partOfS1_Interface).
- *
- * The RESET ACKNOWLEDGE for a partial S1 Reset is built when the request
- * is received, but it may only be sent after every listed eNB UE context
- * has been removed (TS 36.413 8.7.1.2.2), which waits for the Release
- * Access Bearers exchange with the SGW-C. An eNB may send another partial
- * S1 Reset in the meantime, so each request keeps its own acknowledgement
- * and is matched to its eNB UE contexts by 'id' (see enb_ue->s1_reset_id).
- */
-typedef struct mme_s1_reset_s {
-    ogs_lnode_t     lnode;
-
-    uint64_t        id;     /* Never MME_S1_RESET_ID_NONE */
-    ogs_pkbuf_t     *ack;   /* RESET ACKNOWLEDGE to be sent */
-} mme_s1_reset_t;
-
 typedef struct mme_enb_s {
     ogs_lnode_t     lnode;
     ogs_pool_id_t   id;
@@ -320,14 +290,6 @@ typedef struct mme_enb_s {
 
     int             num_of_supported_ta_list;
     ogs_eps_tai_t   supported_ta_list[OGS_MAX_NUM_OF_SUPPORTED_TA];
-
-    /*
-     * [Issue #5337] Pending partial S1 Resets in arrival order.
-     * A single acknowledgement slot was overwritten by a second partial
-     * S1 Reset, so the first request was never acknowledged.
-     */
-    ogs_list_t      s1_reset_list;
-    uint64_t        s1_reset_last_id; /* mme_s1_reset_t ID generator */
 
     ogs_list_t      enb_ue_list;
 
@@ -417,15 +379,6 @@ struct enb_ue_s {
 #define ENB_UE_IS_SERVING(__mME, __eNB) \
     ((__eNB)->id == (__mME)->enb_ue_id && \
      (__eNB)->ue_ctx_rel_action == S1AP_UE_CTX_REL_INVALID_ACTION)
-
-    /*
-     * [Issue #5337] ID of the pending partial S1 Reset (mme_s1_reset_t)
-     * that listed this eNB UE context, or MME_S1_RESET_ID_NONE.
-     * The pool allocation zeroes it, so a new context starts as NONE.
-     * The acknowledgement of that S1 Reset waits until this context
-     * is removed.
-     */
-    uint64_t        s1_reset_id;
 
     /* Related Context */
     ogs_pool_id_t   enb_id;
@@ -1322,8 +1275,6 @@ void mme_ue_clear_hss_identity(mme_ue_t *mme_ue);
 mme_enb_t *mme_enb_add(ogs_sock_t *sock, ogs_sockaddr_t *addr);
 void mme_enb_mark_setup_complete(mme_enb_t *enb);
 int mme_enb_remove(mme_enb_t *enb);
-mme_s1_reset_t *mme_s1_reset_add(mme_enb_t *enb, ogs_pkbuf_t *ack);
-void mme_s1_reset_remove(mme_enb_t *enb, mme_s1_reset_t *s1_reset);
 int mme_enb_remove_all(void);
 mme_enb_t *mme_enb_find_by_addr(const ogs_sockaddr_t *addr);
 mme_enb_t *mme_enb_find_by_enb_id(uint32_t enb_id);
