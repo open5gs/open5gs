@@ -345,6 +345,13 @@ respond:
         mme_enb_set_enb_id(enb, enb_id);
         /* Numeric IDs alone cannot distinguish macro and home eNB IDs. */
         enb->enb_id_type = Global_ENB_ID->eNB_ID->present;
+
+        /*
+         * TS 36.413 8.7.3.1: S1 Setup erases the existing UE contexts of
+         * the eNB, as Reset would. The MME does not support UE retention.
+         */
+        mme_gtp_send_release_all_ue_in_enb(enb);
+
         mme_enb_mark_setup_complete(enb);
         r = s1ap_send_s1_setup_response(enb);
     } else {

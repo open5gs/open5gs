@@ -22,6 +22,7 @@
 static void test1_func(abts_case *tc, void *data)
 {
     int rv;
+    bool repeat_s1_setup = data != NULL;
     ogs_socknode_t *s1ap;
     ogs_socknode_t *gtpu;
     ogs_pkbuf_t *emmbuf;
@@ -222,27 +223,48 @@ static void test1_func(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
 
-    /* Send S1-Reset */
-    partOfS1_Interface = NULL;
+    if (repeat_s1_setup) {
+        /* [Issue #5371] Send S1-Setup Request again on the same association */
+        sendbuf = test_s1ap_build_s1_setup_request(
+                S1AP_ENB_ID_PR_macroENB_ID, 0x54f64);
+    } else {
+        /* Send S1-Reset */
+        partOfS1_Interface = NULL;
 
-    ogs_s1ap_build_part_of_s1_interface(
-            &partOfS1_Interface,
-            &test_ue->mme_ue_s1ap_id, &test_ue->enb_ue_s1ap_id);
+        ogs_s1ap_build_part_of_s1_interface(
+                &partOfS1_Interface,
+                &test_ue->mme_ue_s1ap_id, &test_ue->enb_ue_s1ap_id);
 
-    sendbuf = ogs_s1ap_build_s1_reset(
-            S1AP_Cause_PR_radioNetwork,
-            S1AP_CauseRadioNetwork_release_due_to_eutran_generated_reason,
-            partOfS1_Interface);
-
+        sendbuf = ogs_s1ap_build_s1_reset(
+                S1AP_Cause_PR_radioNetwork,
+                S1AP_CauseRadioNetwork_release_due_to_eutran_generated_reason,
+                partOfS1_Interface);
+    }
+    ABTS_PTR_NOTNULL(tc, sendbuf);
     rv = testenb_s1ap_send(s1ap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
-    /* Receive S1-Reset Acknowledge */
+    /* Receive S1-Setup Response or S1-Reset Acknowledge */
     recvbuf = testenb_s1ap_read(s1ap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
+    rv = ogs_s1ap_decode(&message, recvbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+    ABTS_INT_EQUAL(tc,
+            S1AP_S1AP_PDU_PR_successfulOutcome, message.present);
+    ABTS_INT_EQUAL(tc,
+            repeat_s1_setup ?
+                S1AP_ProcedureCode_id_S1Setup : S1AP_ProcedureCode_id_Reset,
+            message.choice.successfulOutcome->procedureCode);
+    ogs_s1ap_free(&message);
     ogs_pkbuf_free(recvbuf);
 
-    /* Send UE Context Release Request */
+    /*
+     * The old S1AP IDs must be invalid as soon as the response arrives.
+     * Do not wait here, or an MME that keeps them until the SGW-C answers
+     * would pass as well.
+     *
+     * Send UE Context Release Request
+     */
     sendbuf = test_s1ap_build_ue_context_release_request(test_ue,
             S1AP_Cause_PR_radioNetwork, S1AP_CauseRadioNetwork_user_inactivity);
     ABTS_PTR_NOTNULL(tc, sendbuf);
@@ -770,6 +792,8 @@ abts_suite *test_reset(abts_suite *suite)
     suite = ADD_SUITE(suite)
 
     abts_run_test(suite, test1_func, NULL);
+    /* The old S1AP IDs must also be rejected after a repeated S1 Setup */
+    abts_run_test(suite, test1_func, "repeat-s1-setup");
     abts_run_test(suite, test2_func, NULL);
     abts_run_test(suite, test3_func, NULL);
 
