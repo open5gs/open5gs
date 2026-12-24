@@ -23,10 +23,7 @@ int ogs_dbi_msisdn_data(
         char *imsi_or_msisdn_bcd, ogs_msisdn_data_t *msisdn_data)
 {
     int rv = OGS_OK;
-    mongoc_cursor_t *cursor = NULL;
-    bson_t *query = NULL;
-    bson_error_t error;
-    const bson_t *document;
+    bson_t *document = NULL;
     bson_iter_t iter;
     bson_iter_t child1_iter;
     const char *utf8 = NULL;
@@ -37,28 +34,9 @@ int ogs_dbi_msisdn_data(
 
     memset(msisdn_data, 0, sizeof(*msisdn_data));
 
-    query = BCON_NEW("$or",
-            "[",
-                "{", "imsi", BCON_UTF8(imsi_or_msisdn_bcd), "}",
-                "{", "msisdn", BCON_UTF8(imsi_or_msisdn_bcd), "}",
-            "]");
-#if MONGOC_CHECK_VERSION(1, 5, 0)
-    cursor = mongoc_collection_find_with_opts(
-            ogs_mongoc()->collection.subscriber, query, NULL, NULL);
-#else
-    cursor = mongoc_collection_find(ogs_mongoc()->collection.subscriber,
-            MONGOC_QUERY_NONE, 0, 0, 0, query, NULL, NULL);
-#endif
-
-    if (!mongoc_cursor_next(cursor, &document)) {
-        ogs_error("[%s] Cannot find IMSI or MSISDN in DB", imsi_or_msisdn_bcd);
-
-        rv = OGS_ERROR;
-        goto out;
-    }
-
-    if (mongoc_cursor_error(cursor, &error)) {
-        ogs_error("Cursor Failure: %s", error.message);
+    document = ogs_dbi_subscriber_find_by_imsi_or_msisdn(imsi_or_msisdn_bcd);
+    if (!document) {
+        ogs_error("[%s] Cannot find IMSI or MSISDN", imsi_or_msisdn_bcd);
 
         rv = OGS_ERROR;
         goto out;
@@ -110,8 +88,7 @@ int ogs_dbi_msisdn_data(
     }
 
 out:
-    if (query) bson_destroy(query);
-    if (cursor) mongoc_cursor_destroy(cursor);
+    if (document) bson_destroy(document);
 
     return rv;
 }
@@ -119,10 +96,7 @@ out:
 int ogs_dbi_ims_data(char *supi, ogs_ims_data_t *ims_data)
 {
     int rv = OGS_OK;
-    mongoc_cursor_t *cursor = NULL;
-    bson_t *query = NULL;
-    bson_error_t error;
-    const bson_t *document;
+    bson_t *document = NULL;
     bson_iter_t iter;
     bson_iter_t child1_iter, child2_iter, child3_iter, child4_iter, child5_iter;
     bson_iter_t child6_iter, child7_iter, child8_iter, child9_iter;
@@ -134,27 +108,9 @@ int ogs_dbi_ims_data(char *supi, ogs_ims_data_t *ims_data)
 
     memset(ims_data, 0, sizeof(*ims_data));
 
-    query = ogs_dbi_subscriber_query(supi);
-    if (!query)
-        return OGS_ERROR;
-
-#if MONGOC_CHECK_VERSION(1, 5, 0)
-    cursor = mongoc_collection_find_with_opts(
-            ogs_mongoc()->collection.subscriber, query, NULL, NULL);
-#else
-    cursor = mongoc_collection_find(ogs_mongoc()->collection.subscriber,
-            MONGOC_QUERY_NONE, 0, 0, 0, query, NULL, NULL);
-#endif
-
-    if (!mongoc_cursor_next(cursor, &document)) {
-        ogs_error("[%s] Cannot find IMSI in DB", supi);
-
-        rv = OGS_ERROR;
-        goto out;
-    }
-
-    if (mongoc_cursor_error(cursor, &error)) {
-        ogs_error("Cursor Failure: %s", error.message);
+    document = ogs_dbi_subscriber_find(supi);
+    if (!document) {
+        ogs_error("[%s] Cannot find subscriber", supi);
 
         rv = OGS_ERROR;
         goto out;
@@ -437,8 +393,7 @@ int ogs_dbi_ims_data(char *supi, ogs_ims_data_t *ims_data)
     }
 
 out:
-    if (query) bson_destroy(query);
-    if (cursor) mongoc_cursor_destroy(cursor);
+    if (document) bson_destroy(document);
 
     return rv;
 }

@@ -32,25 +32,18 @@ bson_t *ogs_dbi_subscriber_query(const char *supi)
     return BCON_NEW(OGS_IMSI_STRING, BCON_UTF8(imsi));
 }
 
-int ogs_dbi_auth_info(char *supi, ogs_dbi_auth_info_t *auth_info)
+/* Return a copy of the first document in MongoDB, or NULL. Free query.
+ *
+ * Skip a subscriber that is also in subscriber_file. Its MSISDN in MongoDB can
+ * be different from the one in the file, and must not find the subscriber. */
+static bson_t *mongodb_find_one(bson_t *query)
 {
-    int rv = OGS_OK;
     mongoc_cursor_t *cursor = NULL;
-    bson_t *query = NULL;
+    const bson_t *found = NULL;
+    bson_t *document = NULL;
     bson_error_t error;
-    const bson_t *document;
-    bson_iter_t iter;
-    bson_iter_t inner_iter;
-    char buf[OGS_KEY_LEN];
-    char *utf8 = NULL;
-    uint32_t length = 0;
 
-    ogs_assert(supi);
-    ogs_assert(auth_info);
-
-    query = ogs_dbi_subscriber_query(supi);
-    if (!query)
-        return OGS_ERROR;
+    ogs_assert(query);
 
 #if MONGOC_CHECK_VERSION(1, 5, 0)
     cursor = mongoc_collection_find_with_opts(
@@ -60,15 +53,83 @@ int ogs_dbi_auth_info(char *supi, ogs_dbi_auth_info_t *auth_info)
             MONGOC_QUERY_NONE, 0, 0, 0, query, NULL, NULL);
 #endif
 
-    if (!mongoc_cursor_next(cursor, &document)) {
-        ogs_info("[%s] Cannot find IMSI in DB", supi);
-
-        rv = OGS_ERROR;
-        goto out;
+    while (!document && mongoc_cursor_next(cursor, &found)) {
+        if (!ogs_dbi_file_subscriber_find_by_document(found))
+            document = bson_copy(found);
     }
 
-    if (mongoc_cursor_error(cursor, &error)) {
+    if (!document && mongoc_cursor_error(cursor, &error))
         ogs_error("Cursor Failure: %s", error.message);
+
+    mongoc_cursor_destroy(cursor);
+    bson_destroy(query);
+
+    return document;
+}
+
+bson_t *ogs_dbi_subscriber_find(const char *supi)
+{
+    ogs_dbi_file_subscriber_t *subscriber = NULL;
+    bson_t *query = NULL;
+
+    ogs_assert(supi);
+
+    subscriber = ogs_dbi_file_subscriber_find(supi);
+    if (subscriber)
+        return bson_copy(subscriber->document);
+
+    /* MongoDB is not used without db_uri */
+    if (!ogs_mongoc()->collection.subscriber)
+        return NULL;
+
+    query = ogs_dbi_subscriber_query(supi);
+    if (!query) {
+        ogs_error("Invalid SUPI");
+        return NULL;
+    }
+
+    return mongodb_find_one(query);
+}
+
+bson_t *ogs_dbi_subscriber_find_by_imsi_or_msisdn(
+        const char *imsi_or_msisdn_bcd)
+{
+    ogs_dbi_file_subscriber_t *subscriber = NULL;
+
+    ogs_assert(imsi_or_msisdn_bcd);
+
+    subscriber = ogs_dbi_file_subscriber_find_by_imsi_or_msisdn(
+            imsi_or_msisdn_bcd);
+    if (subscriber)
+        return bson_copy(subscriber->document);
+
+    /* MongoDB is not used without db_uri */
+    if (!ogs_mongoc()->collection.subscriber)
+        return NULL;
+
+    return mongodb_find_one(BCON_NEW("$or",
+            "[",
+                "{", "imsi", BCON_UTF8(imsi_or_msisdn_bcd), "}",
+                "{", "msisdn", BCON_UTF8(imsi_or_msisdn_bcd), "}",
+            "]"));
+}
+
+int ogs_dbi_auth_info(char *supi, ogs_dbi_auth_info_t *auth_info)
+{
+    int rv = OGS_OK;
+    bson_t *document = NULL;
+    bson_iter_t iter;
+    bson_iter_t inner_iter;
+    char buf[OGS_KEY_LEN];
+    char *utf8 = NULL;
+    uint32_t length = 0;
+
+    ogs_assert(supi);
+    ogs_assert(auth_info);
+
+    document = ogs_dbi_subscriber_find(supi);
+    if (!document) {
+        ogs_info("[%s] Cannot find subscriber", supi);
 
         rv = OGS_ERROR;
         goto out;
@@ -118,8 +179,7 @@ int ogs_dbi_auth_info(char *supi, ogs_dbi_auth_info_t *auth_info)
     }
 
 out:
-    if (query) bson_destroy(query);
-    if (cursor) mongoc_cursor_destroy(cursor);
+    if (document) bson_destroy(document);
 
     return rv;
 }
@@ -127,11 +187,21 @@ out:
 int ogs_dbi_update_sqn(char *supi, uint64_t sqn)
 {
     int rv = OGS_OK;
+    ogs_dbi_file_subscriber_t *subscriber = NULL;
     bson_t *query = NULL;
     bson_t *update = NULL;
     bson_error_t error;
 
     ogs_assert(supi);
+
+    subscriber = ogs_dbi_file_subscriber_find(supi);
+    if (subscriber)
+        return ogs_dbi_file_subscriber_update_sqn(subscriber, sqn);
+
+    if (!ogs_mongoc()->collection.subscriber) {
+        ogs_error("[%s] Cannot find subscriber", supi);
+        return OGS_ERROR;
+    }
 
     query = ogs_dbi_subscriber_query(supi);
     if (!query)
@@ -158,11 +228,23 @@ int ogs_dbi_update_sqn(char *supi, uint64_t sqn)
 int ogs_dbi_update_imeisv(char *supi, char *imeisv)
 {
     int rv = OGS_OK;
+    ogs_dbi_file_subscriber_t *subscriber = NULL;
     bson_t *query = NULL;
     bson_t *update = NULL;
     bson_error_t error;
 
     ogs_assert(supi);
+
+    /* No NF reads the IMEISV back, so do not keep it for a subscriber in
+     * subscriber_file. In MongoDB, it is there for the operator. */
+    subscriber = ogs_dbi_file_subscriber_find(supi);
+    if (subscriber)
+        return OGS_OK;
+
+    if (!ogs_mongoc()->collection.subscriber) {
+        ogs_error("[%s] Cannot find subscriber", supi);
+        return OGS_ERROR;
+    }
 
     query = ogs_dbi_subscriber_query(supi);
     if (!query)
@@ -191,11 +273,22 @@ int ogs_dbi_update_mme(char *supi, char *mme_host, char *mme_realm,
     bool purge_flag)
 {
     int rv = OGS_OK;
+    ogs_dbi_file_subscriber_t *subscriber = NULL;
     bson_t *query = NULL;
     bson_t *update = NULL;
     bson_error_t error;
 
     ogs_assert(supi);
+
+    subscriber = ogs_dbi_file_subscriber_find(supi);
+    if (subscriber)
+        return ogs_dbi_file_subscriber_update_mme(
+                subscriber, mme_host, mme_realm, purge_flag);
+
+    if (!ogs_mongoc()->collection.subscriber) {
+        ogs_error("[%s] Cannot find subscriber", supi);
+        return OGS_ERROR;
+    }
 
     query = ogs_dbi_subscriber_query(supi);
     if (!query)
@@ -227,12 +320,22 @@ int ogs_dbi_update_mme(char *supi, char *mme_host, char *mme_realm,
 int ogs_dbi_increment_sqn(char *supi)
 {
     int rv = OGS_OK;
+    ogs_dbi_file_subscriber_t *subscriber = NULL;
     bson_t *query = NULL;
     bson_t *update = NULL;
     bson_error_t error;
     uint64_t max_sqn = OGS_MAX_SQN;
 
     ogs_assert(supi);
+
+    subscriber = ogs_dbi_file_subscriber_find(supi);
+    if (subscriber)
+        return ogs_dbi_file_subscriber_increment_sqn(subscriber);
+
+    if (!ogs_mongoc()->collection.subscriber) {
+        ogs_error("[%s] Cannot find subscriber", supi);
+        return OGS_ERROR;
+    }
 
     query = ogs_dbi_subscriber_query(supi);
     if (!query)
@@ -274,10 +377,7 @@ int ogs_dbi_subscription_data(char *supi,
         ogs_subscription_data_t *subscription_data)
 {
     int rv = OGS_OK;
-    mongoc_cursor_t *cursor = NULL;
-    bson_t *query = NULL;
-    bson_error_t error;
-    const bson_t *document;
+    bson_t *document = NULL;
     bson_iter_t iter;
     bson_iter_t child1_iter, child2_iter, child3_iter;
     bson_iter_t child4_iter, child5_iter, child6_iter;
@@ -289,27 +389,9 @@ int ogs_dbi_subscription_data(char *supi,
 
     memset(subscription_data, 0, sizeof(*subscription_data));
 
-    query = ogs_dbi_subscriber_query(supi);
-    if (!query)
-        return OGS_ERROR;
-
-#if MONGOC_CHECK_VERSION(1, 5, 0)
-    cursor = mongoc_collection_find_with_opts(
-            ogs_mongoc()->collection.subscriber, query, NULL, NULL);
-#else
-    cursor = mongoc_collection_find(ogs_mongoc()->collection.subscriber,
-            MONGOC_QUERY_NONE, 0, 0, 0, query, NULL, NULL);
-#endif
-
-    if (!mongoc_cursor_next(cursor, &document)) {
-        ogs_warn("[%s] Cannot find IMSI in DB", supi);
-
-        rv = OGS_ERROR;
-        goto out;
-    }
-
-    if (mongoc_cursor_error(cursor, &error)) {
-        ogs_error("Cursor Failure: %s", error.message);
+    document = ogs_dbi_subscriber_find(supi);
+    if (!document) {
+        ogs_warn("[%s] Cannot find subscriber", supi);
 
         rv = OGS_ERROR;
         goto out;
@@ -821,8 +903,7 @@ int ogs_dbi_subscription_data(char *supi,
     }
 
 out:
-    if (query) bson_destroy(query);
-    if (cursor) mongoc_cursor_destroy(cursor);
+    if (document) bson_destroy(document);
 
     return rv;
 }

@@ -19,9 +19,11 @@ libdbi_sources = files('''
     ogs-dbi.h
 
     ogs-mongoc.h
+    subscriber-file.h
     eir.h
 
     ogs-mongoc.c
+    subscriber-file.c
     subscription.c
     session.c
     ims.c
@@ -54,7 +56,7 @@ libdbi = library('ogsdbi',
     version : libogslib_version,
     c_args : libdbi_c_args,
     include_directories : [libdbi_inc, libinc],
-    dependencies : [libproto_dep, libmongoc_dep],
+    dependencies : [libapp_dep, libmongoc_dep],
     install : true)
 
 libdbi_dep = declare_dependency(

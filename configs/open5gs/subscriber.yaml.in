@@ -1,0 +1,261 @@
+subscriber:
+  - supi: 999700000000001
+    security:
+      k: 465B5CE8B199B49FAA5F0A2EE238A6BC
+      opc: E8ED289DEBA952E4283B54E88E6183CA
+      amf: 8000
+      sqn: 0
+    ambr:
+      downlink:
+        value: 1
+        unit: 3
+      uplink:
+        value: 1
+        unit: 3
+    slice:
+      - sst: 1
+        default_indicator: true
+        session:
+          - name: internet
+            type: 3
+            ambr:
+              downlink:
+                value: 1
+                unit: 3
+              uplink:
+                value: 1
+                unit: 3
+            qos:
+              index: 9
+              arp:
+                priority_level: 8
+                pre_emption_vulnerability: 1
+                pre_emption_capability: 1
+
+################################################################################
+# Subscriber file for the HSS (EPC) and UDR (5GC)
+################################################################################
+#
+# The HSS and UDR can share this file. Neither reads it by default. To use it,
+# set subscriber_file at the top level of hss.yaml and udr.yaml:
+#
+#   subscriber_file: @sysconfdir@/open5gs/subscriber.yaml
+#
+# The HSS or UDR does not start if the file is missing or invalid, or if it has
+# an unknown key. Write a single YAML document. Anything after a "---" line is
+# not read.
+#
+# The file has the secret keys of the subscribers. Let only the user that runs
+# the HSS and UDR read it.
+#
+################################################################################
+# Lookup order
+################################################################################
+#
+#   1. The subscriber in this file with the same SUPI
+#   2. MongoDB, if there is none and db_uri is set
+#
+# If a subscriber is in both, only this file is used. The WebUI shows and
+# changes only the subscribers in MongoDB. To use this file without MongoDB,
+# remove db_uri from hss.yaml and udr.yaml.
+#
+################################################################################
+# Values that change at runtime
+################################################################################
+#
+# The HSS and UDR keep the SQN in memory and do not write it to this file. The
+# HSS also keeps the serving MME. After a restart, the SQN starts again from
+# the value in this file. If the USIM has a higher SQN, the UE asks for a
+# resynchronization at its next authentication.
+#
+# The HSS and UDR do not share the SQN. If a UE moves between EPC and 5GC, it
+# can need a resynchronization each time.
+#
+################################################################################
+# subscriber
+################################################################################
+#
+# Required:
+#
+#   supi                      : IMSI without "imsi-". Used only once.
+#   security.k                : 32 hexadecimal digits
+#   security.opc or op        : 32 hexadecimal digits. Set only one of them.
+#   security.amf              : 4 hexadecimal digits
+#   ambr                      : UE-AMBR
+#   slice                     : 1 to 8 slices. At least one must have
+#                               default_indicator set to true. The UDR uses all
+#                               slices. The HSS uses only the first one.
+#   slice.sst                 : 1, 2, 3, 4
+#   slice.session             : 1 to 4 sessions
+#   session.name              : DNN in the UDR, APN in the HSS
+#   session.type              : 1: IPv4, 2: IPv6, 3: IPv4v6
+#   session.ambr              : Session-AMBR in the UDR, APN-AMBR in the HSS
+#   qos.index                 : 5QI in the UDR, QCI in the HSS
+#                               1, 2, 3, 4, 65, 66, 67, 75, 71, 72, 73, 74,
+#                               76, 5, 6, 7, 8, 9, 69, 70, 79, 80, 82, 83, 84,
+#                               85, 86
+#   arp.priority_level        : 1 to 15
+#   pre_emption_vulnerability : 1: Disabled, 2: Enabled
+#   pre_emption_capability    : 1: Disabled, 2: Enabled
+#   unit                      : 0: bps, 1: Kbps, 2: Mbps, 3: Gbps, 4: Tbps
+#
+# Optional:
+#
+#   security.sqn                : First SQN, in decimal (default: 0)
+#   msisdn                      : Up to 2 MSISDNs
+#   slice.sd                    : 6 hexadecimal digits
+#   session.ue                  : Static IP address of the UE
+#   session.smf                 : IP address of the SMF (PGW-C)
+#   session.lbo_roaming_allowed : true or false (default: false)
+#   session.ipv4_framed_routes  : Up to 8 prefixes, such as 10.45.33.0/24
+#   session.ipv6_framed_routes  : Up to 8 prefixes
+#   session.pcc_rule            : Up to 8 PCC rules. See below.
+#
+# Optional, and used only by the HSS (3GPP TS 29.272):
+#
+#   access_restriction_data     : Bit mask (default: 32)
+#   subscriber_status           : (default: 0)
+#   operator_determined_barring : (default: 0)
+#   network_access_mode         : (default: 0)
+#   subscribed_rau_tau_timer    : Minutes (default: 12)
+#
+################################################################################
+# pcc_rule
+################################################################################
+#
+#   qos.index, qos.arp : Required. The same as in the session.
+#   qos.mbr, qos.gbr   : Set both for a GBR 5QI or QCI
+#   flow               : Up to 15 flows
+#   flow.direction     : 1: Downlink, 2: Uplink, 3: Bidirectional
+#   flow.description   : IPFilterRule from the network to the UE, for all
+#                        directions. "assigned" is the address of the UE.
+#
+# The HSS and UDR do not use PCC rules. The PCF and PCRF do not read this file
+# yet. They read PCC rules from their policy or from MongoDB.
+#
+################################################################################
+# ifc: Initial Filter Criteria of IMS (3GPP TS 29.228), up to 20
+################################################################################
+#
+#   priority                      : 0 is the highest priority
+#   trigger_point.condition_type_cnf
+#                                 : 0: ORed groups of ANDed triggers
+#                                   1: ANDed groups of ORed triggers
+#   trigger_point.spt             : 1 to 20 triggers. Each one has exactly one
+#                                   of method, session_case, sip_header,
+#                                   sdp_line and request_uri. The HSS does not
+#                                   send sdp_line to the S-CSCF yet.
+#   spt.condition_negated         : 0 or 1 (default: 0)
+#   spt.group                     : Group number (default: 0)
+#   spt.session_case              : 0: Originating, 1: Terminating registered,
+#                                   2: Terminating unregistered,
+#                                   3: Originating unregistered,
+#                                   4: Originating CDIV
+#   application_server            : server_name is required
+#   application_server.default_handling
+#                                 : 0: Session continued (default),
+#                                   1: Session terminated
+#   application_server.include_register_request
+#   application_server.include_register_response
+#                                 : true or false (default: false)
+#
+#  o Subscriber with all optional keys
+#  subscriber:
+#    - supi: 001010000000001
+#      security:
+#        k: 465B5CE8B199B49FAA5F0A2EE238A6BC
+#        op: 11111111111111111111111111111111
+#        amf: 8000
+#        sqn: 0
+#      msisdn:
+#        - 821012345678
+#      ambr:
+#        downlink:
+#          value: 1
+#          unit: 3
+#        uplink:
+#          value: 1
+#          unit: 3
+#      slice:
+#        - sst: 1
+#          sd: 000001
+#          default_indicator: true
+#          session:
+#            - name: internet
+#              type: 3
+#              ambr:
+#                downlink:
+#                  value: 1
+#                  unit: 3
+#                uplink:
+#                  value: 1
+#                  unit: 3
+#              qos:
+#                index: 9
+#                arp:
+#                  priority_level: 8
+#                  pre_emption_vulnerability: 1
+#                  pre_emption_capability: 1
+#              ue:
+#                ipv4: 10.45.0.5
+#                ipv6: 2001:db8:cafe::5
+#              smf:
+#                ipv4: 127.0.0.4
+#              ipv4_framed_routes:
+#                - 10.45.33.0/24
+#              ipv6_framed_routes:
+#                - 2001:db8:face::/48
+#              pcc_rule:
+#                - qos:
+#                    index: 1
+#                    arp:
+#                      priority_level: 2
+#                      pre_emption_vulnerability: 2
+#                      pre_emption_capability: 2
+#                    mbr:
+#                      downlink:
+#                        value: 82
+#                        unit: 1
+#                      uplink:
+#                        value: 82
+#                        unit: 1
+#                    gbr:
+#                      downlink:
+#                        value: 82
+#                        unit: 1
+#                      uplink:
+#                        value: 82
+#                        unit: 1
+#                  flow:
+#                    - direction: 1
+#                      description: permit out icmp from any to assigned
+#                    - direction: 2
+#                      description: permit out icmp from any to assigned
+#              lbo_roaming_allowed: false
+#      ifc:
+#        - priority: 0
+#          trigger_point:
+#            condition_type_cnf: 1
+#            spt:
+#              - condition_negated: 0
+#                group: 0
+#                method: INVITE
+#              - condition_negated: 0
+#                group: 1
+#                session_case: 0
+#              - group: 2
+#                sip_header:
+#                  header: Content-Type
+#                  content: application/sdp
+#              - group: 3
+#                request_uri: sip:example.org
+#          application_server:
+#            server_name: sip:as.example.org:5060
+#            default_handling: 0
+#            include_register_request: false
+#            include_register_response: false
+#      access_restriction_data: 32
+#      subscriber_status: 0
+#      operator_determined_barring: 0
+#      network_access_mode: 0
+#      subscribed_rau_tau_timer: 12

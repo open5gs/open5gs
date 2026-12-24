@@ -44,8 +44,22 @@ int udr_initialize(void)
     rv = udr_context_parse_config();
     if (rv != OGS_OK) return rv;
 
-    rv = ogs_dbi_init(ogs_app()->db_uri);
-    if (rv != OGS_OK) return rv;
+    if (!ogs_app()->subscriber_file && !ogs_app()->db_uri) {
+        ogs_error("No subscribers: set subscriber_file or db_uri in '%s'",
+                ogs_app()->file);
+        return OGS_ERROR;
+    }
+
+    rv = ogs_dbi_subscriber_file_init();
+    if (rv != OGS_OK) {
+        ogs_error("ogs_dbi_subscriber_file_init() failed");
+        return rv;
+    }
+
+    if (ogs_app()->db_uri) {
+        rv = ogs_dbi_init(ogs_app()->db_uri);
+        if (rv != OGS_OK) return rv;
+    }
 
     rv = udr_sbi_open();
     if (rv != OGS_OK) return rv;
@@ -68,7 +82,9 @@ void udr_terminate(void)
 
     udr_sbi_close();
 
-    ogs_dbi_final();
+    if (ogs_app()->db_uri)
+        ogs_dbi_final();
+    ogs_dbi_subscriber_file_final();
 
     udr_context_final();
     ogs_sbi_context_final();

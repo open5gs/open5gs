@@ -3,5 +3,6 @@ usr/lib/*/libfd*.so*
 usr/lib/*/freeDiameter/*.fdx
 usr/lib/*/lib*prom*.so*
 configs/open5gs/policy.yaml /etc/open5gs
+configs/open5gs/subscriber.yaml /etc/open5gs
 configs/open5gs/tls/ca.crt /etc/open5gs/tls
 configs/logrotate/open5gs /etc/logrotate.d

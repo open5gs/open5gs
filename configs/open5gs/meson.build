@@ -37,6 +37,7 @@ open5gs_conf = '''
     udr.yaml
     pcf.yaml
     policy.yaml
+    subscriber.yaml
     nssf.yaml
     bsf.yaml
     eir.yaml

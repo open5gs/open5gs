@@ -24,11 +24,7 @@ int ogs_dbi_session_data(
         ogs_session_data_t *session_data)
 {
     int rv = OGS_OK;
-    mongoc_cursor_t *cursor = NULL;
-    bson_t *query = NULL;
-    bson_t *opts = NULL;
-    bson_error_t error;
-    const bson_t *document;
+    bson_t *document = NULL;
     bson_iter_t iter;
     bson_iter_t child1_iter, child2_iter, child3_iter, child4_iter, child5_iter;
     bson_iter_t child6_iter, child7_iter, child8_iter, child9_iter;
@@ -42,27 +38,9 @@ int ogs_dbi_session_data(
     ogs_assert(dnn);
     ogs_assert(session_data);
 
-    query = ogs_dbi_subscriber_query(supi);
-    if (!query)
-        return OGS_ERROR;
-
-#if MONGOC_CHECK_VERSION(1, 5, 0)
-    cursor = mongoc_collection_find_with_opts(
-            ogs_mongoc()->collection.subscriber, query, NULL, NULL);
-#else
-    cursor = mongoc_collection_find(ogs_mongoc()->collection.subscriber,
-            MONGOC_QUERY_NONE, 0, 0, 0, query, NULL, NULL);
-#endif
-
-    if (!mongoc_cursor_next(cursor, &document)) {
-        ogs_warn("[%s] Cannot find IMSI in DB", supi);
-
-        rv = OGS_ERROR;
-        goto out;
-    }
-
-    if (mongoc_cursor_error(cursor, &error)) {
-        ogs_error("Cursor Failure: %s", error.message);
+    document = ogs_dbi_subscriber_find(supi);
+    if (!document) {
+        ogs_warn("[%s] Cannot find subscriber", supi);
 
         rv = OGS_ERROR;
         goto out;
@@ -140,7 +118,7 @@ int ogs_dbi_session_data(
 
 done:
     if (found == false) {
-        ogs_error("Cannot find SUPI[%s] S_NSSAI[SST:%d SD:0x%x] DNN[%s] in DB",
+        ogs_error("Cannot find SUPI[%s] S_NSSAI[SST:%d SD:0x%x] DNN[%s]",
                 supi,
                 s_nssai ? s_nssai->sst : 0,
                 s_nssai ? s_nssai->sd.v : 0,
@@ -609,9 +587,7 @@ done:
     }
 
 out:
-    if (query) bson_destroy(query);
-    if (opts) bson_destroy(opts);
-    if (cursor) mongoc_cursor_destroy(cursor);
+    if (document) bson_destroy(document);
 
     return rv;
 }

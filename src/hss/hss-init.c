@@ -53,8 +53,22 @@ int hss_initialize(void)
 
     ogs_metrics_context_open(ogs_metrics_self());
 
-    rv = ogs_dbi_init(ogs_app()->db_uri);
-    if (rv != OGS_OK) return rv;
+    if (!ogs_app()->subscriber_file && !ogs_app()->db_uri) {
+        ogs_error("No subscribers: set subscriber_file or db_uri in '%s'",
+                ogs_app()->file);
+        return OGS_ERROR;
+    }
+
+    rv = ogs_dbi_subscriber_file_init();
+    if (rv != OGS_OK) {
+        ogs_error("ogs_dbi_subscriber_file_init() failed");
+        return rv;
+    }
+
+    if (ogs_app()->db_uri) {
+        rv = ogs_dbi_init(ogs_app()->db_uri);
+        if (rv != OGS_OK) return rv;
+    }
 
     rv = hss_fd_init();
     if (rv != OGS_OK) return OGS_ERROR;
@@ -77,7 +91,9 @@ void hss_terminate(void)
 
     hss_fd_final();
 
-    ogs_dbi_final();
+    if (ogs_app()->db_uri)
+        ogs_dbi_final();
+    ogs_dbi_subscriber_file_final();
     hss_context_final();
     hss_event_final();
     hss_metrics_final();

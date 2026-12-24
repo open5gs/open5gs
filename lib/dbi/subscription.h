@@ -40,6 +40,13 @@ typedef struct ogs_dbi_auth_info_s {
 
 bson_t *ogs_dbi_subscriber_query(const char *supi);
 
+/* Look in subscriber_file first, and then in MongoDB if db_uri is set. The
+ * caller frees the document with bson_destroy(). Return NULL if there is no
+ * such subscriber. */
+bson_t *ogs_dbi_subscriber_find(const char *supi);
+bson_t *ogs_dbi_subscriber_find_by_imsi_or_msisdn(
+        const char *imsi_or_msisdn_bcd);
+
 int ogs_dbi_auth_info(char *supi, ogs_dbi_auth_info_t *auth_info);
 int ogs_dbi_update_sqn(char *supi, uint64_t sqn);
 int ogs_dbi_increment_sqn(char *supi);

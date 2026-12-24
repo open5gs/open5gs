@@ -26,6 +26,7 @@ extern int __ogs_nas_domain;
 extern int __ogs_gtp_domain;
 extern int __ogs_sbi_domain;
 extern int __ogs_app_domain;
+extern int __ogs_dbi_domain;
 extern int __ogs_diam_domain;
 extern int __ogs_pfcp_domain;
 extern int __nrf_log_domain;
@@ -39,6 +40,7 @@ void ogs_sbi_message_final(void);
 
 abts_suite *test_proto_message(abts_suite *suite);
 abts_suite *test_dbi_subscriber(abts_suite *suite);
+abts_suite *test_dbi_subscriber_file(abts_suite *suite);
 abts_suite *test_s1ap_message(abts_suite *suite);
 abts_suite *test_nas_message(abts_suite *suite);
 abts_suite *test_gtp_message(abts_suite *suite);
@@ -73,6 +75,7 @@ const struct testlist {
 } alltests[] = {
     {test_proto_message},
     {test_dbi_subscriber},
+    {test_dbi_subscriber_file},
     {test_s1ap_message},
     {test_nas_message},
     {test_gtp_message},
@@ -160,6 +163,7 @@ int main(int argc, const char *const argv[])
     ogs_log_install_domain(&__ogs_gtp_domain, "gtp", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_sbi_domain, "sbi", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_app_domain, "app", OGS_LOG_ERROR);
+    ogs_log_install_domain(&__ogs_dbi_domain, "dbi", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_diam_domain, "diam", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_pfcp_domain, "pfcp", OGS_LOG_ERROR);
     ogs_log_install_domain(&__nrf_log_domain, "nrf", OGS_LOG_ERROR);
