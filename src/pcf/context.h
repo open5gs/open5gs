@@ -20,7 +20,7 @@
 #ifndef PCF_CONTEXT_H
 #define PCF_CONTEXT_H
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-crypt.h"
 #include "ogs-sbi.h"
 #include "ogs-dbi.h"

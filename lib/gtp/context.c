@@ -35,7 +35,7 @@ void ogs_gtp_context_init(int num_of_gtpu_resource)
 
     ogs_log_install_domain(&__ogs_gtp_domain, "gtp", ogs_core()->log.level);
 
-    ogs_pool_init(&pool, ogs_app()->pool.gtp_node);
+    ogs_pool_init(&pool, ogs_runtime()->pool.gtp_node);
     ogs_pool_init(&ogs_gtpu_resource_pool, num_of_gtpu_resource);
 
     context_initialized = 1;
@@ -79,7 +79,7 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = ogs_gtp_context_prepare();
@@ -93,7 +93,7 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, local)) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t local_iter;
             ogs_yaml_iter_recurse(&root_iter, &local_iter);
             while (ogs_yaml_iter_next(&local_iter)) {
@@ -211,11 +211,11 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                             return OGS_ERROR;
                                         }
                                     } else if (!strcmp(server_key, "option")) {
-                                        rv = ogs_app_parse_sockopt_config(
+                                        rv = ogs_config_parse_sockopt(
                                                 &server_iter, &option);
                                         if (rv != OGS_OK) {
-                                            ogs_error("ogs_app_parse_sockopt_"
-                                                    "config() failed");
+                                            ogs_error("ogs_config_parse_"
+                                                    "sockopt() failed");
                                             return rv;
                                         }
                                         is_option = true;
@@ -446,11 +446,11 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                             return OGS_ERROR;
                                         }
                                     } else if (!strcmp(server_key, "option")) {
-                                        rv = ogs_app_parse_sockopt_config(
+                                        rv = ogs_config_parse_sockopt(
                                                 &server_iter, &option);
                                         if (rv != OGS_OK) {
-                                            ogs_error("ogs_app_parse_sockopt_"
-                                                    "config() failed");
+                                            ogs_error("ogs_config_parse_"
+                                                    "sockopt() failed");
                                             return rv;
                                         }
                                         is_option = true;

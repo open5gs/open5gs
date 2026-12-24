@@ -103,7 +103,8 @@ static ogs_session_data_t *parse_rv(abts_case *tc, const char *yaml,
     ogs_dbi_policy_t *policy = NULL;
     ogs_dbi_policy_slice_t *slice = NULL;
     ogs_dbi_policy_session_t *session = NULL;
-    ogs_log_level_e app_level = ogs_log_get_domain_level(__ogs_app_domain);
+    ogs_log_level_e config_level =
+        ogs_log_get_domain_level(__ogs_config_domain);
     ogs_log_level_e dbi_level = ogs_log_get_domain_level(__ogs_dbi_domain);
     int rv;
 
@@ -123,11 +124,11 @@ static ogs_session_data_t *parse_rv(abts_case *tc, const char *yaml,
 
     /* Silence only the errors that a rejected policy is expected to log */
     if (expected != OGS_OK) {
-        ogs_log_set_domain_level(__ogs_app_domain, OGS_LOG_NONE);
+        ogs_log_set_domain_level(__ogs_config_domain, OGS_LOG_NONE);
         ogs_log_set_domain_level(__ogs_dbi_domain, OGS_LOG_NONE);
     }
     rv = ogs_dbi_parse_pcrf_policy_conf(&iter);
-    ogs_log_set_domain_level(__ogs_app_domain, app_level);
+    ogs_log_set_domain_level(__ogs_config_domain, config_level);
     ogs_log_set_domain_level(__ogs_dbi_domain, dbi_level);
     ABTS_INT_EQUAL(tc, expected, rv);
     if (rv != OGS_OK)
@@ -167,7 +168,7 @@ static char *rules_yaml(int num_of_rule, int num_of_flow)
                 "              index: 5\n"
                 "              " FULL_ARP "\n");
         if (i == 0 && num_of_flow) {
-            yaml = ogs_mstrcatf(yaml, "        flow:\n");
+            yaml = ogs_mstrcatf(yaml, "            flow:\n");
             for (j = 0; j < num_of_flow; j++)
                 yaml = ogs_mstrcatf(yaml,
                         "              - direction: 2\n"

@@ -1192,7 +1192,7 @@ static void handle_validity_time(
 
     if (!subscription_data->t_validity) {
         subscription_data->t_validity =
-            ogs_timer_add(ogs_app()->timer_mgr,
+            ogs_timer_add(ogs_runtime()->timer_mgr,
                 ogs_timer_subscription_validity,
                 OGS_UINT_TO_POINTER(subscription_data->pool_id));
         ogs_assert(subscription_data->t_validity);
@@ -1208,7 +1208,7 @@ static void handle_validity_time(
 
     if (!subscription_data->t_patch) {
         subscription_data->t_patch =
-            ogs_timer_add(ogs_app()->timer_mgr,
+            ogs_timer_add(ogs_runtime()->timer_mgr,
                 ogs_timer_subscription_patch,
                 OGS_UINT_TO_POINTER(subscription_data->pool_id));
         ogs_assert(subscription_data->t_patch);

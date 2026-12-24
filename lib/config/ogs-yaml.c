@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "ogs-app.h"
+#include "ogs-config.h"
 
 int ogs_yaml_load_file(const char *path, yaml_document_t **new_document)
 {
@@ -256,7 +256,7 @@ static const char *iter_file(const ogs_yaml_iter_t *iter)
     if (iter->file)
         return iter->file;
 
-    return ogs_app()->file ? ogs_app()->file : "configuration";
+    return ogs_config()->file ? ogs_config()->file : "configuration";
 }
 
 /* Report the location without exposing configuration values. The caller

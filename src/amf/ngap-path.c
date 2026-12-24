@@ -115,7 +115,7 @@ int ngap_delayed_send_to_ran_ue(
         e = amf_event_new(AMF_EVENT_NGAP_TIMER);
         ogs_assert(e);
         e->timer = ogs_timer_add(
-                ogs_app()->timer_mgr, amf_timer_ng_delayed_send, e);
+                ogs_runtime()->timer_mgr, amf_timer_ng_delayed_send, e);
         ogs_assert(e->timer);
         e->pkbuf = pkbuf;
         e->ran_ue_id = ran_ue->id;
@@ -298,7 +298,7 @@ int ngap_send_to_nas(ran_ue_t *ran_ue,
         e->nas.type = security_header_type.type;
         e->nas.mac_failed = mac_failed;
         e->pkbuf = nasbuf;
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ngap_send_to_nas() failed:%d", (int)rv);
             ogs_pkbuf_free(e->pkbuf);

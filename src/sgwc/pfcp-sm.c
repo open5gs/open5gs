@@ -35,7 +35,7 @@ void sgwc_pfcp_state_initial(ogs_fsm_t *s, sgwc_event_t *e)
     node = e->pfcp_node;
     ogs_assert(node);
 
-    node->t_no_heartbeat = ogs_timer_add(ogs_app()->timer_mgr,
+    node->t_no_heartbeat = ogs_timer_add(ogs_runtime()->timer_mgr,
             sgwc_timer_pfcp_no_heartbeat, node);
     ogs_assert(node->t_no_heartbeat);
 
@@ -491,7 +491,7 @@ static void node_timeout(ogs_pfcp_xact_t *xact, void *data)
         e = sgwc_event_new(SGWC_EVT_SXA_NO_HEARTBEAT);
         e->pfcp_node = data;
 
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
             sgwc_event_free(e);

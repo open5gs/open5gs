@@ -17,47 +17,23 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#if !defined(OGS_APP_INSIDE) && !defined(OGS_APP_COMPILATION)
+#if !defined(OGS_RUNTIME_INSIDE) && !defined(OGS_RUNTIME_COMPILATION)
 #error "This header cannot be included directly."
 #endif
 
-#ifndef OGS_APP_CONTEXT_H
-#define OGS_APP_CONTEXT_H
+#ifndef OGS_RUNTIME_CONTEXT_H
+#define OGS_RUNTIME_CONTEXT_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef struct ogs_app_context_s {
+typedef struct ogs_runtime_context_s {
     const char *version;
-
-    const char *file;
-    void *document;
-
-    const char *db_uri;
-
-    /* Paths of optional files, or NULL. The NFs that use a file read it. */
-    const char *subscriber_file;
-    const char *policy_file;
-
-    struct {
-        ogs_log_ts_e timestamp;
-    } logger_default;
-
-    struct {
-        const char *file;
-        const char *level;
-        const char *domain;
-        ogs_log_ts_e timestamp;
-    } logger;
 
     ogs_queue_t *queue;
     ogs_timer_mgr_t *timer_mgr;
     ogs_pollset_t *pollset;
-
-    struct {
-        int udp_port;
-    } usrsctp;
 
     struct {
         uint64_t gtpu;
@@ -86,21 +62,19 @@ typedef struct ogs_app_context_s {
         uint64_t impu;
     } pool;
 
-    struct metrics {
-        uint64_t max_specs;
-    } metrics;
+} ogs_runtime_context_t;
 
-    int config_section_id;
+int ogs_runtime_context_init(void);
+void ogs_runtime_context_final(void);
 
-} ogs_app_context_t;
+ogs_runtime_context_t *ogs_runtime(void);
 
-int ogs_app_context_init(void);
-void ogs_app_context_final(void);
-
-ogs_app_context_t *ogs_app(void);
+/* Set the sizes in ogs_runtime()->pool from ogs_global_conf()->max.
+ * Call this once, after the configuration file is read. */
+void ogs_runtime_pool_init(void);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* OGS_APP_CONTEXT_H */
+#endif /* OGS_RUNTIME_CONTEXT_H */

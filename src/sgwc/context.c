@@ -49,15 +49,15 @@ void sgwc_context_init(void)
 
     ogs_log_install_domain(&__sgwc_log_domain, "sgwc", ogs_core()->log.level);
 
-    ogs_pool_init(&sgwc_bearer_pool, ogs_app()->pool.bearer);
-    ogs_pool_init(&sgwc_tunnel_pool, ogs_app()->pool.tunnel);
+    ogs_pool_init(&sgwc_bearer_pool, ogs_runtime()->pool.bearer);
+    ogs_pool_init(&sgwc_tunnel_pool, ogs_runtime()->pool.tunnel);
 
     ogs_pool_init(&sgwc_ue_pool, ogs_global_conf()->max.ue);
     ogs_pool_init(&sgwc_s11_teid_pool, ogs_global_conf()->max.ue);
     ogs_pool_random_id_generate(&sgwc_s11_teid_pool, OGS_MAX_POOL_ID);
 
-    ogs_pool_init(&sgwc_sess_pool, ogs_app()->pool.sess);
-    ogs_pool_init(&sgwc_sxa_seid_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&sgwc_sess_pool, ogs_runtime()->pool.sess);
+    ogs_pool_init(&sgwc_sxa_seid_pool, ogs_runtime()->pool.sess);
     ogs_pool_random_id_generate(&sgwc_sxa_seid_pool, OGS_MAX_POOL_ID);
 
     self.imsi_ue_hash = ogs_hash_make();
@@ -114,7 +114,7 @@ static int sgwc_context_validation(void)
 {
     if (ogs_list_empty(&ogs_gtp_self()->gtpc_list) &&
         ogs_list_empty(&ogs_gtp_self()->gtpc_list6)) {
-        ogs_error("No sgwc.gtpc in '%s'", ogs_app()->file);
+        ogs_error("No sgwc.gtpc in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
     return OGS_OK;
@@ -126,7 +126,7 @@ int sgwc_context_parse_config(void)
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = sgwc_context_prepare();
@@ -347,7 +347,7 @@ sgwc_sess_t *sgwc_sess_add(sgwc_ue_t *sgwc_ue, char *apn)
     ogs_pool_id_calloc(&sgwc_sess_pool, &sess);
     if (!sess) {
         ogs_error("Maximum number of session[%lld] reached",
-                    (long long)ogs_app()->pool.sess);
+                    (long long)ogs_runtime()->pool.sess);
         return NULL;
     }
 

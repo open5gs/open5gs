@@ -69,7 +69,7 @@ static void pfcp_node_fsm_init(ogs_pfcp_node_t *node, bool try_to_associate)
     e.pfcp_node = node;
 
     if (try_to_associate == true) {
-        node->t_association = ogs_timer_add(ogs_app()->timer_mgr,
+        node->t_association = ogs_timer_add(ogs_runtime()->timer_mgr,
                 smf_timer_pfcp_association, node);
         ogs_assert(node->t_association);
     }
@@ -211,7 +211,7 @@ static void pfcp_recv_cb(short when, ogs_socket_t fd, void *data)
     e->pkbuf = pkbuf;
     e->pfcp_message = message;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         if (rv != OGS_DONE)
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
@@ -236,7 +236,7 @@ int smf_pfcp_open(void)
         sock = ogs_pfcp_server(node);
         if (!sock) return OGS_ERROR;
 
-        node->poll = ogs_pollset_add(ogs_app()->pollset,
+        node->poll = ogs_pollset_add(ogs_runtime()->pollset,
                 OGS_POLLIN, sock->fd, pfcp_recv_cb, sock);
         ogs_assert(node->poll);
     }
@@ -244,7 +244,7 @@ int smf_pfcp_open(void)
         sock = ogs_pfcp_server(node);
         if (!sock) return OGS_ERROR;
 
-        node->poll = ogs_pollset_add(ogs_app()->pollset,
+        node->poll = ogs_pollset_add(ogs_runtime()->pollset,
                 OGS_POLLIN, sock->fd, pfcp_recv_cb, sock);
         ogs_assert(node->poll);
     }
@@ -314,7 +314,7 @@ static void sess_5gc_timeout(ogs_pfcp_xact_t *xact, void *data)
         e->h.timer_id = SMF_TIMER_PFCP_NO_ESTABLISHMENT_RESPONSE;
         e->pfcp_node = sess->pfcp_node;
 
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             if (rv != OGS_DONE)
                 ogs_error("ogs_queue_push() failed:%d", (int)rv);
@@ -386,7 +386,7 @@ static void sess_5gc_timeout(ogs_pfcp_xact_t *xact, void *data)
         e->pfcp_node = sess->pfcp_node;
         e->release.trigger = trigger;
 
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             if (rv != OGS_DONE)
                 ogs_error("ogs_queue_push() failed:%d", (int)rv);
@@ -483,7 +483,7 @@ static void sess_epc_timeout(ogs_pfcp_xact_t *xact, void *data)
         e->pfcp_node = sess->pfcp_node;
         e->gtp_xact_id = xact->assoc_xact_id;
 
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             if (rv != OGS_DONE)
                 ogs_error("ogs_queue_push() failed:%d", (int)rv);

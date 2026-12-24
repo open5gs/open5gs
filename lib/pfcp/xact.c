@@ -18,7 +18,7 @@
  */
 
 #include "ogs-pfcp.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 #define PFCP_MIN_XACT_ID             1
 #define PFCP_MAX_XACT_ID             0x800000
@@ -51,7 +51,7 @@ int ogs_pfcp_xact_init(void)
 {
     ogs_assert(ogs_pfcp_xact_initialized == 0);
 
-    ogs_pool_init(&pool, ogs_app()->pool.xact);
+    ogs_pool_init(&pool, ogs_runtime()->pool.xact);
 
     g_xact_id = 0;
 
@@ -79,7 +79,7 @@ ogs_pfcp_xact_t *ogs_pfcp_xact_local_create(ogs_pfcp_node_t *node,
     ogs_pool_id_calloc(&pool, &xact);
     if (!xact) {
         ogs_error("Maximum number of xact[%lld] reached",
-                    (long long)ogs_app()->pool.xact);
+                    (long long)ogs_runtime()->pool.xact);
         return NULL;
     }
     xact->index = ogs_pool_index(&pool, xact);
@@ -95,11 +95,11 @@ ogs_pfcp_xact_t *ogs_pfcp_xact_local_create(ogs_pfcp_node_t *node,
             &xact->node->local_list : &xact->node->remote_list, xact);
 
     xact->tm_response = ogs_timer_add(
-            ogs_app()->timer_mgr, response_timeout,
+            ogs_runtime()->timer_mgr, response_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_response) {
         ogs_error("Maximum number of xact->tm_response[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_pfcp_xact_delete(xact);
         return NULL;
     }
@@ -107,11 +107,11 @@ ogs_pfcp_xact_t *ogs_pfcp_xact_local_create(ogs_pfcp_node_t *node,
         ogs_local_conf()->time.message.pfcp.n1_response_rcount;
 
     xact->tm_holding = ogs_timer_add(
-            ogs_app()->timer_mgr, holding_timeout,
+            ogs_runtime()->timer_mgr, holding_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_holding) {
         ogs_error("Maximum number of xact->tm_holding[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_pfcp_xact_delete(xact);
         return NULL;
     }
@@ -119,11 +119,11 @@ ogs_pfcp_xact_t *ogs_pfcp_xact_local_create(ogs_pfcp_node_t *node,
         ogs_local_conf()->time.message.pfcp.n1_holding_rcount;
 
     xact->tm_delayed_commit = ogs_timer_add(
-            ogs_app()->timer_mgr, delayed_commit_timeout,
+            ogs_runtime()->timer_mgr, delayed_commit_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_delayed_commit) {
         ogs_error("Maximum number of xact->tm_delayed_commit[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_pfcp_xact_delete(xact);
         return NULL;
     }
@@ -148,7 +148,7 @@ static ogs_pfcp_xact_t *ogs_pfcp_xact_remote_create(
     ogs_pool_id_calloc(&pool, &xact);
     if (!xact) {
         ogs_error("Maximum number of xact[%lld] reached",
-                    (long long)ogs_app()->pool.xact);
+                    (long long)ogs_runtime()->pool.xact);
         return NULL;
     }
     xact->index = ogs_pool_index(&pool, xact);
@@ -162,11 +162,11 @@ static ogs_pfcp_xact_t *ogs_pfcp_xact_remote_create(
             &xact->node->local_list : &xact->node->remote_list, xact);
 
     xact->tm_response = ogs_timer_add(
-            ogs_app()->timer_mgr, response_timeout,
+            ogs_runtime()->timer_mgr, response_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_response) {
         ogs_error("Maximum number of xact->tm_response[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_pfcp_xact_delete(xact);
         return NULL;
     }
@@ -174,11 +174,11 @@ static ogs_pfcp_xact_t *ogs_pfcp_xact_remote_create(
         ogs_local_conf()->time.message.pfcp.n1_response_rcount;
 
     xact->tm_holding = ogs_timer_add(
-            ogs_app()->timer_mgr, holding_timeout,
+            ogs_runtime()->timer_mgr, holding_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_holding) {
         ogs_error("Maximum number of xact->tm_holding[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_pfcp_xact_delete(xact);
         return NULL;
     }
@@ -186,11 +186,11 @@ static ogs_pfcp_xact_t *ogs_pfcp_xact_remote_create(
         ogs_local_conf()->time.message.pfcp.n1_holding_rcount;
 
     xact->tm_delayed_commit = ogs_timer_add(
-            ogs_app()->timer_mgr, delayed_commit_timeout,
+            ogs_runtime()->timer_mgr, delayed_commit_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_delayed_commit) {
         ogs_error("Maximum number of xact->tm_delayed_commit[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_pfcp_xact_delete(xact);
         return NULL;
     }

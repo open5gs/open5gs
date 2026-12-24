@@ -66,11 +66,11 @@ libpfcp = library('ogspfcp',
     version : libogslib_version,
     c_args : '-DOGS_PFCP_COMPILATION',
     include_directories : [libpfcp_inc, libinc],
-    dependencies : libgtp_dep,
+    dependencies : [libgtp_dep, libruntime_dep],
     install_rpath : libdir,
     install : true)
 
 libpfcp_dep = declare_dependency(
     link_with : libpfcp,
     include_directories : [libpfcp_inc, libinc],
-    dependencies : libgtp_dep)
+    dependencies : [libgtp_dep, libruntime_dep])

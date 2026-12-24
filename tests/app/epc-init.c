@@ -103,11 +103,11 @@ void test_epc_init(void)
     ogs_log_install_domain(&__ogs_nas_domain, "nas", OGS_LOG_ERROR);
     ogs_log_install_domain(&__ogs_gtp_domain, "gtp", OGS_LOG_ERROR);
 
-    ogs_sctp_init(ogs_app()->usrsctp.udp_port);
+    ogs_sctp_init(ogs_config()->usrsctp.udp_port);
 
     /* The tests add their subscribers to MongoDB */
-    ogs_assert(ogs_app()->db_uri);
-    ogs_assert(ogs_dbi_mongodb_init(ogs_app()->db_uri) == OGS_OK);
+    ogs_assert(ogs_config()->db_uri);
+    ogs_assert(ogs_dbi_mongodb_init(ogs_config()->db_uri) == OGS_OK);
 }
 
 void test_epc_final(void)

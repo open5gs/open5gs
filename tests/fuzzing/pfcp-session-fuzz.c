@@ -14,7 +14,7 @@
 #include <string.h>
 
 #include "fuzzing.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-pfcp.h"
 
 #define kMinInputLength 5
@@ -31,11 +31,11 @@ static void init_once(void)
     initialize();
     ogs_log_install_domain(&__ogs_pfcp_domain, "pfcp", OGS_LOG_NONE);
     ogs_log_install_domain(&__ogs_tlv_domain, "tlv", OGS_LOG_NONE);
-    ogs_app_context_init();
-    ogs_app()->timer_mgr = ogs_timer_mgr_create(64);
-    ogs_app()->pool.nf = 8;
-    ogs_app()->pool.sess = 4;
-    ogs_app()->pool.xact = 32;
+    ogs_runtime_context_init();
+    ogs_runtime()->timer_mgr = ogs_timer_mgr_create(64);
+    ogs_runtime()->pool.nf = 8;
+    ogs_runtime()->pool.sess = 4;
+    ogs_runtime()->pool.xact = 32;
     /* Production loads these from YAML. Zero durations abort in ogs_timer_start. */
     ogs_local_conf()->time.message.duration = ogs_time_from_sec(4);
     ogs_local_conf()->time.message.pfcp.n1_response_rcount = 3;

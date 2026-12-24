@@ -84,7 +84,7 @@ static int eir_context_validation(void)
                 !self.diam_config->cnf_addr) {
             ogs_error("Incomplete eir.freeDiameter in '%s': "
                     "identity, realm and listen_on are required",
-                    ogs_app()->file);
+                    ogs_config()->file);
             return OGS_ERROR;
         }
         self.s13_enabled = true;
@@ -94,7 +94,7 @@ static int eir_context_validation(void)
      * is final here */
     if (!self.s13_enabled && ogs_sbi_server_first() == NULL) {
         ogs_error("Neither eir.sbi nor eir.freeDiameter in '%s': "
-                "the EIR would serve nothing", ogs_app()->file);
+                "the EIR would serve nothing", ogs_config()->file);
         return OGS_ERROR;
     }
 
@@ -108,7 +108,7 @@ int eir_context_parse_config(void)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = eir_context_prepare();
@@ -122,7 +122,7 @@ int eir_context_parse_config(void)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, "eir")) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t eir_iter;
             ogs_yaml_iter_recurse(&root_iter, &eir_iter);
             while (ogs_yaml_iter_next(&eir_iter)) {

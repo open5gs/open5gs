@@ -19,7 +19,7 @@
  */
 
 #include "ogs-gtp.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 typedef enum {
     GTP_XACT_UNKNOWN_STAGE,
@@ -53,7 +53,7 @@ int ogs_gtp_xact_init(void)
 {
     ogs_assert(ogs_gtp_xact_initialized == 0);
 
-    ogs_pool_init(&pool, ogs_app()->pool.xact);
+    ogs_pool_init(&pool, ogs_runtime()->pool.xact);
 
     g_xact_id = 0;
 
@@ -85,7 +85,7 @@ ogs_gtp_xact_t *ogs_gtp1_xact_local_create(ogs_gtp_node_t *gnode,
     ogs_pool_id_calloc(&pool, &xact);
     if (!xact) {
         ogs_error("Maximum number of xact[%lld] reached",
-                    (long long)ogs_app()->pool.xact);
+                    (long long)ogs_runtime()->pool.xact);
         return NULL;
     }
     xact->index = ogs_pool_index(&pool, xact);
@@ -105,11 +105,11 @@ ogs_gtp_xact_t *ogs_gtp1_xact_local_create(ogs_gtp_node_t *gnode,
      * message (for which a response has been defined) is sent." */
     if (hdesc->type != OGS_GTP1_RAN_INFORMATION_RELAY_TYPE) {
         xact->tm_response = ogs_timer_add(
-                ogs_app()->timer_mgr, response_timeout,
+                ogs_runtime()->timer_mgr, response_timeout,
                 OGS_UINT_TO_POINTER(xact->id));
         if (!xact->tm_response) {
             ogs_error("Maximum number of xact->tm_response[%lld] reached",
-                        (long long)ogs_app()->pool.timer);
+                        (long long)ogs_runtime()->pool.timer);
             ogs_gtp_xact_delete(xact);
             return NULL;
         }
@@ -118,11 +118,11 @@ ogs_gtp_xact_t *ogs_gtp1_xact_local_create(ogs_gtp_node_t *gnode,
     }
 
     xact->tm_holding = ogs_timer_add(
-            ogs_app()->timer_mgr, holding_timeout,
+            ogs_runtime()->timer_mgr, holding_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_holding) {
         ogs_error("Maximum number of xact->tm_holding[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_gtp_xact_delete(xact);
         return NULL;
     }
@@ -157,7 +157,7 @@ ogs_gtp_xact_t *ogs_gtp_xact_local_create(ogs_gtp_node_t *gnode,
     ogs_pool_id_calloc(&pool, &xact);
     if (!xact) {
         ogs_error("Maximum number of xact[%lld] reached",
-                    (long long)ogs_app()->pool.xact);
+                    (long long)ogs_runtime()->pool.xact);
         return NULL;
     }
     xact->index = ogs_pool_index(&pool, xact);
@@ -179,11 +179,11 @@ ogs_gtp_xact_t *ogs_gtp_xact_local_create(ogs_gtp_node_t *gnode,
     ogs_list_add(&xact->gnode->local_list, xact);
 
     xact->tm_response = ogs_timer_add(
-            ogs_app()->timer_mgr, response_timeout,
+            ogs_runtime()->timer_mgr, response_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_response) {
         ogs_error("Maximum number of xact->tm_response[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_gtp_xact_delete(xact);
         return NULL;
     }
@@ -191,21 +191,21 @@ ogs_gtp_xact_t *ogs_gtp_xact_local_create(ogs_gtp_node_t *gnode,
         ogs_local_conf()->time.message.gtp.n3_response_rcount,
 
     xact->tm_holding = ogs_timer_add(
-            ogs_app()->timer_mgr, holding_timeout,
+            ogs_runtime()->timer_mgr, holding_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_holding) {
         ogs_error("Maximum number of xact->tm_holding[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_gtp_xact_delete(xact);
         return NULL;
     }
     xact->holding_rcount = ogs_local_conf()->time.message.gtp.n3_holding_rcount,
 
-    xact->tm_peer = ogs_timer_add(ogs_app()->timer_mgr, peer_timeout,
+    xact->tm_peer = ogs_timer_add(ogs_runtime()->timer_mgr, peer_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_peer) {
         ogs_error("Maximum number of xact->tm_peer[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_gtp_xact_delete(xact);
         return NULL;
     }
@@ -235,7 +235,7 @@ static ogs_gtp_xact_t *ogs_gtp_xact_remote_create(ogs_gtp_node_t *gnode, uint8_t
     ogs_pool_id_calloc(&pool, &xact);
     if (!xact) {
         ogs_error("Maximum number of xact[%lld] reached",
-                    (long long)ogs_app()->pool.xact);
+                    (long long)ogs_runtime()->pool.xact);
         return NULL;
     }
     xact->index = ogs_pool_index(&pool, xact);
@@ -250,11 +250,11 @@ static ogs_gtp_xact_t *ogs_gtp_xact_remote_create(ogs_gtp_node_t *gnode, uint8_t
     ogs_list_add(&xact->gnode->remote_list, xact);
 
     xact->tm_response = ogs_timer_add(
-            ogs_app()->timer_mgr, response_timeout,
+            ogs_runtime()->timer_mgr, response_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_response) {
         ogs_error("Maximum number of xact->tm_response[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_gtp_xact_delete(xact);
         return NULL;
     }
@@ -262,21 +262,21 @@ static ogs_gtp_xact_t *ogs_gtp_xact_remote_create(ogs_gtp_node_t *gnode, uint8_t
         ogs_local_conf()->time.message.gtp.n3_response_rcount,
 
     xact->tm_holding = ogs_timer_add(
-            ogs_app()->timer_mgr, holding_timeout,
+            ogs_runtime()->timer_mgr, holding_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_holding) {
         ogs_error("Maximum number of xact->tm_holding[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_gtp_xact_delete(xact);
         return NULL;
     }
     xact->holding_rcount = ogs_local_conf()->time.message.gtp.n3_holding_rcount,
 
-    xact->tm_peer = ogs_timer_add(ogs_app()->timer_mgr, peer_timeout,
+    xact->tm_peer = ogs_timer_add(ogs_runtime()->timer_mgr, peer_timeout,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->tm_peer) {
         ogs_error("Maximum number of xact->tm_peer[%lld] reached",
-                    (long long)ogs_app()->pool.timer);
+                    (long long)ogs_runtime()->pool.timer);
         ogs_gtp_xact_delete(xact);
         return NULL;
     }

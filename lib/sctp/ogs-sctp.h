@@ -20,7 +20,7 @@
 #ifndef OGS_SCTP_H
 #define OGS_SCTP_H
 
-#include "app/ogs-app.h"
+#include "runtime/ogs-runtime.h"
 
 #include "sctp/sctp-config.h"
 

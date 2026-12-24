@@ -47,7 +47,7 @@ static char *config_sbi_uri(const char *nf)
     unsigned long number = OGS_SBI_HTTP_PORT;
     int rv;
 
-    ogs_yaml_iter_init(&node, ogs_app()->document);
+    ogs_yaml_iter_init(&node, ogs_config()->document);
     if (config_member(&node, nf, &node) != OGS_OK) {
         ogs_error("Cannot read %s in EIR test config", nf);
         return NULL;

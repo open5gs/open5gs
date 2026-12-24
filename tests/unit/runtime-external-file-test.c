@@ -19,11 +19,11 @@
 
 #include <unistd.h>
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-dbi.h"
 #include "core/abts.h"
 
-#define PATH_TEMPLATE "/tmp/open5gs-app-unit-XXXXXX"
+#define PATH_TEMPLATE "/tmp/open5gs-runtime-unit-XXXXXX"
 
 /*
  * subscriber_file and policy_file in the main configuration file name
@@ -94,13 +94,13 @@ static bool write_file(char *path, const char *content)
 /* Start with the configuration file, as a daemon does */
 static int app_start(char *config_path, bool expect_ok)
 {
-    const char *argv[] = { "app-unit", "-c", config_path, NULL };
+    const char *argv[] = { "runtime-unit", "-c", config_path, NULL };
     int rv;
 
     /* Silence only the errors that a rejected file is expected to log */
     ogs_core()->log.level = expect_ok ? OGS_LOG_ERROR : OGS_LOG_NONE;
 
-    rv = ogs_app_initialize(NULL, NULL, argv);
+    rv = ogs_runtime_initialize(NULL, NULL, argv);
     if (rv == OGS_OK) {
         ogs_log_install_domain(
                 &__ogs_dbi_domain, "dbi", ogs_core()->log.level);
@@ -114,14 +114,14 @@ static void app_stop(int rv)
 {
     if (rv == OGS_OK) {
         ogs_dbi_policy_final();
-        ogs_app_terminate();
+        ogs_runtime_terminate();
         return;
     }
 
-    /* A rejected file stops ogs_app_initialize() before it creates the
-     * default packet buffer pool, so ogs_app_terminate() cannot be used. */
-    ogs_app_config_final();
-    ogs_app_context_final();
+    /* A rejected file stops ogs_runtime_initialize() before it creates the
+     * default packet buffer pool, so ogs_runtime_terminate() cannot be used. */
+    ogs_runtime_context_final();
+    ogs_config_final();
     ogs_core_terminate();
 }
 
@@ -129,9 +129,9 @@ static void app_stop(int rv)
 static int read_external_file(const char *key)
 {
     if (!strcmp(key, "subscriber_file"))
-        return ogs_dbi_subscriber_file_init(ogs_app()->subscriber_file);
+        return ogs_dbi_subscriber_file_init(ogs_config()->subscriber_file);
 
-    return ogs_dbi_parse_policy_file(ogs_app()->policy_file);
+    return ogs_dbi_parse_policy_file(ogs_config()->policy_file);
 }
 
 static void external_file_test(abts_case *tc, void *data)
@@ -229,8 +229,8 @@ static void no_external_file_test(abts_case *tc, void *data)
     if (config_written) {
         rv = app_start(config_path, true);
         ABTS_INT_EQUAL(tc, OGS_OK, rv);
-        ABTS_PTR_EQUAL(tc, NULL, ogs_app()->subscriber_file);
-        ABTS_PTR_EQUAL(tc, NULL, ogs_app()->policy_file);
+        ABTS_PTR_EQUAL(tc, NULL, ogs_config()->subscriber_file);
+        ABTS_PTR_EQUAL(tc, NULL, ogs_config()->policy_file);
 
         ABTS_INT_EQUAL(tc, OGS_OK, read_external_file("subscriber_file"));
         ABTS_INT_EQUAL(tc, OGS_OK, read_external_file("policy_file"));
@@ -315,7 +315,7 @@ static char policy_path[sizeof(PATH_TEMPLATE)];
 static bool start_with_policy_file(
         abts_case *tc, const char *content, bool expect_ok)
 {
-    static char config_path[sizeof(PATH_TEMPLATE)]; /* ogs_app()->file */
+    static char config_path[sizeof(PATH_TEMPLATE)]; /* ogs_config()->file */
     char config[256];
     bool written;
     int rv = OGS_ERROR;
@@ -569,7 +569,7 @@ static void qos_profiles_conflict_test(abts_case *tc, void *data)
     stop_with_policy_file();
 }
 
-abts_suite *test_app_external_file(abts_suite *suite)
+abts_suite *test_runtime_external_file(abts_suite *suite)
 {
     static const char *const invalid_paths[] = {
         "subscriber_file:\n",

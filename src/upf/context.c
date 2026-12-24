@@ -47,8 +47,8 @@ void upf_context_init(void)
     ogs_pfcp_self()->up_function_features_len = 4;
 
     ogs_list_init(&self.sess_list);
-    ogs_pool_init(&upf_sess_pool, ogs_app()->pool.sess);
-    ogs_pool_init(&upf_n4_seid_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&upf_sess_pool, ogs_runtime()->pool.sess);
+    ogs_pool_init(&upf_n4_seid_pool, ogs_runtime()->pool.sess);
     ogs_pool_random_id_generate(&upf_n4_seid_pool, OGS_MAX_POOL_ID);
 
     self.upf_n4_seid_hash = ogs_hash_make();
@@ -128,11 +128,11 @@ static int upf_context_prepare(void)
 static int upf_context_validation(void)
 {
     if (ogs_list_first(&ogs_gtp_self()->gtpu_list) == NULL) {
-        ogs_error("No upf.gtpu.address in '%s'", ogs_app()->file);
+        ogs_error("No upf.gtpu.address in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
     if (ogs_list_first(&ogs_pfcp_self()->subnet_list) == NULL) {
-        ogs_error("No upf.session.subnet: in '%s'", ogs_app()->file);
+        ogs_error("No upf.session.subnet: in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
     return OGS_OK;
@@ -145,7 +145,7 @@ int upf_context_parse_config(void)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = upf_context_prepare();
@@ -159,7 +159,7 @@ int upf_context_parse_config(void)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, "upf")) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t upf_iter;
             ogs_yaml_iter_recurse(&root_iter, &upf_iter);
             while (ogs_yaml_iter_next(&upf_iter)) {
@@ -962,7 +962,7 @@ static void upf_sess_urr_acc_validity_time_setup(upf_sess_t *sess, ogs_pfcp_urr_
             urr->id, urr->quota_validity_time);
     urr_acc->reporting_enabled = true;
     if (!urr_acc->t_validity_time)
-        urr_acc->t_validity_time = ogs_timer_add(ogs_app()->timer_mgr,
+        urr_acc->t_validity_time = ogs_timer_add(ogs_runtime()->timer_mgr,
                                         upf_sess_urr_acc_timers_cb, urr);
     ogs_timer_start(urr_acc->t_validity_time,
             ogs_time_from_sec(urr->quota_validity_time));
@@ -979,7 +979,7 @@ static void upf_sess_urr_acc_time_quota_setup(upf_sess_t *sess, ogs_pfcp_urr_t *
             urr->id, urr->time_quota);
     urr_acc->reporting_enabled = true;
     if (!urr_acc->t_time_quota)
-        urr_acc->t_time_quota = ogs_timer_add(ogs_app()->timer_mgr,
+        urr_acc->t_time_quota = ogs_timer_add(ogs_runtime()->timer_mgr,
                                         upf_sess_urr_acc_timers_cb, urr);
     ogs_timer_start(urr_acc->t_time_quota, ogs_time_from_sec(urr->time_quota));
 }
@@ -995,7 +995,7 @@ static void upf_sess_urr_acc_time_threshold_setup(upf_sess_t *sess, ogs_pfcp_urr
             urr->id, urr->time_threshold);
     urr_acc->reporting_enabled = true;
     if (!urr_acc->t_time_threshold)
-        urr_acc->t_time_threshold = ogs_timer_add(ogs_app()->timer_mgr,
+        urr_acc->t_time_threshold = ogs_timer_add(ogs_runtime()->timer_mgr,
                                         upf_sess_urr_acc_timers_cb, urr);
     ogs_timer_start(urr_acc->t_time_threshold,
             ogs_time_from_sec(urr->time_threshold));

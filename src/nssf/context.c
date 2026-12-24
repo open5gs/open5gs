@@ -37,8 +37,8 @@ void nssf_context_init(void)
 
     ogs_log_install_domain(&__nssf_log_domain, "nssf", ogs_core()->log.level);
 
-    ogs_pool_init(&nssf_nsi_pool, ogs_app()->pool.nf);
-    ogs_pool_init(&nssf_home_pool, ogs_app()->pool.nf);
+    ogs_pool_init(&nssf_nsi_pool, ogs_runtime()->pool.nf);
+    ogs_pool_init(&nssf_home_pool, ogs_runtime()->pool.nf);
 
     context_initialized = 1;
 }
@@ -69,7 +69,7 @@ static int nssf_context_prepare(void)
 static int nssf_context_validation(void)
 {
     if (ogs_list_first(&self.nsi_list) == NULL) {
-        ogs_error("No nssf.nsi in '%s'", ogs_app()->file);
+        ogs_error("No nssf.nsi in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
@@ -83,7 +83,7 @@ int nssf_context_parse_config(void)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = nssf_context_prepare();
@@ -97,7 +97,7 @@ int nssf_context_parse_config(void)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, "nssf")) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t nssf_iter;
             ogs_yaml_iter_recurse(&root_iter, &nssf_iter);
             while (ogs_yaml_iter_next(&nssf_iter)) {

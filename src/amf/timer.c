@@ -112,7 +112,7 @@ void amf_timer_ng_delayed_send(void *data)
 
     e->h.timer_id = AMF_TIMER_NG_DELAYED_SEND;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         if (rv != OGS_DONE)
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
@@ -135,7 +135,7 @@ static void gmm_timer_event_send(
     e->h.timer_id = timer_id;
     e->amf_ue_id = OGS_POINTER_TO_UINT(data);
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         if (rv != OGS_DONE)
             ogs_error("ogs_queue_push() failed:%d in %s",
@@ -182,7 +182,7 @@ void amf_timer_ng_holding_timer_expire(void *data)
     e->h.timer_id = AMF_TIMER_NG_HOLDING;
     e->ran_ue_id = OGS_POINTER_TO_UINT(data);
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         if (rv != OGS_DONE)
             ogs_error("ogs_queue_push() failed:%d", (int)rv);

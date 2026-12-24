@@ -200,7 +200,7 @@ static void test_sess_add_cause(abts_case *tc, void *data)
             upf_sess_add_by_message(&message, &created, &cause));
     ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT, cause);
 
-    /* Fill the pool (ogs_app()->pool.sess = 8) */
+    /* Fill the pool (ogs_runtime()->pool.sess = 8) */
     for (n = 0; n < (int)OGS_ARRAY_SIZE(sess); n++) {
         set_cp_f_seid(req, buf, 0x02, n + 1, sizeof(buf));
         sess[n] = upf_sess_add_by_message(&message, &created, &cause);
@@ -232,12 +232,12 @@ abts_suite *test_upf_context(abts_suite *suite)
     ogs_log_level_e pfcp_level = ogs_log_get_domain_level(__ogs_pfcp_domain);
     ogs_log_level_e upf_level = ogs_log_get_domain_level(__upf_log_domain);
 
-    ogs_app_context_init();
-    ogs_app()->metrics.max_specs = 512;
+    ogs_runtime_context_init();
+    ogs_config()->metrics.max_specs = 512;
     upf_metrics_init();
-    ogs_app()->pool.nf = 8;
-    ogs_app()->pool.sess = 8;
-    ogs_app()->timer_mgr = ogs_timer_mgr_create(16);
+    ogs_runtime()->pool.nf = 8;
+    ogs_runtime()->pool.sess = 8;
+    ogs_runtime()->timer_mgr = ogs_timer_mgr_create(16);
     ogs_pfcp_context_init();
     ogs_log_set_domain_level(__ogs_pfcp_domain, pfcp_level);
     upf_context_init();
@@ -254,10 +254,10 @@ abts_suite *test_upf_context(abts_suite *suite)
 
     upf_context_final();
     ogs_pfcp_context_final();
-    ogs_timer_mgr_destroy(ogs_app()->timer_mgr);
-    ogs_app()->timer_mgr = NULL;
+    ogs_timer_mgr_destroy(ogs_runtime()->timer_mgr);
+    ogs_runtime()->timer_mgr = NULL;
     upf_metrics_final();
-    ogs_app_context_final();
+    ogs_runtime_context_final();
 
     return suite;
 }

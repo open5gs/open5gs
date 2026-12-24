@@ -62,7 +62,7 @@ void amf_context_init(void)
     ogs_pool_init(&amf_gnb_pool, ogs_global_conf()->max.peer*2);
     ogs_pool_init(&amf_ue_pool, ogs_global_conf()->max.ue);
     ogs_pool_init(&ran_ue_pool, ogs_global_conf()->max.ue);
-    ogs_pool_init(&amf_sess_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&amf_sess_pool, ogs_runtime()->pool.sess);
     /* Increase size of TMSI pool (#1827) */
     ogs_pool_init(&m_tmsi_pool, ogs_global_conf()->max.ue*2);
     /* Keep within the 22 bits mapped by amf_m_tmsi_alloc() */
@@ -136,51 +136,51 @@ static int amf_context_validation(void)
 
     if (ogs_list_first(&self.ngap_list) == NULL &&
         ogs_list_first(&self.ngap_list6) == NULL) {
-        ogs_error("No amf.ngap.address in '%s'", ogs_app()->file);
+        ogs_error("No amf.ngap.address in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.num_of_served_guami == 0) {
-        ogs_error("No amf.guami in '%s'", ogs_app()->file);
+        ogs_error("No amf.guami in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.num_of_served_tai == 0) {
-        ogs_error("No amf.tai in '%s'", ogs_app()->file);
+        ogs_error("No amf.tai in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.num_of_plmn_support == 0) {
-        ogs_error("No amf.plmn_support in '%s'", ogs_app()->file);
+        ogs_error("No amf.plmn_support in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.plmn_support[0].num_of_s_nssai == 0) {
-        ogs_error("No amf.plmn_support.s_nssai in '%s'", ogs_app()->file);
+        ogs_error("No amf.plmn_support.s_nssai in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.served_tai[0].list0.tai[0].num == 0 &&
         self.served_tai[0].list1.tai[0].num == 0 &&
         self.served_tai[0].list2.num == 0) {
-        ogs_error("No amf.tai.plmn_id|tac in '%s'", ogs_app()->file);
+        ogs_error("No amf.tai.plmn_id|tac in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.amf_name == NULL) {
-        ogs_error("No amf.amf_name in '%s'", ogs_app()->file);
+        ogs_error("No amf.amf_name in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.num_of_integrity_order == 0) {
         ogs_error("No amf.security.integrity_order in '%s'",
-                ogs_app()->file);
+                ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.num_of_ciphering_order == 0) {
         ogs_error("No amf.security.ciphering_order in '%s'",
-                ogs_app()->file);
+                ogs_config()->file);
         return OGS_ERROR;
     }
     /* Zero omits T3502; T3512 must be non-zero. */
@@ -188,19 +188,19 @@ static int amf_context_validation(void)
         OGS_OK) {
         ogs_error("Invalid amf.time.t3502.value `%lld` in '%s': "
                 "cannot encode as a NAS timer",
-                (long long)self.time.t3502.value, ogs_app()->file);
+                (long long)self.time.t3502.value, ogs_config()->file);
         return OGS_ERROR;
     }
     if (!self.time.t3512.value) {
         ogs_error("No amf.time.t3512.value in '%s'",
-                ogs_app()->file);
+                ogs_config()->file);
         return OGS_ERROR;
     }
     if (ogs_nas_gprs_timer_3_from_sec(&gprs_timer, self.time.t3512.value) !=
         OGS_OK) {
         ogs_error("Invalid amf.time.t3512.value `%lld` in '%s': "
                 "cannot encode as a NAS timer",
-                (long long)self.time.t3512.value, ogs_app()->file);
+                (long long)self.time.t3512.value, ogs_config()->file);
         return OGS_ERROR;
     }
 
@@ -214,7 +214,7 @@ int amf_context_parse_config(void)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = amf_context_prepare();
@@ -228,7 +228,7 @@ int amf_context_parse_config(void)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, "amf")) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t amf_iter;
             ogs_yaml_iter_recurse(&root_iter, &amf_iter);
             while (ogs_yaml_iter_next(&amf_iter)) {
@@ -355,11 +355,11 @@ int amf_context_parse_config(void)
                                             return OGS_ERROR;
                                         }
                                     } else if (!strcmp(server_key, "option")) {
-                                        rv = ogs_app_parse_sockopt_config(
+                                        rv = ogs_config_parse_sockopt(
                                                 &server_iter, &option);
                                         if (rv != OGS_OK) {
-                                            ogs_error("ogs_app_parse_socket_"
-                                                    "config() failed");
+                                            ogs_error("ogs_config_parse_"
+                                                    "sockopt() failed");
                                             return rv;
                                         }
                                         is_option = true;
@@ -1174,47 +1174,47 @@ int amf_context_parse_config(void)
                             return OGS_ERROR;
                         }
                         if (!strcmp(time_key, "t3502")) {
-                            rv = ogs_app_parse_timer_seconds("amf",
+                            rv = ogs_config_parse_timer_seconds("amf",
                                     &time_iter, &self.time.t3502.value);
                             if (rv != OGS_OK)
                                 return rv;
                         } else if (!strcmp(time_key, "t3512")) {
-                            rv = ogs_app_parse_timer_seconds("amf",
+                            rv = ogs_config_parse_timer_seconds("amf",
                                     &time_iter, &self.time.t3512.value);
                             if (rv != OGS_OK)
                                 return rv;
                         } else if (!strcmp(time_key, "t3513")) {
-                            rv = ogs_app_parse_timer_duration("amf",
+                            rv = ogs_config_parse_timer_duration("amf",
                                     &time_iter,
                                     &amf_timer_cfg(AMF_TIMER_T3513)->duration);
                             if (rv != OGS_OK)
                                 return rv;
                         } else if (!strcmp(time_key, "t3522")) {
-                            rv = ogs_app_parse_timer_duration("amf",
+                            rv = ogs_config_parse_timer_duration("amf",
                                     &time_iter,
                                     &amf_timer_cfg(AMF_TIMER_T3522)->duration);
                             if (rv != OGS_OK)
                                 return rv;
                         } else if (!strcmp(time_key, "t3550")) {
-                            rv = ogs_app_parse_timer_duration("amf",
+                            rv = ogs_config_parse_timer_duration("amf",
                                     &time_iter,
                                     &amf_timer_cfg(AMF_TIMER_T3550)->duration);
                             if (rv != OGS_OK)
                                 return rv;
                         } else if (!strcmp(time_key, "t3555")) {
-                            rv = ogs_app_parse_timer_duration("amf",
+                            rv = ogs_config_parse_timer_duration("amf",
                                     &time_iter,
                                     &amf_timer_cfg(AMF_TIMER_T3555)->duration);
                             if (rv != OGS_OK)
                                 return rv;
                         } else if (!strcmp(time_key, "t3560")) {
-                            rv = ogs_app_parse_timer_duration("amf",
+                            rv = ogs_config_parse_timer_duration("amf",
                                     &time_iter,
                                     &amf_timer_cfg(AMF_TIMER_T3560)->duration);
                             if (rv != OGS_OK)
                                 return rv;
                         } else if (!strcmp(time_key, "t3570")) {
-                            rv = ogs_app_parse_timer_duration("amf",
+                            rv = ogs_config_parse_timer_duration("amf",
                                     &time_iter,
                                     &amf_timer_cfg(AMF_TIMER_T3570)->duration);
                             if (rv != OGS_OK)
@@ -1249,26 +1249,26 @@ int amf_context_parse_config(void)
                             }
                             self.eir.enabled = enabled;
                         } else if (!strcmp(eir_key, "unknown_action")) {
-                            rv = ogs_app_parse_eir_action(&eir_iter,
+                            rv = ogs_config_parse_eir_action(&eir_iter,
                                     eir_key, &self.eir.unknown_action);
                             if (rv != OGS_OK) {
-                                ogs_error("ogs_app_parse_eir_action"
+                                ogs_error("ogs_config_parse_eir_action"
                                         "(unknown_action) failed");
                                 return rv;
                             }
                         } else if (!strcmp(eir_key, "failure_action")) {
-                            rv = ogs_app_parse_eir_action(&eir_iter,
+                            rv = ogs_config_parse_eir_action(&eir_iter,
                                     eir_key, &self.eir.failure_action);
                             if (rv != OGS_OK) {
-                                ogs_error("ogs_app_parse_eir_action"
+                                ogs_error("ogs_config_parse_eir_action"
                                         "(failure_action) failed");
                                 return rv;
                             }
                         } else if (!strcmp(eir_key, "missing_pei_action")) {
-                            rv = ogs_app_parse_eir_action(&eir_iter,
+                            rv = ogs_config_parse_eir_action(&eir_iter,
                                     eir_key, &self.eir.missing_pei_action);
                             if (rv != OGS_OK) {
-                                ogs_error("ogs_app_parse_eir_action"
+                                ogs_error("ogs_config_parse_eir_action"
                                         "(missing_pei_action) failed");
                                 return rv;
                             }
@@ -1464,7 +1464,7 @@ amf_gnb_t *amf_gnb_add(ogs_sock_t *sock, ogs_sockaddr_t *addr)
     gnb->sctp.type = amf_gnb_sock_type(gnb->sctp.sock);
 
     if (gnb->sctp.type == SOCK_STREAM) {
-        gnb->sctp.poll.read = ogs_pollset_add(ogs_app()->pollset,
+        gnb->sctp.poll.read = ogs_pollset_add(ogs_runtime()->pollset,
             OGS_POLLIN, sock->fd, ngap_recv_upcall, sock);
         ogs_assert(gnb->sctp.poll.read);
     }
@@ -1690,7 +1690,7 @@ ran_ue_t *ran_ue_add(amf_gnb_t *gnb, uint64_t ran_ue_ngap_id)
     }
 
     ran_ue->t_ng_holding = ogs_timer_add(
-            ogs_app()->timer_mgr, amf_timer_ng_holding_timer_expire,
+            ogs_runtime()->timer_mgr, amf_timer_ng_holding_timer_expire,
             OGS_UINT_TO_POINTER(ran_ue->id));
     if (!ran_ue->t_ng_holding) {
         ogs_error("ogs_timer_add() failed");
@@ -1960,7 +1960,7 @@ amf_ue_t *amf_ue_add(ran_ue_t *ran_ue)
 
     /* Add All Timers */
     amf_ue->t3513.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, amf_timer_t3513_expire,
+            ogs_runtime()->timer_mgr, amf_timer_t3513_expire,
             OGS_UINT_TO_POINTER(amf_ue->id));
     if (!amf_ue->t3513.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -1969,7 +1969,7 @@ amf_ue_t *amf_ue_add(ran_ue_t *ran_ue)
     }
     amf_ue->t3513.pkbuf = NULL;
     amf_ue->t3522.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, amf_timer_t3522_expire,
+            ogs_runtime()->timer_mgr, amf_timer_t3522_expire,
             OGS_UINT_TO_POINTER(amf_ue->id));
     if (!amf_ue->t3522.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -1978,7 +1978,7 @@ amf_ue_t *amf_ue_add(ran_ue_t *ran_ue)
     }
     amf_ue->t3522.pkbuf = NULL;
     amf_ue->t3550.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, amf_timer_t3550_expire,
+            ogs_runtime()->timer_mgr, amf_timer_t3550_expire,
             OGS_UINT_TO_POINTER(amf_ue->id));
     if (!amf_ue->t3550.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -1987,7 +1987,7 @@ amf_ue_t *amf_ue_add(ran_ue_t *ran_ue)
     }
     amf_ue->t3550.pkbuf = NULL;
     amf_ue->t3555.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, amf_timer_t3555_expire,
+            ogs_runtime()->timer_mgr, amf_timer_t3555_expire,
             OGS_UINT_TO_POINTER(amf_ue->id));
     if (!amf_ue->t3555.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -1996,7 +1996,7 @@ amf_ue_t *amf_ue_add(ran_ue_t *ran_ue)
     }
     amf_ue->t3555.pkbuf = NULL;
     amf_ue->t3560.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, amf_timer_t3560_expire,
+            ogs_runtime()->timer_mgr, amf_timer_t3560_expire,
             OGS_UINT_TO_POINTER(amf_ue->id));
     if (!amf_ue->t3560.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -2005,7 +2005,7 @@ amf_ue_t *amf_ue_add(ran_ue_t *ran_ue)
     }
     amf_ue->t3560.pkbuf = NULL;
     amf_ue->t3570.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, amf_timer_t3570_expire,
+            ogs_runtime()->timer_mgr, amf_timer_t3570_expire,
             OGS_UINT_TO_POINTER(amf_ue->id));
     if (!amf_ue->t3570.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -2014,7 +2014,7 @@ amf_ue_t *amf_ue_add(ran_ue_t *ran_ue)
     }
     amf_ue->t3570.pkbuf = NULL;
     amf_ue->mobile_reachable.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, amf_timer_mobile_reachable_expire,
+            ogs_runtime()->timer_mgr, amf_timer_mobile_reachable_expire,
             OGS_UINT_TO_POINTER(amf_ue->id));
     if (!amf_ue->mobile_reachable.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -2023,7 +2023,7 @@ amf_ue_t *amf_ue_add(ran_ue_t *ran_ue)
     }
     amf_ue->mobile_reachable.pkbuf = NULL;
     amf_ue->implicit_deregistration.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, amf_timer_implicit_deregistration_expire,
+            ogs_runtime()->timer_mgr, amf_timer_implicit_deregistration_expire,
             OGS_UINT_TO_POINTER(amf_ue->id));
     if (!amf_ue->implicit_deregistration.timer) {
         ogs_error("ogs_timer_add() failed");

@@ -43,7 +43,7 @@ void nas_5gs_send_to_gsm(
         e->h.sbi.data = OGS_UINT_TO_POINTER(stream_id);;
     }
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
         ogs_pkbuf_free(e->pkbuf);

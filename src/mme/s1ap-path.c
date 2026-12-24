@@ -114,7 +114,7 @@ int s1ap_delayed_send_to_enb_ue(
         e = mme_event_new(MME_EVENT_S1AP_TIMER);
         ogs_assert(e);
         e->timer = ogs_timer_add(
-                ogs_app()->timer_mgr, mme_timer_s1_delayed_send, e);
+                ogs_runtime()->timer_mgr, mme_timer_s1_delayed_send, e);
         ogs_assert(e->timer);
         e->pkbuf = pkbuf;
         e->enb_ue_id = enb_ue->id;
@@ -147,7 +147,7 @@ int s1ap_send_to_esm(
     e->nas_type = nas_type;
     e->mac_failed = mac_failed;
     e->create_action = create_action;
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
         ogs_pkbuf_free(e->pkbuf);
@@ -318,7 +318,7 @@ int s1ap_send_to_nas(enb_ue_t *enb_ue,
         e->nas_type = security_header_type.type;
         e->mac_failed = mac_failed;
         e->pkbuf = nasbuf;
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("s1ap_send_to_nas() failed:%d", (int)rv);
             ogs_pkbuf_free(e->pkbuf);

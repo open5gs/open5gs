@@ -18,19 +18,19 @@
  */
 
 #include "pcrf-event.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 static OGS_POOL(pool, pcrf_event_t);
 
 void pcrf_event_init(void)
 {
-    ogs_pool_init(&pool, ogs_app()->pool.event);
+    ogs_pool_init(&pool, ogs_runtime()->pool.event);
 }
 
 void pcrf_event_term(void)
 {
-    ogs_queue_term(ogs_app()->queue);
-    ogs_pollset_notify(ogs_app()->pollset);
+    ogs_queue_term(ogs_runtime()->queue);
+    ogs_pollset_notify(ogs_runtime()->pollset);
 }
 
 void pcrf_event_final(void)

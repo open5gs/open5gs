@@ -46,14 +46,14 @@ static void terminate(void)
     ogs_gtp_context_final();
     ogs_gtp_xact_final();
 
-    ogs_app_terminate();
+    ogs_runtime_terminate();
 }
 
 static void initialize(const char *const argv[])
 {
     int rv;
 
-    rv = ogs_app_initialize(NULL, NULL, argv);
+    rv = ogs_runtime_initialize(NULL, NULL, argv);
     ogs_assert(rv == OGS_OK);
 
     ogs_gtp_context_init(OGS_MAX_NUM_OF_GTPU_RESOURCE);
@@ -108,7 +108,7 @@ int parse_config(void)
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = prepare();

@@ -17,29 +17,26 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
-static ogs_app_context_t self;
+static ogs_runtime_context_t self;
 
 static int initialized = 0;
 
-int ogs_app_context_init(void)
+int ogs_runtime_context_init(void)
 {
     ogs_assert(initialized == 0);
 
-    memset(&self, 0, sizeof(ogs_app_context_t));
+    memset(&self, 0, sizeof(ogs_runtime_context_t));
 
     initialized = 1;
 
     return OGS_OK;
 }
 
-void ogs_app_context_final(void)
+void ogs_runtime_context_final(void)
 {
     ogs_assert(initialized == 1);
-
-    if (self.document)
-        ogs_yaml_free_file(self.document);
 
     if (self.pollset)
         ogs_pollset_destroy(self.pollset);
@@ -51,7 +48,7 @@ void ogs_app_context_final(void)
     initialized = 0;
 }
 
-ogs_app_context_t *ogs_app(void)
+ogs_runtime_context_t *ogs_runtime(void)
 {
     return &self;
 }

@@ -22,7 +22,7 @@
 
 #include "ogs-gtp.h"
 #include "ogs-pfcp.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 #include "timer.h"
 #include "sgwu-sm.h"

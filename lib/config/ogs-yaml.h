@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#if !defined(OGS_APP_INSIDE) && !defined(OGS_APP_COMPILATION)
+#if !defined(OGS_CONFIG_INSIDE) && !defined(OGS_CONFIG_COMPILATION)
 #error "This header cannot be included directly."
 #endif
 

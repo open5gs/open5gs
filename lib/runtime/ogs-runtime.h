@@ -17,24 +17,22 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef OGS_APP_H
-#define OGS_APP_H
+#ifndef OGS_RUNTIME_H
+#define OGS_RUNTIME_H
 
-#include "crypt/ogs-crypt.h"
+#include "config/ogs-config.h"
 
-#define OGS_APP_INSIDE
+#define OGS_RUNTIME_INSIDE
 
-extern int __ogs_app_domain;
+extern int __ogs_runtime_domain;
 
-#include "app/ogs-yaml.h"
-#include "app/ogs-context.h"
-#include "app/ogs-config.h"
-#include "app/ogs-init.h"
+#include "runtime/context.h"
+#include "runtime/init.h"
 
-#undef OGS_APP_INSIDE
+#undef OGS_RUNTIME_INSIDE
 
 #undef OGS_LOG_DOMAIN
-#define OGS_LOG_DOMAIN __ogs_app_domain
+#define OGS_LOG_DOMAIN __ogs_runtime_domain
 
 #ifdef __cplusplus
 extern "C" {
@@ -107,4 +105,4 @@ void sepp_terminate(void);
 }
 #endif
 
-#endif /* OGS_APP_H */
+#endif /* OGS_RUNTIME_H */

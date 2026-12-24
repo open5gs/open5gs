@@ -100,9 +100,9 @@ void hss_context_init(void)
     ogs_log_install_domain(&__ogs_dbi_domain, "dbi", ogs_core()->log.level);
     ogs_log_install_domain(&__hss_log_domain, "hss", ogs_core()->log.level);
 
-    ogs_pool_init(&imsi_pool, ogs_app()->pool.impi);
-    ogs_pool_init(&impi_pool, ogs_app()->pool.impi);
-    ogs_pool_init(&impu_pool, ogs_app()->pool.impu);
+    ogs_pool_init(&imsi_pool, ogs_runtime()->pool.impi);
+    ogs_pool_init(&impi_pool, ogs_runtime()->pool.impi);
+    ogs_pool_init(&impu_pool, ogs_runtime()->pool.impu);
 
     self.imsi_hash = ogs_hash_make();
     ogs_assert(self.imsi_hash);
@@ -157,7 +157,7 @@ static int hss_context_validation(void)
         (self.diam_config->cnf_diamid == NULL ||
         self.diam_config->cnf_diamrlm == NULL ||
         self.diam_config->cnf_addr == NULL)) {
-        ogs_error("No hss.freeDiameter in '%s'", ogs_app()->file);
+        ogs_error("No hss.freeDiameter in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
@@ -170,7 +170,7 @@ int hss_context_parse_config(void)
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = hss_context_prepare();

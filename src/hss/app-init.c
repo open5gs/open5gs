@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 int app_initialize(const char *const argv[])
 {

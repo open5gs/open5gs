@@ -20,7 +20,7 @@
 #ifndef SGWC_CONTEXT_H
 #define SGWC_CONTEXT_H
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-gtp.h"
 #include "ogs-pfcp.h"
 

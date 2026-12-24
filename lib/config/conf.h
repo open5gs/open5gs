@@ -17,12 +17,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#if !defined(OGS_APP_INSIDE) && !defined(OGS_APP_COMPILATION)
+#if !defined(OGS_CONFIG_INSIDE) && !defined(OGS_CONFIG_COMPILATION)
 #error "This header cannot be included directly."
 #endif
 
-#ifndef OGS_APP_CONFIG_H
-#define OGS_APP_CONFIG_H
+#ifndef OGS_CONFIG_CONF_H
+#define OGS_CONFIG_CONF_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -100,7 +100,7 @@ typedef struct ogs_global_conf_s {
 
     ogs_pkbuf_config_t pkbuf_config;
 
-} ogs_app_global_conf_t;
+} ogs_global_conf_t;
 
 typedef struct ogs_local_conf_s {
     struct {
@@ -149,31 +149,28 @@ typedef struct ogs_local_conf_s {
     ogs_plmn_id_t serving_plmn_id[OGS_MAX_NUM_OF_PLMN];
     int num_of_serving_plmn_id;
 
-} ogs_app_local_conf_t;
+} ogs_local_conf_t;
 
-int ogs_app_config_init(void);
-void ogs_app_config_final(void);
+ogs_global_conf_t *ogs_global_conf(void);
+ogs_local_conf_t *ogs_local_conf(void);
 
-ogs_app_global_conf_t *ogs_global_conf(void);
-ogs_app_local_conf_t *ogs_local_conf(void);
-
-int ogs_app_count_nf_conf_sections(const char *conf_section);
-int ogs_app_global_conf_prepare(void);
-int ogs_app_parse_global_conf(ogs_yaml_iter_t *parent);
-int ogs_app_parse_local_conf(const char *local);
+int ogs_config_count_nf_conf_sections(const char *conf_section);
+int ogs_config_global_conf_prepare(void);
+int ogs_config_parse_global_conf(ogs_yaml_iter_t *parent);
+int ogs_config_parse_local_conf(const char *local);
 
 /*
  * Parse <local>.time.<name>.duration, a whole decimal number of
  * milliseconds within min_msec..max_msec. On failure, log the reason and
  * leave *duration unchanged.
  */
-int ogs_app_parse_duration_msec(ogs_time_t *duration,
+int ogs_config_parse_duration_msec(ogs_time_t *duration,
         const char *local, const char *name, const char *v,
         uint64_t min_msec, uint64_t max_msec);
 
 /* Parse lowercase allow/reject; a NULL value defaults to allow.
  * Leave the output unchanged on an invalid value. */
-int ogs_app_parse_eir_action(
+int ogs_config_parse_eir_action(
         ogs_yaml_iter_t *iter, const char *key, ogs_eir_action_e *action);
 
 /* Parse <local>.time.<timer>: { value: <non-negative whole seconds> }.
@@ -181,19 +178,19 @@ int ogs_app_parse_eir_action(
  * Store seconds in *seconds; leave the output unchanged on error.
  * Zero is accepted here. Timer-specific zero rules and NAS encoding limits
  * are outside the scope of this parser. */
-int ogs_app_parse_timer_seconds(
+int ogs_config_parse_timer_seconds(
         const char *local, ogs_yaml_iter_t *parent, ogs_time_t *seconds);
 
 /* Parse the same seconds-based configuration for a local timer.
  * Store a positive, poll-safe duration in microseconds; unchanged on error. */
-int ogs_app_parse_timer_duration(
+int ogs_config_parse_timer_duration(
         const char *local, ogs_yaml_iter_t *parent, ogs_time_t *duration);
 
-int ogs_app_parse_sockopt_config(
+int ogs_config_parse_sockopt(
         ogs_yaml_iter_t *parent, ogs_sockopt_t *option);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* OGS_APP_CONFIG_H */
+#endif /* OGS_CONFIG_CONF_H */

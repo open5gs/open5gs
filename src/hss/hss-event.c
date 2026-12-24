@@ -18,19 +18,19 @@
  */
 
 #include "hss-event.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 static OGS_POOL(pool, hss_event_t);
 
 void hss_event_init(void)
 {
-    ogs_pool_init(&pool, ogs_app()->pool.event);
+    ogs_pool_init(&pool, ogs_runtime()->pool.event);
 }
 
 void hss_event_term(void)
 {
-    ogs_queue_term(ogs_app()->queue);
-    ogs_pollset_notify(ogs_app()->pollset);
+    ogs_queue_term(ogs_runtime()->queue);
+    ogs_pollset_notify(ogs_runtime()->pollset);
 }
 
 void hss_event_final(void)

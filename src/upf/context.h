@@ -28,7 +28,7 @@
 
 #include "ogs-gtp.h"
 #include "ogs-pfcp.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 #include "ipfw/ogs-ipfw.h"
 

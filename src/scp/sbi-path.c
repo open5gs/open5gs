@@ -786,7 +786,7 @@ static int request_handler(ogs_sbi_request_t *request, void *data)
     e->h.sbi.request = request;
     e->h.sbi.data = data;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
 

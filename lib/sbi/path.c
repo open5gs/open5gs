@@ -50,14 +50,14 @@ void ogs_sbi_graceful_shutdown(void)
      * application pollset so queued shutdown messages can reach their peers
      * before the termination thread joins this worker and closes SBI.
      */
-    holding = ogs_timer_add(ogs_app()->timer_mgr,
+    holding = ogs_timer_add(ogs_runtime()->timer_mgr,
             shutdown_holding_expired, &expired);
     ogs_assert(holding);
     ogs_timer_start(holding, ogs_time_from_msec(300));
     while (!expired) {
-        ogs_pollset_poll(ogs_app()->pollset,
-                ogs_timer_mgr_next(ogs_app()->timer_mgr));
-        ogs_timer_mgr_expire(ogs_app()->timer_mgr);
+        ogs_pollset_poll(ogs_runtime()->pollset,
+                ogs_timer_mgr_next(ogs_runtime()->timer_mgr));
+        ogs_timer_mgr_expire(ogs_runtime()->timer_mgr);
     }
     ogs_timer_delete(holding);
 }
@@ -76,7 +76,7 @@ int ogs_sbi_server_handler(ogs_sbi_request_t *request, void *data)
     e->sbi.request = request;
     e->sbi.data = data;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         if (rv != OGS_DONE)
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
@@ -108,7 +108,7 @@ int ogs_sbi_client_handler(
     e->sbi.response = response;
     e->sbi.data = data;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         if (rv != OGS_DONE)
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
@@ -278,7 +278,7 @@ static int client_discover_cb(
     e->sbi.response = response;
     e->sbi.data = data;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         if (rv != OGS_DONE)
             ogs_error("ogs_queue_push() failed:%d", (int)rv);

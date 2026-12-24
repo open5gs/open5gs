@@ -36,7 +36,7 @@ void af_context_init(void)
 
     ogs_log_install_domain(&__af_log_domain, "af", ogs_core()->log.level);
 
-    ogs_pool_init(&af_sess_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&af_sess_pool, ogs_runtime()->pool.sess);
 
     self.supi_hash = ogs_hash_make();
     ogs_assert(self.supi_hash);
@@ -91,7 +91,7 @@ int af_context_parse_config(void)
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = af_context_prepare();

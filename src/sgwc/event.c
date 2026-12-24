@@ -24,13 +24,13 @@ static OGS_POOL(pool, sgwc_event_t);
 
 void sgwc_event_init(void)
 {
-    ogs_pool_init(&pool, ogs_app()->pool.event);
+    ogs_pool_init(&pool, ogs_runtime()->pool.event);
 }
 
 void sgwc_event_term(void)
 {
-    ogs_queue_term(ogs_app()->queue);
-    ogs_pollset_notify(ogs_app()->pollset);
+    ogs_queue_term(ogs_runtime()->queue);
+    ogs_pollset_notify(ogs_runtime()->pollset);
 }
 
 void sgwc_event_final(void)

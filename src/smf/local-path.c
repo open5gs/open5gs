@@ -48,7 +48,7 @@ void smf_trigger_session_release(smf_sess_t *sess,
     }
 
     /* Push event to the application queue */
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push failed:%d", rv);
         ogs_event_free(e);

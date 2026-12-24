@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2019 by Sukchan Lee <acetcom@gmail.com>
+ * Copyright (C) 2019-2023 by Sukchan Lee <acetcom@gmail.com>
  *
  * This file is part of Open5GS.
  *
@@ -17,27 +17,22 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#if !defined(OGS_APP_INSIDE) && !defined(OGS_APP_COMPILATION)
-#error "This header cannot be included directly."
-#endif
+#ifndef OGS_CONFIG_H
+#define OGS_CONFIG_H
 
-#ifndef OGS_APP_INIT_H
-#define OGS_APP_INIT_H
+#include "crypt/ogs-crypt.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif /* __cplusplus */
+#define OGS_CONFIG_INSIDE
 
-int ogs_app_initialize(
-        const char *version, const char *default_config,
-        const char *const argv[]);
-void ogs_app_terminate(void);
+extern int __ogs_config_domain;
 
-int ogs_app_config_read(void);
-void ogs_app_setup_log(void);
+#include "config/ogs-yaml.h"
+#include "config/conf.h"
+#include "config/context.h"
 
-#ifdef __cplusplus
-}
-#endif
+#undef OGS_CONFIG_INSIDE
 
-#endif /* OGS_APP_INIT_H */
+#undef OGS_LOG_DOMAIN
+#define OGS_LOG_DOMAIN __ogs_config_domain
+
+#endif /* OGS_CONFIG_H */

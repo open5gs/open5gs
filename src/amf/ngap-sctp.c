@@ -48,7 +48,7 @@ ogs_sock_t *ngap_server(ogs_socknode_t *node)
 #else
     sock = ogs_sctp_server(SOCK_STREAM, node->addr, node->option);
     if (!sock) return NULL;
-    poll = ogs_pollset_add(ogs_app()->pollset,
+    poll = ogs_pollset_add(ogs_runtime()->pollset,
             OGS_POLLIN, sock->fd, lksctp_accept_handler, sock);
     ogs_assert(node);
 

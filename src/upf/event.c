@@ -41,23 +41,23 @@ static OGS_POOL(pool, upf_event_t);
 
 void upf_event_init(void)
 {
-    ogs_pool_init(&pool, ogs_app()->pool.event);
+    ogs_pool_init(&pool, ogs_runtime()->pool.event);
 
 #if defined(HAVE_KQUEUE)
-    ogs_assert(ogs_app()->pollset);
-    ogs_pollset_destroy(ogs_app()->pollset);
+    ogs_assert(ogs_runtime()->pollset);
+    ogs_pollset_destroy(ogs_runtime()->pollset);
 
     pollset_action_setup();
 
-    ogs_app()->pollset = ogs_pollset_create(ogs_app()->pool.socket);
-    ogs_assert(ogs_app()->pollset);
+    ogs_runtime()->pollset = ogs_pollset_create(ogs_runtime()->pool.socket);
+    ogs_assert(ogs_runtime()->pollset);
 #endif
 }
 
 void upf_event_term(void)
 {
-    ogs_queue_term(ogs_app()->queue);
-    ogs_pollset_notify(ogs_app()->pollset);
+    ogs_queue_term(ogs_runtime()->queue);
+    ogs_pollset_notify(ogs_runtime()->pollset);
 }
 
 void upf_event_final(void)

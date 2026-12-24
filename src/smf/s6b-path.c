@@ -575,13 +575,13 @@ cleanup:
 
     /* Publish only after the Diameter state is available to the FSM. */
     if (e) {
-        ret = ogs_queue_push(ogs_app()->queue, e);
+        ret = ogs_queue_push(ogs_runtime()->queue, e);
         if (ret != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)ret);
             ogs_event_free(e);
         } else {
             s6b_message = NULL; /* Transfer ownership to event */
-            ogs_pollset_notify(ogs_app()->pollset);
+            ogs_pollset_notify(ogs_runtime()->pollset);
         }
     }
 
@@ -952,13 +952,13 @@ cleanup:
 
     /* Publish only after the completed Diameter state is released. */
     if (e) {
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
             ogs_event_free(e);
         } else {
             s6b_message = NULL; /* Transfer ownership to event */
-            ogs_pollset_notify(ogs_app()->pollset);
+            ogs_pollset_notify(ogs_runtime()->pollset);
         }
     }
 
@@ -1012,7 +1012,7 @@ int smf_s6b_init(void)
     struct disp_when data;
 
     ogs_thread_mutex_init(&sess_state_mutex);
-    ogs_pool_init(&sess_state_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&sess_state_pool, ogs_runtime()->pool.sess);
 
     /* Install objects definitions for this application */
     ret = ogs_diam_s6b_init();

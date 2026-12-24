@@ -15,7 +15,7 @@
 #include <string.h>
 
 #include "fuzzing.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-sbi.h"
 
 #define kMinInputLength 2
@@ -27,14 +27,14 @@ static void init_once(void)
         return;
     initialize();
     ogs_log_install_domain(&__ogs_sbi_domain, "sbi", OGS_LOG_NONE);
-    ogs_app_context_init();
-    ogs_app()->timer_mgr = ogs_timer_mgr_create(256);
-    ogs_app()->pool.nf = 24;
-    ogs_app()->pool.nf_service = 48;
-    ogs_app()->pool.message = 16;
-    ogs_app()->pool.event = 16;
-    ogs_app()->pool.subscription = 16;
-    ogs_app()->pool.xact = 16;
+    ogs_runtime_context_init();
+    ogs_runtime()->timer_mgr = ogs_timer_mgr_create(256);
+    ogs_runtime()->pool.nf = 24;
+    ogs_runtime()->pool.nf_service = 48;
+    ogs_runtime()->pool.message = 16;
+    ogs_runtime()->pool.event = 16;
+    ogs_runtime()->pool.subscription = 16;
+    ogs_runtime()->pool.xact = 16;
     ogs_local_conf()->time.message.duration = ogs_time_from_sec(4);
     ogs_local_conf()->time.message.sbi.reconnect_interval = ogs_time_from_sec(3);
     ogs_local_conf()->time.message.sbi.client_wait_duration = ogs_time_from_sec(2);

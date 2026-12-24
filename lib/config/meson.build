@@ -15,34 +15,32 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-libapp_sources = files('''
-    ogs-app.h
+libconfig_sources = files('''
+    ogs-config.h
 
     ogs-yaml.h
-    ogs-context.h
-    ogs-config.h
-    ogs-init.h
+    conf.h
+    context.h
 
     ogs-yaml.c
-    ogs-context.c
-    ogs-config.c
-    ogs-init.c
+    conf.c
+    context.c
 '''.split())
 
 yaml_dep = dependency('yaml-0.1')
 
-libapp_inc = include_directories('.')
+libconfig_inc = include_directories('.')
 
-libapp = library('ogsapp',
-    sources : libapp_sources,
+libconfig = library('ogsconfig',
+    sources : libconfig_sources,
     version : libogslib_version,
-    c_args : '-DOGS_APP_COMPILATION',
-    include_directories : [libapp_inc, libinc],
+    c_args : '-DOGS_CONFIG_COMPILATION',
+    include_directories : [libconfig_inc, libinc],
     dependencies : [libproto_dep, yaml_dep],
     install : true)
 
-libapp_dep = declare_dependency(
-    link_with : libapp,
-    include_directories : [libapp_inc, libinc],
+libconfig_dep = declare_dependency(
+    link_with : libconfig,
+    include_directories : [libconfig_inc, libinc],
     dependencies : [libproto_dep, yaml_dep],
 )

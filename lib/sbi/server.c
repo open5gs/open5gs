@@ -41,7 +41,7 @@ void ogs_sbi_server_init(int num_of_session_pool, int num_of_stream_pool)
     ogs_sbi_server_actions.init(num_of_session_pool, num_of_stream_pool);
 
     ogs_list_init(&ogs_sbi_self()->server_list);
-    ogs_pool_init(&server_pool, ogs_app()->pool.nf);
+    ogs_pool_init(&server_pool, ogs_runtime()->pool.nf);
 }
 
 void ogs_sbi_server_final(void)

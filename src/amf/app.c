@@ -18,17 +18,17 @@
  */
 
 #include "ogs-sctp.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 /* Local configuration can fail before the SCTP log domain is installed. */
 #undef OGS_LOG_DOMAIN
-#define OGS_LOG_DOMAIN __ogs_app_domain
+#define OGS_LOG_DOMAIN __ogs_runtime_domain
 
 int app_initialize(const char *const argv[])
 {
     int rv;
 
-    ogs_sctp_init(ogs_app()->usrsctp.udp_port);
+    ogs_sctp_init(ogs_config()->usrsctp.udp_port);
     rv = amf_initialize();
     if (rv != OGS_OK) {
         ogs_error("Failed to initialize AMF");

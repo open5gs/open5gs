@@ -24,7 +24,7 @@
 #include "core/ogs-core.h"
 
 /* App layer (logging domain, etc.) */
-#include "app/ogs-app.h"
+#include "runtime/ogs-runtime.h"
 
 /* Expose internal metrics structures to metrics library users */
 #define OGS_METRICS_INSIDE

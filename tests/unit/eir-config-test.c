@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "core/abts.h"
 
 typedef struct eir_config_case_s {
@@ -77,7 +77,7 @@ static void eir_config_parse_action(abts_case *tc, void *data)
     yaml_document_t document;
     ogs_yaml_iter_t iter;
     ogs_eir_action_e action = test->initial_action;
-    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_app_domain);
+    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_config_domain);
     int rv;
 
     rv = yaml_parser_initialize(&parser);
@@ -105,9 +105,9 @@ static void eir_config_parse_action(abts_case *tc, void *data)
         }
         if (test->result == OGS_ERROR &&
                 level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
-            ogs_log_set_domain_level(__ogs_app_domain, OGS_LOG_FATAL);
-        rv = ogs_app_parse_eir_action(&iter, key, &action);
-        ogs_log_set_domain_level(__ogs_app_domain, level);
+            ogs_log_set_domain_level(__ogs_config_domain, OGS_LOG_FATAL);
+        rv = ogs_config_parse_eir_action(&iter, key, &action);
+        ogs_log_set_domain_level(__ogs_config_domain, level);
         ABTS_INT_EQUAL(tc, test->result, rv);
         ABTS_INT_EQUAL(tc, test->expected_action, action);
     }

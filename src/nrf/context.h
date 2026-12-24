@@ -20,7 +20,7 @@
 #ifndef NRF_CONTEXT_H
 #define NRF_CONTEXT_H
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-sbi.h"
 
 #include "nrf-sm.h"

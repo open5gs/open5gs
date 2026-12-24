@@ -156,15 +156,15 @@ static ogs_sbi_stream_t *test_conn_open(test_conn_t *conn, uint32_t window)
     memset(&peer, 0, sizeof(peer));
     memset(conn, 0, sizeof(*conn));
 
-    conn->saved_pollset = ogs_app()->pollset;
-    conn->saved_stream_pool = ogs_app()->pool.stream;
+    conn->saved_pollset = ogs_runtime()->pollset;
+    conn->saved_stream_pool = ogs_runtime()->pool.stream;
     conn->saved_actions = ogs_sbi_server_actions;
     ogs_sbi_server_actions = test_nghttp2_server_actions;
 
     server_init(4, 4);
-    ogs_app()->pollset = ogs_pollset_create(16);
-    ogs_assert(ogs_app()->pollset);
-    ogs_app()->pool.stream = 4;
+    ogs_runtime()->pollset = ogs_pollset_create(16);
+    ogs_assert(ogs_runtime()->pollset);
+    ogs_runtime()->pool.stream = 4;
 
     conn->server.cb = test_server_cb;
     ogs_list_init(&conn->server.session_list);
@@ -212,9 +212,9 @@ static void test_conn_close(test_conn_t *conn)
     session_remove(conn->sbi_sess);
     close(conn->fds[1]);
 
-    ogs_pollset_destroy(ogs_app()->pollset);
-    ogs_app()->pollset = conn->saved_pollset;
-    ogs_app()->pool.stream = conn->saved_stream_pool;
+    ogs_pollset_destroy(ogs_runtime()->pollset);
+    ogs_runtime()->pollset = conn->saved_pollset;
+    ogs_runtime()->pool.stream = conn->saved_stream_pool;
     ogs_sbi_server_actions = conn->saved_actions;
     server_final();
 }
@@ -531,13 +531,14 @@ static void server_config_func(abts_case *tc, void *data)
             OGS_OK },
     };
     ogs_sbi_server_actions_t saved_actions = ogs_sbi_server_actions;
-    uint64_t saved_nf_pool = ogs_app()->pool.nf;
-    ogs_log_level_e app_level = ogs_log_get_domain_level(__ogs_app_domain);
+    uint64_t saved_nf_pool = ogs_runtime()->pool.nf;
+    ogs_log_level_e config_level =
+        ogs_log_get_domain_level(__ogs_config_domain);
     ogs_log_level_e sbi_level = ogs_log_get_domain_level(__ogs_sbi_domain);
     unsigned int i;
 
     /* Parse real server entries without starting a listener. */
-    ogs_app()->pool.nf = 1;
+    ogs_runtime()->pool.nf = 1;
     ogs_sbi_server_init(1, 1);
 
     for (i = 0; i < OGS_ARRAY_SIZE(cases); i++) {
@@ -564,13 +565,15 @@ static void server_config_func(abts_case *tc, void *data)
         ABTS_TRUE(tc, rv);
         if (rv) {
             if (cases[i].result == OGS_ERROR) {
-                if (app_level >= OGS_LOG_ERROR && app_level < OGS_LOG_DEBUG)
-                    ogs_log_set_domain_level(__ogs_app_domain, OGS_LOG_FATAL);
+                if (config_level >= OGS_LOG_ERROR &&
+                        config_level < OGS_LOG_DEBUG)
+                    ogs_log_set_domain_level(
+                            __ogs_config_domain, OGS_LOG_FATAL);
                 if (sbi_level >= OGS_LOG_ERROR && sbi_level < OGS_LOG_DEBUG)
                     ogs_log_set_domain_level(__ogs_sbi_domain, OGS_LOG_FATAL);
             }
             rv = ogs_sbi_context_parse_server_config(&iter, NULL);
-            ogs_log_set_domain_level(__ogs_app_domain, app_level);
+            ogs_log_set_domain_level(__ogs_config_domain, config_level);
             ogs_log_set_domain_level(__ogs_sbi_domain, sbi_level);
             ABTS_INT_EQUAL(tc, cases[i].result, rv);
 
@@ -587,7 +590,7 @@ static void server_config_func(abts_case *tc, void *data)
     }
 
     ogs_sbi_server_final();
-    ogs_app()->pool.nf = saved_nf_pool;
+    ogs_runtime()->pool.nf = saved_nf_pool;
     ogs_sbi_server_actions = saved_actions;
 }
 

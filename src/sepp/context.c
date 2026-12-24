@@ -40,7 +40,7 @@ void sepp_context_init(void)
 
     ogs_log_install_domain(&__sepp_log_domain, "sepp", ogs_core()->log.level);
 
-    max_num_of_sepp_node = ogs_app()->pool.nf;
+    max_num_of_sepp_node = ogs_runtime()->pool.nf;
     ogs_pool_init(&sepp_node_pool, max_num_of_sepp_node);
 
 #define MAX_NUM_OF_SEPP_ASSOC 8
@@ -133,7 +133,7 @@ static int sepp_context_validation(void)
         ogs_error("No Security Capability [%d:%d] in '%s'",
                 sepp_self()->security_capability.tls,
                 sepp_self()->security_capability.prins,
-                ogs_app()->file);
+                ogs_config()->file);
         return OGS_ERROR;
     }
 
@@ -151,7 +151,7 @@ int sepp_context_parse_config(void)
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = sepp_context_prepare();

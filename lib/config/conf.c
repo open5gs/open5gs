@@ -17,86 +17,22 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "ogs-app.h"
+#include "ogs-config.h"
 
-static ogs_app_global_conf_t global_conf;
-static ogs_app_local_conf_t local_conf;
+static ogs_global_conf_t global_conf;
+static ogs_local_conf_t local_conf;
 
-static int initialized = 0;
-
-int ogs_app_config_init(void)
-{
-    ogs_assert(initialized == 0);
-
-    memset(&global_conf, 0, sizeof(ogs_app_global_conf_t));
-    memset(&local_conf, 0, sizeof(ogs_app_local_conf_t));
-
-    initialized = 1;
-
-    return OGS_OK;
-}
-
-void ogs_app_config_final(void)
-{
-    ogs_assert(initialized == 1);
-
-    initialized = 0;
-}
-
-static void recalculate_pool_size(void)
-{
-    ogs_app()->pool.gtpu =
-        global_conf.max.ue * OGS_MAX_NUM_OF_GTPU_BUFFER;
-
-#define MAX_NUM_OF_TUNNEL       3   /* Num of Tunnel per Bearer */
-    ogs_app()->pool.sess = global_conf.max.ue * OGS_MAX_NUM_OF_SESS;
-    ogs_app()->pool.bearer = ogs_app()->pool.sess * OGS_MAX_NUM_OF_BEARER;
-    ogs_app()->pool.tunnel = ogs_app()->pool.bearer * MAX_NUM_OF_TUNNEL;
-
-#define POOL_NUM_PER_UE 16
-    ogs_app()->pool.timer = global_conf.max.ue * POOL_NUM_PER_UE;
-    ogs_app()->pool.event = global_conf.max.ue * POOL_NUM_PER_UE;
-    ogs_app()->pool.socket = global_conf.max.ue * POOL_NUM_PER_UE;
-    ogs_app()->pool.xact = global_conf.max.ue * POOL_NUM_PER_UE;
-    ogs_app()->pool.stream = global_conf.max.ue * POOL_NUM_PER_UE;
-
-    ogs_app()->pool.nf = global_conf.max.peer;
-
-    /* Size both SBI message pools for incoming requests and transactions. */
-    ogs_app()->pool.message = ogs_app()->pool.event + ogs_app()->pool.xact;
-
-#define NF_SERVICE_PER_NF_INSTANCE 16
-    ogs_app()->pool.nf_service =
-        ogs_app()->pool.nf * NF_SERVICE_PER_NF_INSTANCE;
-    ogs_app()->pool.subscription =
-        ogs_app()->pool.nf * NF_SERVICE_PER_NF_INSTANCE;
-
-    ogs_app()->pool.gtp_node = ogs_app()->pool.nf;
-    if (global_conf.max.gtp_peer)
-        ogs_app()->pool.gtp_node = global_conf.max.gtp_peer;
-
-    /* Num of TAI-LAI Mapping Table */
-    ogs_app()->pool.csmap = ogs_app()->pool.nf;
-
-#define MAX_NUM_OF_IMPU         8
-    ogs_app()->pool.impi = global_conf.max.ue;
-    ogs_app()->pool.impu = ogs_app()->pool.impi * MAX_NUM_OF_IMPU;
-
-#define MAX_NUM_EMERG           8
-    ogs_app()->pool.emerg = MAX_NUM_EMERG;
-}
-
-ogs_app_global_conf_t *ogs_global_conf(void)
+ogs_global_conf_t *ogs_global_conf(void)
 {
     return &global_conf;
 }
 
-ogs_app_local_conf_t *ogs_local_conf(void)
+ogs_local_conf_t *ogs_local_conf(void)
 {
     return &local_conf;
 }
 
-int ogs_app_global_conf_prepare(void)
+int ogs_config_global_conf_prepare(void)
 {
     global_conf.sockopt.no_delay = true;
 
@@ -108,8 +44,6 @@ int ogs_app_global_conf_prepare(void)
 
     ogs_pkbuf_default_init(&global_conf.pkbuf_config);
 
-    recalculate_pool_size();
-
     return OGS_OK;
 }
 
@@ -118,14 +52,14 @@ static int global_conf_validation(void)
     if (global_conf.parameter.no_ipv4 == 1 &&
         global_conf.parameter.no_ipv6 == 1) {
         ogs_error("Both `no_ipv4` and `no_ipv6` set to `true` in `%s`",
-                ogs_app()->file);
+                ogs_config()->file);
         return OGS_ERROR;
     }
 
     return OGS_OK;
 }
 
-int ogs_app_count_nf_conf_sections(const char *conf_section)
+int ogs_config_count_nf_conf_sections(const char *conf_section)
 {
     if (!strcmp(conf_section, "amf"))
         global_conf.parameter.amf_count++;
@@ -151,7 +85,7 @@ int ogs_app_count_nf_conf_sections(const char *conf_section)
     return OGS_OK;
 }
 
-int ogs_app_parse_global_conf(ogs_yaml_iter_t *parent)
+int ogs_config_parse_global_conf(ogs_yaml_iter_t *parent)
 {
     int rv;
     ogs_yaml_iter_t global_iter;
@@ -321,9 +255,6 @@ int ogs_app_parse_global_conf(ogs_yaml_iter_t *parent)
                 } else
                     ogs_warn("unknown key `%s`", max_key);
             }
-
-            recalculate_pool_size();
-
         } else if (!strcmp(global_key, "pool")) {
             ogs_yaml_iter_t pool_iter;
             ogs_yaml_iter_recurse(&global_iter, &pool_iter);
@@ -412,7 +343,7 @@ int ogs_app_parse_global_conf(ogs_yaml_iter_t *parent)
  * Returns OGS_OK and stores the duration on success. On failure, logs
  * the reason and returns OGS_ERROR without changing *duration.
  */
-int ogs_app_parse_duration_msec(ogs_time_t *duration,
+int ogs_config_parse_duration_msec(ogs_time_t *duration,
         const char *local, const char *name, const char *v,
         uint64_t min_msec, uint64_t max_msec)
 {
@@ -423,14 +354,14 @@ int ogs_app_parse_duration_msec(ogs_time_t *duration,
     if (ogs_uint64_from_string_decimal(&msec, v) == false) {
         ogs_error("Invalid %s.time.%s.duration `%s` in '%s': "
                 "expected a whole number of milliseconds",
-                local, name, v ? v : "NULL", ogs_app()->file);
+                local, name, v ? v : "NULL", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (msec < min_msec || msec > max_msec) {
         ogs_error("Invalid %s.time.%s.duration `%s` in '%s': "
                 "expected an integer from %llu to %llu milliseconds",
-                local, name, v, ogs_app()->file,
+                local, name, v, ogs_config()->file,
                 (unsigned long long)min_msec, (unsigned long long)max_msec);
         return OGS_ERROR;
     }
@@ -546,7 +477,7 @@ static int local_conf_prepare(void)
     local_conf.time.handover.duration = ogs_time_from_msec(300);
 
     /* Size of internal metrics pool (amount of ogs_metrics_spec_t) */
-    ogs_app()->metrics.max_specs = 512;
+    ogs_config()->metrics.max_specs = 512;
 
     regenerate_all_timer_duration();
 
@@ -567,14 +498,14 @@ static int local_conf_validation(void)
     return OGS_OK;
 }
 
-int ogs_app_parse_local_conf(const char *local)
+int ogs_config_parse_local_conf(const char *local)
 {
     int rv;
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = local_conf_prepare();
@@ -588,7 +519,7 @@ int ogs_app_parse_local_conf(const char *local)
             return OGS_ERROR;
         }
         if (!strcmp(root_key, local) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t local_iter;
             ogs_yaml_iter_recurse(&root_iter, &local_iter);
             while (ogs_yaml_iter_next(&local_iter)) {
@@ -770,7 +701,7 @@ int ogs_app_parse_local_conf(const char *local)
                                      * int milliseconds. Leave room for
                                      * that second below INT32_MAX.
                                      */
-                                    if (ogs_app_parse_duration_msec(
+                                    if (ogs_config_parse_duration_msec(
                                             &local_conf.time.message.duration,
                                             local, "message", v,
                                             1, INT32_MAX - 1000) != OGS_OK) {
@@ -806,7 +737,7 @@ int ogs_app_parse_local_conf(const char *local)
                                      * is passed to epoll_wait() as int
                                      * milliseconds.
                                      */
-                                    if (ogs_app_parse_duration_msec(
+                                    if (ogs_config_parse_duration_msec(
                                             &local_conf.time.handover.duration,
                                             local, "handover", v,
                                             0, INT32_MAX) != OGS_OK) {
@@ -855,7 +786,7 @@ int ogs_app_parse_local_conf(const char *local)
     return OGS_OK;
 }
 
-int ogs_app_parse_eir_action(
+int ogs_config_parse_eir_action(
         ogs_yaml_iter_t *iter, const char *key, ogs_eir_action_e *action)
 {
     const char *value;
@@ -882,7 +813,7 @@ int ogs_app_parse_eir_action(
     return OGS_OK;
 }
 
-int ogs_app_parse_timer_seconds(
+int ogs_config_parse_timer_seconds(
         const char *local, ogs_yaml_iter_t *parent, ogs_time_t *seconds)
 {
     ogs_yaml_iter_t iter;
@@ -911,7 +842,7 @@ int ogs_app_parse_timer_seconds(
 
         if (!strcmp(key, name)) {
             ogs_error("Duplicate %s.time.%s in '%s'",
-                    local, name, ogs_app()->file);
+                    local, name, ogs_config()->file);
             return OGS_ERROR;
         }
     }
@@ -919,7 +850,8 @@ int ogs_app_parse_timer_seconds(
     ogs_yaml_iter_recurse(parent, &iter);
     if (ogs_yaml_iter_type(&iter) != YAML_MAPPING_NODE) {
         ogs_error("Invalid %s.time.%s in '%s': "
-                "expected a mapping with value", local, name, ogs_app()->file);
+                "expected a mapping with value",
+                local, name, ogs_config()->file);
         return OGS_ERROR;
     }
 
@@ -937,18 +869,18 @@ int ogs_app_parse_timer_seconds(
 
             if (have_value) {
                 ogs_error("Duplicate %s.time.%s.value in '%s'",
-                        local, name, ogs_app()->file);
+                        local, name, ogs_config()->file);
                 return OGS_ERROR;
             }
             if (!ogs_yaml_iter_has_value(&iter)) {
                 ogs_error("Invalid %s.time.%s.value in '%s': expected a scalar",
-                        local, name, ogs_app()->file);
+                        local, name, ogs_config()->file);
                 return OGS_ERROR;
             }
             v = ogs_yaml_iter_value(&iter);
             if (!v || *v == '\0') {
                 ogs_error("No %s.time.%s.value in '%s'",
-                        local, name, ogs_app()->file);
+                        local, name, ogs_config()->file);
                 return OGS_ERROR;
             }
 
@@ -957,26 +889,26 @@ int ogs_app_parse_timer_seconds(
             if (errno == ERANGE) {
                 ogs_error("Invalid %s.time.%s.value `%s` in '%s': "
                         "integer is out of range",
-                        local, name, v, ogs_app()->file);
+                        local, name, v, ogs_config()->file);
                 return OGS_ERROR;
             }
             if (errno != 0 || endptr == v || *endptr != '\0' || parsed < 0) {
                 ogs_error("Invalid %s.time.%s.value `%s` in '%s': "
                         "expected a non-negative integer in seconds",
-                        local, name, v, ogs_app()->file);
+                        local, name, v, ogs_config()->file);
                 return OGS_ERROR;
             }
             parsed_seconds = parsed;
             have_value = true;
         } else {
             ogs_warn("Unknown %s.time.%s key `%s` in '%s'",
-                    local, name, key, ogs_app()->file);
+                    local, name, key, ogs_config()->file);
         }
     }
 
     if (!have_value) {
         ogs_error("No %s.time.%s.value in '%s'",
-                local, name, ogs_app()->file);
+                local, name, ogs_config()->file);
         return OGS_ERROR;
     }
 
@@ -984,7 +916,7 @@ int ogs_app_parse_timer_seconds(
     return OGS_OK;
 }
 
-int ogs_app_parse_timer_duration(
+int ogs_config_parse_timer_duration(
         const char *local, ogs_yaml_iter_t *parent, ogs_time_t *duration)
 {
     int rv;
@@ -995,7 +927,7 @@ int ogs_app_parse_timer_duration(
 
     ogs_assert(duration);
 
-    rv = ogs_app_parse_timer_seconds(local, parent, &seconds);
+    rv = ogs_config_parse_timer_seconds(local, parent, &seconds);
     if (rv != OGS_OK)
         return rv;
 
@@ -1003,7 +935,7 @@ int ogs_app_parse_timer_duration(
         ogs_error("Invalid %s.time.%s.value `%lld` in '%s': "
                 "expected an integer from 1 to %lld seconds",
                 local, ogs_yaml_iter_key(parent), (long long)seconds,
-                ogs_app()->file, (long long)ogs_time_sec(max_duration));
+                ogs_config()->file, (long long)ogs_time_sec(max_duration));
         return OGS_ERROR;
     }
 
@@ -1011,7 +943,7 @@ int ogs_app_parse_timer_duration(
     return OGS_OK;
 }
 
-int ogs_app_parse_sockopt_config(
+int ogs_config_parse_sockopt(
         ogs_yaml_iter_t *parent, ogs_sockopt_t *option)
 {
     ogs_yaml_iter_t sockopt_iter;

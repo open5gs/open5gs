@@ -178,7 +178,7 @@ static void nnrf_subscription_test_update_after_remove(
 
 abts_suite *test_nnrf_subscription(abts_suite *suite)
 {
-    ogs_app_context_t saved_app = *ogs_app();
+    ogs_runtime_context_t saved_runtime;
     ogs_sbi_context_t saved_sbi = *ogs_sbi_self();
     ogs_log_level_e sbi_level = ogs_log_get_domain_level(__ogs_sbi_domain);
     uint64_t max_ue = ogs_global_conf()->max.ue;
@@ -187,22 +187,24 @@ abts_suite *test_nnrf_subscription(abts_suite *suite)
     if (suite->tail->not_run)
         return suite;
 
+    memcpy(&saved_runtime, ogs_runtime(), sizeof(saved_runtime));
+
     /* The SBI context temporarily owns the unit runner's message pools. */
     ogs_sbi_message_final();
-    ogs_app_context_init();
-    ogs_app()->pool.nf = 8;
-    ogs_app()->pool.nf_service = 8;
-    ogs_app()->pool.message = 16;
-    ogs_app()->pool.event = 8;
-    ogs_app()->pool.subscription = 8;
-    ogs_app()->pool.xact = 8;
-    ogs_app()->pool.timer = 32;
-    ogs_app()->pool.stream = 4;
+    ogs_runtime_context_init();
+    ogs_runtime()->pool.nf = 8;
+    ogs_runtime()->pool.nf_service = 8;
+    ogs_runtime()->pool.message = 16;
+    ogs_runtime()->pool.event = 8;
+    ogs_runtime()->pool.subscription = 8;
+    ogs_runtime()->pool.xact = 8;
+    ogs_runtime()->pool.timer = 32;
+    ogs_runtime()->pool.stream = 4;
     ogs_global_conf()->max.ue = 8;
-    ogs_app()->timer_mgr = ogs_timer_mgr_create(ogs_app()->pool.timer);
-    ogs_assert(ogs_app()->timer_mgr);
-    ogs_app()->queue = ogs_queue_create(ogs_app()->pool.event);
-    ogs_assert(ogs_app()->queue);
+    ogs_runtime()->timer_mgr = ogs_timer_mgr_create(ogs_runtime()->pool.timer);
+    ogs_assert(ogs_runtime()->timer_mgr);
+    ogs_runtime()->queue = ogs_queue_create(ogs_runtime()->pool.event);
+    ogs_assert(ogs_runtime()->queue);
 
     ogs_sbi_context_init(OpenAPI_nf_type_AMF);
     ogs_log_set_domain_level(__ogs_sbi_domain, sbi_level);
@@ -214,9 +216,9 @@ abts_suite *test_nnrf_subscription(abts_suite *suite)
     abts_run_test(suite, nnrf_subscription_test_update_after_remove, NULL);
 
     ogs_sbi_context_final();
-    ogs_app_context_final();
+    ogs_runtime_context_final();
 
-    *ogs_app() = saved_app;
+    memcpy(ogs_runtime(), &saved_runtime, sizeof(saved_runtime));
     *ogs_sbi_self() = saved_sbi;
     ogs_global_conf()->max.ue = max_ue;
     ogs_sbi_message_init(32, 32);

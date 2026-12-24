@@ -20,7 +20,7 @@ libmetrics_file_list = '''
     context.h
     context.c
 '''
-libmetrics_dependencies = [libapp_dep]
+libmetrics_dependencies = [libruntime_dep]
 
 
 #metrics_impl_optval = get_option('metrics_impl')
@@ -81,13 +81,13 @@ else
         sources : libprom_sources,
         version : libogslib_version,
         include_directories : [libprom_inc, libinc],
-        dependencies : libapp_dep,
+        dependencies : libruntime_dep,
         install : true)
 
     libprom_dep = declare_dependency(
         link_with : libprom,
         include_directories : [libprom_inc, libinc],
-        dependencies : libapp_dep)
+        dependencies : libruntime_dep)
 
     libmetrics_dependencies = libmetrics_dependencies + [libprom_dep]
 endif

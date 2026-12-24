@@ -18,7 +18,7 @@
  */
 
 #include "ogs-diameter-common.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 static ogs_diam_stats_ctx_t self;
 
@@ -33,7 +33,7 @@ int ogs_diam_stats_init(int mode, const ogs_diam_config_stats_t *config)
     self.poll.t_interval = config->interval_sec > 0 ?
                             ogs_time_from_sec(config->interval_sec) :
                             ogs_time_from_sec(60); /* default 60 seconds */
-    self.poll.timer = ogs_timer_add(ogs_app()->timer_mgr,
+    self.poll.timer = ogs_timer_add(ogs_runtime()->timer_mgr,
                 diam_stats_timer_cb, 0);
         ogs_assert(self.poll.timer);
     if (config->priv_stats_size > 0) {

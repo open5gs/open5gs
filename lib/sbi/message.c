@@ -280,7 +280,7 @@ ogs_sbi_request_t *ogs_sbi_request_new(void)
 ogs_sbi_request_t *ogs_sbi_request_new_incoming(void)
 {
     int avail = ogs_pool_avail(&request_pool);
-    int reserve = ogs_app()->pool.xact;
+    int reserve = ogs_runtime()->pool.xact;
 
     /* Transactions retain their requests until removal. Reserve their
      * capacity against incoming requests. */

@@ -84,7 +84,7 @@ void ogs_sbi_client_init(int num_of_sockinfo_pool, int num_of_connection_pool)
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
     ogs_list_init(&ogs_sbi_self()->client_list);
-    ogs_pool_init(&client_pool, ogs_app()->pool.nf);
+    ogs_pool_init(&client_pool, ogs_runtime()->pool.nf);
 
     ogs_pool_init(&sockinfo_pool, num_of_sockinfo_pool);
     ogs_pool_init(&connection_pool, num_of_connection_pool);
@@ -150,7 +150,7 @@ ogs_sbi_client_t *ogs_sbi_client_add(
         ogs_assert(OGS_OK == ogs_copyaddrinfo(&client->addr6, addr6));
 
     client->t_curl = ogs_timer_add(
-            ogs_app()->timer_mgr, multi_timer_expired, client);
+            ogs_runtime()->timer_mgr, multi_timer_expired, client);
     if (!client->t_curl) {
         ogs_error("ogs_timer_add() failed");
         ogs_pool_free(&client_pool, client);
@@ -165,7 +165,7 @@ ogs_sbi_client_t *ogs_sbi_client_add(
     curl_multi_setopt(multi, CURLMOPT_TIMERDATA, client);
 #if CURL_AT_LEAST_VERSION(7,67,0)
     curl_multi_setopt(multi, CURLMOPT_MAX_CONCURRENT_STREAMS,
-                        ogs_app()->pool.stream);
+                        ogs_runtime()->pool.stream);
 #endif
 
     ogs_list_init(&client->connection_list);
@@ -489,7 +489,7 @@ static connection_t *connection_add(
     }
 
     conn->timer = ogs_timer_add(
-            ogs_app()->timer_mgr, connection_timer_expired,
+            ogs_runtime()->timer_mgr, connection_timer_expired,
             OGS_UINT_TO_POINTER(conn->id));
     if (!conn->timer) {
         ogs_error("conn->timer is NULL");
@@ -1002,7 +1002,7 @@ static void sock_set(sockinfo_t *sockinfo, curl_socket_t s,
     sockinfo->easy = e;
 
     sockinfo->poll = ogs_pollset_add(
-            ogs_app()->pollset, kind, s, event_cb, sockinfo);
+            ogs_runtime()->pollset, kind, s, event_cb, sockinfo);
     ogs_assert(sockinfo->poll);
 }
 

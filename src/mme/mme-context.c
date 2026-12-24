@@ -100,14 +100,14 @@ void mme_context_init(void)
     ogs_list_init(&self.hssmap_list);
     ogs_list_init(&self.emerg_list);
 
-    ogs_pool_init(&mme_sgsn_route_pool, ogs_app()->pool.nf);
-    ogs_pool_init(&mme_sgsn_pool, ogs_app()->pool.nf);
-    ogs_pool_init(&mme_sgw_pool, ogs_app()->pool.nf);
-    ogs_pool_init(&mme_pgw_pool, ogs_app()->pool.nf);
-    ogs_pool_init(&mme_vlr_pool, ogs_app()->pool.nf);
-    ogs_pool_init(&mme_csmap_pool, ogs_app()->pool.csmap);
-    ogs_pool_init(&mme_hssmap_pool, ogs_app()->pool.nf);
-    ogs_pool_init(&mme_emerg_pool, ogs_app()->pool.emerg);
+    ogs_pool_init(&mme_sgsn_route_pool, ogs_runtime()->pool.nf);
+    ogs_pool_init(&mme_sgsn_pool, ogs_runtime()->pool.nf);
+    ogs_pool_init(&mme_sgw_pool, ogs_runtime()->pool.nf);
+    ogs_pool_init(&mme_pgw_pool, ogs_runtime()->pool.nf);
+    ogs_pool_init(&mme_vlr_pool, ogs_runtime()->pool.nf);
+    ogs_pool_init(&mme_csmap_pool, ogs_runtime()->pool.csmap);
+    ogs_pool_init(&mme_hssmap_pool, ogs_runtime()->pool.nf);
+    ogs_pool_init(&mme_emerg_pool, ogs_runtime()->pool.emerg);
 
     /* Allocate TWICE the pool to check if maximum number of eNBs is reached */
     ogs_pool_init(&mme_enb_pool, ogs_global_conf()->max.peer*2);
@@ -120,8 +120,8 @@ void mme_context_init(void)
 
     ogs_pool_init(&enb_ue_pool, ogs_global_conf()->max.ue);
     ogs_pool_init(&sgw_ue_pool, ogs_global_conf()->max.ue);
-    ogs_pool_init(&mme_sess_pool, ogs_app()->pool.sess);
-    ogs_pool_init(&mme_bearer_pool, ogs_app()->pool.bearer);
+    ogs_pool_init(&mme_sess_pool, ogs_runtime()->pool.sess);
+    ogs_pool_init(&mme_bearer_pool, ogs_runtime()->pool.bearer);
     /* Increase size of TMSI pool (#1827) */
     ogs_pool_init(&m_tmsi_pool, ogs_global_conf()->max.ue*2);
     /* Keep within the 22 bits mapped by mme_m_tmsi_alloc() */
@@ -235,72 +235,72 @@ static int mme_context_validation(void)
         (self.diam_config->cnf_diamid == NULL ||
         self.diam_config->cnf_diamrlm == NULL ||
         self.diam_config->cnf_addr == NULL)) {
-        ogs_error("No mme.freeDiameter in '%s'", ogs_app()->file);
+        ogs_error("No mme.freeDiameter in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (ogs_list_first(&self.s1ap_list) == NULL &&
         ogs_list_first(&self.s1ap_list6) == NULL) {
-        ogs_error("No mme.s1ap.address in '%s'", ogs_app()->file);
+        ogs_error("No mme.s1ap.address in '%s'", ogs_config()->file);
         return OGS_RETRY;
     }
 
     if (ogs_list_first(&ogs_gtp_self()->gtpc_list) == NULL &&
         ogs_list_first(&ogs_gtp_self()->gtpc_list6) == NULL) {
-        ogs_error("No mme.gtpc.address in '%s'", ogs_app()->file);
+        ogs_error("No mme.gtpc.address in '%s'", ogs_config()->file);
         return OGS_RETRY;
     }
 
     if (ogs_list_first(&self.sgw_list) == NULL) {
-        ogs_error("No sgw.gtpc.address in '%s'", ogs_app()->file);
+        ogs_error("No sgw.gtpc.address in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (ogs_list_first(&self.pgw_list) == NULL) {
-        ogs_error("No pgw.gtpc.address in '%s'", ogs_app()->file);
+        ogs_error("No pgw.gtpc.address in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.num_of_served_gummei == 0) {
-        ogs_error("No mme.gummei in '%s'", ogs_app()->file);
+        ogs_error("No mme.gummei in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.served_gummei[0].num_of_plmn_id == 0) {
-        ogs_error("No mme.gummei.plmn_id in '%s'", ogs_app()->file);
+        ogs_error("No mme.gummei.plmn_id in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.served_gummei[0].num_of_mme_gid == 0) {
-        ogs_error("No mme.gummei.mme_gid in '%s'", ogs_app()->file);
+        ogs_error("No mme.gummei.mme_gid in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.served_gummei[0].num_of_mme_code == 0) {
-        ogs_error("No mme.gummei.mme_code in '%s'", ogs_app()->file);
+        ogs_error("No mme.gummei.mme_code in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.num_of_served_tai == 0) {
-        ogs_error("No mme.tai in '%s'", ogs_app()->file);
+        ogs_error("No mme.tai in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.served_tai[0].list0.tai[0].num == 0 &&
         self.served_tai[0].list1.tai[0].num == 0 &&
         self.served_tai[0].list2.num == 0) {
-        ogs_error("No mme.tai.plmn_id|tac in '%s'", ogs_app()->file);
+        ogs_error("No mme.tai.plmn_id|tac in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.num_of_integrity_order == 0) {
         ogs_error("No mme.security.integrity_order in '%s'",
-                ogs_app()->file);
+                ogs_config()->file);
         return OGS_ERROR;
     }
     if (self.num_of_ciphering_order == 0) {
         ogs_error("No mme.security.ciphering_order in '%s'",
-                ogs_app()->file);
+                ogs_config()->file);
         return OGS_ERROR;
     }
     /* Zero omits optional NAS timer IEs; T3412 must be non-zero. */
@@ -309,7 +309,7 @@ static int mme_context_validation(void)
         OGS_OK) {
         ogs_error("Invalid mme.time.t3402.value `%lld` in '%s': "
                 "cannot encode as a NAS timer",
-                (long long)self.time.t3402.value, ogs_app()->file);
+                (long long)self.time.t3402.value, ogs_config()->file);
         return OGS_ERROR;
     }
     if (self.time.t3396.value && /* Optional */
@@ -317,19 +317,19 @@ static int mme_context_validation(void)
         OGS_OK) {
         ogs_error("Invalid mme.time.t3396.value `%lld` in '%s': "
                 "cannot encode as a NAS timer",
-                (long long)self.time.t3396.value, ogs_app()->file);
+                (long long)self.time.t3396.value, ogs_config()->file);
         return OGS_ERROR;
     }
     if (!self.time.t3412.value) { /* Mandatory */
         ogs_error("No mme.time.t3412.value in '%s'",
-                ogs_app()->file);
+                ogs_config()->file);
         return OGS_ERROR;
     }
     if (ogs_nas_gprs_timer_from_sec(&gprs_timer, self.time.t3412.value) !=
         OGS_OK) {
         ogs_error("Invalid mme.time.t3412.value `%lld` in '%s': "
                 "cannot encode as a NAS timer",
-                (long long)self.time.t3412.value, ogs_app()->file);
+                (long long)self.time.t3412.value, ogs_config()->file);
         return OGS_ERROR;
     }
     if (self.time.t3423.value && /* Optional */
@@ -337,12 +337,12 @@ static int mme_context_validation(void)
         OGS_OK) {
         ogs_error("Invalid mme.time.t3423.value `%lld` in '%s': "
                 "cannot encode as a NAS timer",
-                (long long)self.time.t3423.value, ogs_app()->file);
+                (long long)self.time.t3423.value, ogs_config()->file);
         return OGS_ERROR;
     }
 
     if (self.eir.enabled && self.eir.realm == NULL) {
-        ogs_error("No mme.eir.realm in '%s'", ogs_app()->file);
+        ogs_error("No mme.eir.realm in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
     if (self.eir.enabled && self.eir.timeout == 0)
@@ -488,7 +488,7 @@ int mme_context_parse_config(void)
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = mme_context_prepare();
@@ -859,11 +859,11 @@ int mme_context_parse_config(void)
                                             return OGS_ERROR;
                                         }
                                     } else if (!strcmp(server_key, "option")) {
-                                        rv = ogs_app_parse_sockopt_config(
+                                        rv = ogs_config_parse_sockopt(
                                                 &server_iter, &option);
                                         if (rv != OGS_OK) {
-                                            ogs_error("ogs_app_parse_sockopt_"
-                                                    "config() failed");
+                                            ogs_error("ogs_config_parse_"
+                                                    "sockopt() failed");
                                             return rv;
                                         }
                                         is_option = true;
@@ -2571,11 +2571,11 @@ int mme_context_parse_config(void)
                                         port = atoi(v);
                                         self.sgsap_port = port;
                                     } else if (!strcmp(client_key, "option")) {
-                                        rv = ogs_app_parse_sockopt_config(
+                                        rv = ogs_config_parse_sockopt(
                                                 &client_iter, &option);
                                         if (rv != OGS_OK) {
-                                            ogs_error("ogs_app_parse_sockopt_"
-                                                    "config() failed");
+                                            ogs_error("ogs_config_parse_"
+                                                    "sockopt() failed");
                                             return rv;
                                         }
                                         is_option = true;
@@ -2961,15 +2961,15 @@ int mme_context_parse_config(void)
                             }
                             self.eir.timeout = atoi(v);
                         } else if (!strcmp(eir_key, "unknown_action")) {
-                            rv = ogs_app_parse_eir_action(&eir_iter,
+                            rv = ogs_config_parse_eir_action(&eir_iter,
                                     eir_key, &self.eir.unknown_action);
                             if (rv != OGS_OK) return rv;
                         } else if (!strcmp(eir_key, "failure_action")) {
-                            rv = ogs_app_parse_eir_action(&eir_iter,
+                            rv = ogs_config_parse_eir_action(&eir_iter,
                                     eir_key, &self.eir.failure_action);
                             if (rv != OGS_OK) return rv;
                         } else if (!strcmp(eir_key, "missing_pei_action")) {
-                            rv = ogs_app_parse_eir_action(&eir_iter,
+                            rv = ogs_config_parse_eir_action(&eir_iter,
                                     eir_key, &self.eir.missing_pei_action);
                             if (rv != OGS_OK) return rv;
                         } else
@@ -2985,22 +2985,22 @@ int mme_context_parse_config(void)
                             return OGS_ERROR;
                         }
                         if (!strcmp(time_key, "t3402")) {
-                            rv = ogs_app_parse_timer_seconds("mme",
+                            rv = ogs_config_parse_timer_seconds("mme",
                                     &time_iter, &self.time.t3402.value);
                             if (rv != OGS_OK)
                                 return rv;
                         } else if (!strcmp(time_key, "t3396")) {
-                            rv = ogs_app_parse_timer_seconds("mme",
+                            rv = ogs_config_parse_timer_seconds("mme",
                                     &time_iter, &self.time.t3396.value);
                             if (rv != OGS_OK)
                                 return rv;
                         } else if (!strcmp(time_key, "t3412")) {
-                            rv = ogs_app_parse_timer_seconds("mme",
+                            rv = ogs_config_parse_timer_seconds("mme",
                                     &time_iter, &self.time.t3412.value);
                             if (rv != OGS_OK)
                                 return rv;
                         } else if (!strcmp(time_key, "t3423")) {
-                            rv = ogs_app_parse_timer_seconds("mme",
+                            rv = ogs_config_parse_timer_seconds("mme",
                                     &time_iter, &self.time.t3423.value);
                             if (rv != OGS_OK)
                                 return rv;
@@ -3684,7 +3684,7 @@ mme_enb_t *mme_enb_add(ogs_sock_t *sock, ogs_sockaddr_t *addr)
     enb->sctp.type = mme_enb_sock_type(enb->sctp.sock);
 
     if (enb->sctp.type == SOCK_STREAM) {
-        enb->sctp.poll.read = ogs_pollset_add(ogs_app()->pollset,
+        enb->sctp.poll.read = ogs_pollset_add(ogs_runtime()->pollset,
             OGS_POLLIN, sock->fd, s1ap_recv_upcall, sock);
         ogs_assert(enb->sctp.poll.read);
 
@@ -3911,7 +3911,7 @@ enb_ue_t *enb_ue_add(mme_enb_t *enb, uint32_t enb_ue_s1ap_id)
     }
 
     enb_ue->t_s1_holding = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_s1_holding_timer_expire,
+            ogs_runtime()->timer_mgr, mme_timer_s1_holding_timer_expire,
             OGS_UINT_TO_POINTER(enb_ue->id));
     if (!enb_ue->t_s1_holding) {
         ogs_error("ogs_timer_add() failed");
@@ -4066,7 +4066,7 @@ sgw_ue_t *sgw_ue_add(mme_sgw_t *sgw)
     ogs_assert(sgw_ue);
 
     sgw_ue->t_s11_holding = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_s11_holding_timer_expire,
+            ogs_runtime()->timer_mgr, mme_timer_s11_holding_timer_expire,
             OGS_UINT_TO_POINTER(sgw_ue->id));
     if (!sgw_ue->t_s11_holding) {
         ogs_error("ogs_timer_add() failed");
@@ -4345,7 +4345,7 @@ mme_ue_t *mme_ue_add(enb_ue_t *enb_ue)
 
     /* Add All Timers */
     mme_ue->t3413.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_t3413_expire,
+            ogs_runtime()->timer_mgr, mme_timer_t3413_expire,
             OGS_UINT_TO_POINTER(mme_ue->id));
     if (!mme_ue->t3413.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -4354,7 +4354,7 @@ mme_ue_t *mme_ue_add(enb_ue_t *enb_ue)
     }
     mme_ue->t3413.pkbuf = NULL;
     mme_ue->t3422.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_t3422_expire,
+            ogs_runtime()->timer_mgr, mme_timer_t3422_expire,
             OGS_UINT_TO_POINTER(mme_ue->id));
     if (!mme_ue->t3422.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -4363,7 +4363,7 @@ mme_ue_t *mme_ue_add(enb_ue_t *enb_ue)
     }
     mme_ue->t3422.pkbuf = NULL;
     mme_ue->t3450.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_t3450_expire,
+            ogs_runtime()->timer_mgr, mme_timer_t3450_expire,
             OGS_UINT_TO_POINTER(mme_ue->id));
     if (!mme_ue->t3450.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -4372,7 +4372,7 @@ mme_ue_t *mme_ue_add(enb_ue_t *enb_ue)
     }
     mme_ue->t3450.pkbuf = NULL;
     mme_ue->t3460.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_t3460_expire,
+            ogs_runtime()->timer_mgr, mme_timer_t3460_expire,
             OGS_UINT_TO_POINTER(mme_ue->id));
     if (!mme_ue->t3460.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -4381,7 +4381,7 @@ mme_ue_t *mme_ue_add(enb_ue_t *enb_ue)
     }
     mme_ue->t3460.pkbuf = NULL;
     mme_ue->t3470.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_t3470_expire,
+            ogs_runtime()->timer_mgr, mme_timer_t3470_expire,
             OGS_UINT_TO_POINTER(mme_ue->id));
     if (!mme_ue->t3470.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -4390,7 +4390,7 @@ mme_ue_t *mme_ue_add(enb_ue_t *enb_ue)
     }
     mme_ue->t3470.pkbuf = NULL;
     mme_ue->t_mobile_reachable.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_mobile_reachable_expire,
+            ogs_runtime()->timer_mgr, mme_timer_mobile_reachable_expire,
             OGS_UINT_TO_POINTER(mme_ue->id));
     if (!mme_ue->t_mobile_reachable.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -4399,7 +4399,7 @@ mme_ue_t *mme_ue_add(enb_ue_t *enb_ue)
     }
     mme_ue->t_mobile_reachable.pkbuf = NULL;
     mme_ue->t_implicit_detach.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_implicit_detach_expire,
+            ogs_runtime()->timer_mgr, mme_timer_implicit_detach_expire,
             OGS_UINT_TO_POINTER(mme_ue->id));
     if (!mme_ue->t_implicit_detach.timer) {
         ogs_error("ogs_timer_add() failed");
@@ -4409,7 +4409,7 @@ mme_ue_t *mme_ue_add(enb_ue_t *enb_ue)
     mme_ue->t_implicit_detach.pkbuf = NULL;
 
     mme_ue->gn.t_gn_holding = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_gn_holding_timer_expire,
+            ogs_runtime()->timer_mgr, mme_timer_gn_holding_timer_expire,
             OGS_UINT_TO_POINTER(mme_ue->id));
     if (! mme_ue->gn.t_gn_holding) {
         ogs_error("ogs_timer_add() failed");
@@ -5641,7 +5641,7 @@ mme_bearer_t *mme_bearer_add(mme_sess_t *sess)
     ogs_list_add(&sess->bearer_list, bearer);
 
     bearer->t3489.timer = ogs_timer_add(
-            ogs_app()->timer_mgr, mme_timer_t3489_expire,
+            ogs_runtime()->timer_mgr, mme_timer_t3489_expire,
             OGS_UINT_TO_POINTER(bearer->id));
     bearer->t3489.pkbuf = NULL;
 

@@ -20,17 +20,19 @@
 #include "ogs-core.h"
 #include "core/abts.h"
 
-abts_suite *test_app_external_file(abts_suite *suite);
+abts_suite *test_runtime_init(abts_suite *suite);
+abts_suite *test_runtime_external_file(abts_suite *suite);
 
 const struct testlist {
     abts_suite *(*func)(abts_suite *suite);
 } alltests[] = {
-    {test_app_external_file},
+    {test_runtime_init},
+    {test_runtime_external_file},
     {NULL},
 };
 
 /* Each test case initializes and terminates the core library through
- * ogs_app_initialize(), so main() must not do it. */
+ * ogs_runtime_initialize(), so main() must not do it. */
 int main(int argc, const char *const argv[])
 {
     int rv, i;

@@ -21,7 +21,7 @@
 #define AF_CONTEXT_H
 
 #include "ogs-sbi.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 #include "event.h"
 #include "local.h"

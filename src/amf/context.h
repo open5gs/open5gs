@@ -20,7 +20,7 @@
 #ifndef AMF_CONTEXT_H
 #define AMF_CONTEXT_H
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-sbi.h"
 #include "ogs-sctp.h"
 #include "ogs-ngap.h"

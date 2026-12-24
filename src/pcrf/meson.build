@@ -37,7 +37,7 @@ libpcrf_sources = files('''
 libpcrf = static_library('pcrf',
     sources : libpcrf_sources,
     dependencies : [libmetrics_dep,
-                    libapp_dep,
+                    libruntime_dep,
                     libdbi_dep,
                     libdiameter_rx_dep,
                     libdiameter_gx_dep],
@@ -46,7 +46,7 @@ libpcrf = static_library('pcrf',
 libpcrf_dep = declare_dependency(
     link_with : libpcrf,
     dependencies : [libmetrics_dep,
-                    libapp_dep,
+                    libruntime_dep,
                     libdbi_dep,
                     libdiameter_rx_dep,
                     libdiameter_gx_dep])

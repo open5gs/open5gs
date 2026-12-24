@@ -23,7 +23,7 @@
 #include "ogs-diameter-gx.h"
 #include "ogs-diameter-rx.h"
 #include "ogs-dbi.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "metrics.h"
 
 #ifdef __cplusplus

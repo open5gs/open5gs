@@ -61,7 +61,7 @@ static void terminate(void)
 
     test_5gc_final();
 
-    ogs_app_terminate();
+    ogs_runtime_terminate();
 }
 
 static int test_udm_context_parse_config(void)
@@ -70,7 +70,7 @@ static int test_udm_context_parse_config(void)
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     ogs_yaml_iter_init(&root_iter, document);
@@ -111,7 +111,7 @@ static void initialize(const char *const argv[])
 {
     int rv;
 
-    rv = ogs_app_initialize(NULL, NULL, argv);
+    rv = ogs_runtime_initialize(NULL, NULL, argv);
     ogs_assert(rv == OGS_OK);
 
     test_5gc_init();

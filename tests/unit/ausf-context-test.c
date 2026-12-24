@@ -137,7 +137,7 @@ abts_suite *test_ausf_context(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
 
-    ogs_app_context_init();
+    ogs_runtime_context_init();
     ogs_global_conf()->max.ue = 8;
     ausf_context_init();
 
@@ -145,7 +145,7 @@ abts_suite *test_ausf_context(abts_suite *suite)
     abts_run_test(suite, test_same_identity_contexts, NULL);
 
     ausf_context_final();
-    ogs_app_context_final();
+    ogs_runtime_context_final();
 
     return suite;
 }

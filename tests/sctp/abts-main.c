@@ -33,8 +33,8 @@ static void terminate(void)
 {
     ogs_sctp_final();
 
-    ogs_app_config_final();
-    ogs_app_context_final();
+    ogs_runtime_context_final();
+    ogs_config_final();
 
     ogs_pkbuf_default_destroy();
     ogs_core_terminate();
@@ -78,9 +78,9 @@ int main(int argc, const char *const argv[])
     ogs_pkbuf_default_init(&config);
     ogs_pkbuf_default_create(&config);
 
-    ogs_app_setup_log();
-    ogs_app_context_init();
-    ogs_app_config_init();
+    ogs_runtime_setup_log();
+    ogs_config_init();
+    ogs_runtime_context_init();
 
     ogs_log_install_domain(&__ogs_sctp_domain, "sctp", OGS_LOG_ERROR);
 

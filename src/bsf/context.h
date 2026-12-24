@@ -21,7 +21,7 @@
 #define BSF_CONTEXT_H
 
 #include "ogs-sbi.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 #include "bsf-sm.h"
 

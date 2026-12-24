@@ -98,7 +98,7 @@ static void _gtpv2_c_recv_cb(short when, ogs_socket_t fd, void *data)
 
     e->pkbuf = pkbuf;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
         ogs_pkbuf_free(e->pkbuf);
@@ -115,7 +115,7 @@ int sgwc_gtp_open(void)
         sock = ogs_gtp_server(node);
         if (!sock) return OGS_ERROR;
 
-        node->poll = ogs_pollset_add(ogs_app()->pollset,
+        node->poll = ogs_pollset_add(ogs_runtime()->pollset,
                 OGS_POLLIN, sock->fd, _gtpv2_c_recv_cb, sock);
         ogs_assert(node->poll);
     }
@@ -123,7 +123,7 @@ int sgwc_gtp_open(void)
         sock = ogs_gtp_server(node);
         if (!sock) return OGS_ERROR;
 
-        node->poll = ogs_pollset_add(ogs_app()->pollset,
+        node->poll = ogs_pollset_add(ogs_runtime()->pollset,
                 OGS_POLLIN, sock->fd, _gtpv2_c_recv_cb, sock);
         ogs_assert(node->poll);
     }

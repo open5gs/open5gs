@@ -1,4 +1,4 @@
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "hss-context.h"
 
 #include "metrics.h"

@@ -29,7 +29,7 @@ int pcf_initialize(void)
     int rv;
 
 #define APP_NAME "pcf"
-    rv = ogs_app_parse_local_conf(APP_NAME);
+    rv = ogs_config_parse_local_conf(APP_NAME);
     if (rv != OGS_OK) return rv;
 
     pcf_metrics_init();
@@ -38,7 +38,7 @@ int pcf_initialize(void)
     pcf_context_init();
 
     rv = ogs_log_config_domain(
-            ogs_app()->logger.domain, ogs_app()->logger.level);
+            ogs_config()->logger.domain, ogs_config()->logger.level);
     if (rv != OGS_OK) return rv;
 
     rv = ogs_sbi_context_parse_config(APP_NAME, "nrf", "scp");
@@ -52,7 +52,7 @@ int pcf_initialize(void)
 
     ogs_metrics_context_open(ogs_metrics_self());
 
-    rv = ogs_dbi_mongodb_init(ogs_app()->db_uri);
+    rv = ogs_dbi_mongodb_init(ogs_config()->db_uri);
     if (rv != OGS_OK) {
         ogs_error("ogs_dbi_mongodb_init() failed");
         return rv;
@@ -73,8 +73,8 @@ void pcf_terminate(void)
 {
     if (!initialized) return;
 
-    ogs_queue_term(ogs_app()->queue);
-    ogs_pollset_notify(ogs_app()->pollset);
+    ogs_queue_term(ogs_runtime()->queue);
+    ogs_pollset_notify(ogs_runtime()->pollset);
     ogs_thread_destroy(thread);
 
     pcf_sbi_close();
@@ -97,8 +97,8 @@ static void pcf_main(void *data)
     ogs_fsm_init(&pcf_sm, pcf_state_initial, pcf_state_final, 0);
 
     for ( ;; ) {
-        ogs_pollset_poll(ogs_app()->pollset,
-                ogs_timer_mgr_next(ogs_app()->timer_mgr));
+        ogs_pollset_poll(ogs_runtime()->pollset,
+                ogs_timer_mgr_next(ogs_runtime()->timer_mgr));
 
         /*
          * After ogs_pollset_poll(), ogs_timer_mgr_expire() must be called.
@@ -111,12 +111,12 @@ static void pcf_main(void *data)
          * because 'if rv == OGS_DONE' statement is exiting and
          * not calling ogs_timer_mgr_expire().
          */
-        ogs_timer_mgr_expire(ogs_app()->timer_mgr);
+        ogs_timer_mgr_expire(ogs_runtime()->timer_mgr);
 
         for ( ;; ) {
             pcf_event_t *e = NULL;
 
-            rv = ogs_queue_trypop(ogs_app()->queue, (void**)&e);
+            rv = ogs_queue_trypop(ogs_runtime()->queue, (void**)&e);
             ogs_assert(rv != OGS_ERROR);
 
             if (rv == OGS_DONE)

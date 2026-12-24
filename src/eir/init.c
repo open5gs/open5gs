@@ -32,7 +32,7 @@ int eir_initialize(void)
     /* Local configuration can fail before eir_context_init() runs. */
     ogs_log_install_domain(&__eir_log_domain, "eir", ogs_core()->log.level);
 
-    rv = ogs_app_parse_local_conf(APP_NAME);
+    rv = ogs_config_parse_local_conf(APP_NAME);
     if (rv != OGS_OK) {
         ogs_error("Failed to parse EIR application configuration [%d]", rv);
         return rv;
@@ -42,7 +42,7 @@ int eir_initialize(void)
     eir_context_init();
 
     rv = ogs_log_config_domain(
-            ogs_app()->logger.domain, ogs_app()->logger.level);
+            ogs_config()->logger.domain, ogs_config()->logger.level);
     if (rv != OGS_OK) {
         ogs_error("Failed to configure EIR logging [%d]", rv);
         return rv;
@@ -60,12 +60,12 @@ int eir_initialize(void)
         return rv;
     }
 
-    if (!ogs_app()->db_uri) {
-        ogs_error("No db_uri in '%s'", ogs_app()->file);
+    if (!ogs_config()->db_uri) {
+        ogs_error("No db_uri in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
-    rv = ogs_dbi_mongodb_init(ogs_app()->db_uri);
+    rv = ogs_dbi_mongodb_init(ogs_config()->db_uri);
     if (rv != OGS_OK) {
         ogs_error("Failed to initialize EIR database connection [%d]", rv);
         return rv;
@@ -108,8 +108,8 @@ void eir_terminate(void)
 {
     if (!initialized) return;
 
-    ogs_queue_term(ogs_app()->queue);
-    ogs_pollset_notify(ogs_app()->pollset);
+    ogs_queue_term(ogs_runtime()->queue);
+    ogs_pollset_notify(ogs_runtime()->pollset);
     ogs_thread_destroy(thread);
 
     eir_sbi_close();
@@ -132,8 +132,8 @@ static void eir_main(void *data)
     ogs_fsm_init(&eir_sm, eir_state_initial, eir_state_final, 0);
 
     for ( ;; ) {
-        ogs_pollset_poll(ogs_app()->pollset,
-                ogs_timer_mgr_next(ogs_app()->timer_mgr));
+        ogs_pollset_poll(ogs_runtime()->pollset,
+                ogs_timer_mgr_next(ogs_runtime()->timer_mgr));
 
         /*
          * After ogs_pollset_poll(), ogs_timer_mgr_expire() must be called.
@@ -146,12 +146,12 @@ static void eir_main(void *data)
          * because 'if rv == OGS_DONE' statement is exiting and
          * not calling ogs_timer_mgr_expire().
          */
-        ogs_timer_mgr_expire(ogs_app()->timer_mgr);
+        ogs_timer_mgr_expire(ogs_runtime()->timer_mgr);
 
         for ( ;; ) {
             eir_event_t *e = NULL;
 
-            rv = ogs_queue_trypop(ogs_app()->queue, (void**)&e);
+            rv = ogs_queue_trypop(ogs_runtime()->queue, (void**)&e);
             ogs_assert(rv != OGS_ERROR);
 
             if (rv == OGS_DONE)

@@ -104,7 +104,7 @@ void amf_sctp_event_push(int id,
     e->ngap.max_num_of_istreams = max_num_of_istreams;
     e->ngap.max_num_of_ostreams = max_num_of_ostreams;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
         ogs_free(e->ngap.addr);
@@ -114,7 +114,7 @@ void amf_sctp_event_push(int id,
     }
 #if HAVE_USRSCTP
     else {
-        ogs_pollset_notify(ogs_app()->pollset);
+        ogs_pollset_notify(ogs_runtime()->pollset);
     }
 #endif
 }

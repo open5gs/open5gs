@@ -150,7 +150,7 @@ static ogs_sbi_session_t *session_add(ogs_sbi_server_t *server,
     sbi_sess->connection = connection;
 
     sbi_sess->timer = ogs_timer_add(
-            ogs_app()->timer_mgr, session_timer_expired,
+            ogs_runtime()->timer_mgr, session_timer_expired,
             OGS_UINT_TO_POINTER(sbi_sess->id));
     if (!sbi_sess->timer) {
         ogs_error("ogs_timer_add() failed");
@@ -292,7 +292,7 @@ static int server_start(ogs_sbi_server_t *server,
     mhd_info = MHD_get_daemon_info(server->mhd, MHD_DAEMON_INFO_LISTEN_FD);
     ogs_assert(mhd_info);
 
-    server->node.poll = ogs_pollset_add(ogs_app()->pollset,
+    server->node.poll = ogs_pollset_add(ogs_runtime()->pollset,
             OGS_POLLIN, mhd_info->listen_fd, run, server->mhd);
     ogs_assert(server->node.poll);
 
@@ -415,7 +415,7 @@ static bool server_send_rspmem_persistent(
 
     session_remove(sbi_sess);
 
-    request->poll.write = ogs_pollset_add(ogs_app()->pollset,
+    request->poll.write = ogs_pollset_add(ogs_runtime()->pollset,
                     OGS_POLLOUT, mhd_socket, run, mhd_daemon);
     ogs_assert(request->poll.write);
 
@@ -480,7 +480,7 @@ static void notify_connection(void *cls,
             mhd_socket = mhd_info->connect_fd;
             ogs_assert(mhd_socket != INVALID_SOCKET);
 
-            poll.read = ogs_pollset_add(ogs_app()->pollset,
+            poll.read = ogs_pollset_add(ogs_runtime()->pollset,
                     OGS_POLLIN, mhd_socket, run, mhd_daemon);
             ogs_assert(poll.read);
             *socket_context = poll.read;

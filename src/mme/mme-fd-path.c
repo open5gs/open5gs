@@ -1307,14 +1307,14 @@ static void mme_s6a_aia_cb(void *data, struct msg **msg)
         e->enb_ue_id = enb_ue->id;
         e->gtp_xact_id = sess_data->gtp_xact_id;
         e->s6a_message = s6a_message;
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
             mme_event_free(e);
             error++;
             goto cleanup;
         } else {
-            ogs_pollset_notify(ogs_app()->pollset);
+            ogs_pollset_notify(ogs_runtime()->pollset);
             /* Transfer ownership of s6a_message to event */
             s6a_message = NULL;
         }
@@ -1811,14 +1811,14 @@ static void mme_s6a_ula_cb(void *data, struct msg **msg)
         e->mme_ue_id = mme_ue->id;
         e->enb_ue_id = enb_ue->id;
         e->s6a_message = s6a_message;
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
             mme_event_free(e);
             error++;
             goto cleanup;
         } else {
-            ogs_pollset_notify(ogs_app()->pollset);
+            ogs_pollset_notify(ogs_runtime()->pollset);
             /* Transfer ownership of s6a_message to event */
             s6a_message = NULL;
         }
@@ -2165,14 +2165,14 @@ static void mme_s6a_pua_cb(void *data, struct msg **msg)
         e->mme_ue_id = mme_ue->id;
         e->enb_ue_id = enb_ue->id;
         e->s6a_message = s6a_message;
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
             mme_event_free(e);
             error++;
             goto cleanup;
         } else {
-            ogs_pollset_notify(ogs_app()->pollset);
+            ogs_pollset_notify(ogs_runtime()->pollset);
             /* Transfer ownership of s6a_message to event */
             s6a_message = NULL;
         }
@@ -2372,13 +2372,13 @@ static int mme_s6a_clr_cb(struct msg **msg, struct avp *avp,
     }
     e->mme_ue_id = mme_ue->id;
     e->s6a_message = s6a_message;
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
         ogs_free(s6a_message);
         mme_event_free(e);
     } else {
-        ogs_pollset_notify(ogs_app()->pollset);
+        ogs_pollset_notify(ogs_runtime()->pollset);
         /* Transfer ownership of s6a_message to event */
         s6a_message = NULL;
     }
@@ -2721,14 +2721,14 @@ static int mme_s6a_idr_cb(struct msg **msg, struct avp *avp,
     }
     e->mme_ue_id = mme_ue->id;
     e->s6a_message = s6a_message;
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
         ogs_subscription_data_free(subscription_data);
         ogs_free(s6a_message);
         mme_event_free(e);
     } else {
-        ogs_pollset_notify(ogs_app()->pollset);
+        ogs_pollset_notify(ogs_runtime()->pollset);
         /* Transfer ownership of s6a_message to event */
         s6a_message = NULL;
     }
@@ -2957,7 +2957,7 @@ static int mme_s13_push_event(mme_ue_t *mme_ue, enb_ue_t *enb_ue,
     e->eir_check_id = eir_check_id;
     e->s13_message = s13_message;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
         mme_event_free(e);
@@ -2965,7 +2965,7 @@ static int mme_s13_push_event(mme_ue_t *mme_ue, enb_ue_t *enb_ue,
         return OGS_ERROR;
     }
 
-    ogs_pollset_notify(ogs_app()->pollset);
+    ogs_pollset_notify(ogs_runtime()->pollset);
     return OGS_OK;
 }
 

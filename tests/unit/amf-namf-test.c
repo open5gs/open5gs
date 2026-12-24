@@ -159,8 +159,8 @@ static void modification_rejects_unavailable_paging_client(
     int rv, stream_token;
     ogs_log_level_e amf_level = ogs_log_get_domain_level(__amf_log_domain);
     ogs_log_level_e sbi_level = ogs_log_get_domain_level(__ogs_sbi_domain);
-    uint64_t saved_nf = ogs_app()->pool.nf;
-    ogs_timer_mgr_t *saved_timer_mgr = ogs_app()->timer_mgr;
+    uint64_t saved_nf = ogs_runtime()->pool.nf;
+    ogs_timer_mgr_t *saved_timer_mgr = ogs_runtime()->timer_mgr;
     amf_sess_t sess = { .psi = 1 };
     OpenAPI_ref_to_binary_data_t n1_part = { .content_id = "n1" };
     OpenAPI_ref_to_binary_data_t n2_part = { .content_id = "n2" };
@@ -179,9 +179,9 @@ static void modification_rejects_unavailable_paging_client(
     ogs_sbi_message_t message = { .N1N2MessageTransferReqData = &request };
 
     /* Occupy the only client slot so the callback endpoint cannot be added. */
-    ogs_app()->pool.nf = 1;
-    ogs_app()->timer_mgr = ogs_timer_mgr_create(1);
-    ogs_assert(ogs_app()->timer_mgr);
+    ogs_runtime()->pool.nf = 1;
+    ogs_runtime()->timer_mgr = ogs_timer_mgr_create(1);
+    ogs_assert(ogs_runtime()->timer_mgr);
     ogs_sbi_client_init(1, 1);
     ogs_assert(ogs_sbi_client_from_uri("http://127.0.0.2:8080/callback"));
 
@@ -214,9 +214,9 @@ static void modification_rejects_unavailable_paging_client(
     ogs_free(transfer_ue);
     transfer_ue = NULL;
     ogs_sbi_client_final();
-    ogs_timer_mgr_destroy(ogs_app()->timer_mgr);
-    ogs_app()->timer_mgr = saved_timer_mgr;
-    ogs_app()->pool.nf = saved_nf;
+    ogs_timer_mgr_destroy(ogs_runtime()->timer_mgr);
+    ogs_runtime()->timer_mgr = saved_timer_mgr;
+    ogs_runtime()->pool.nf = saved_nf;
 }
 
 abts_suite *test_amf_namf(abts_suite *suite)

@@ -96,7 +96,7 @@ static int pcrf_context_validation(void)
         self.diam_config->cnf_diamrlm == NULL ||
         self.diam_config->cnf_addr == NULL)) {
         ogs_error("No pcrf.freeDiameter in '%s'",
-                ogs_app()->file);
+                ogs_config()->file);
         return OGS_ERROR;
     }
 
@@ -109,7 +109,7 @@ int pcrf_context_parse_config(void)
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = pcrf_context_prepare();
@@ -387,7 +387,7 @@ int pcrf_context_parse_config(void)
     }
 
     /* After pcrf.yaml, so that anything set in both is an error */
-    rv = ogs_dbi_parse_policy_file(ogs_app()->policy_file);
+    rv = ogs_dbi_parse_policy_file(ogs_config()->policy_file);
     if (rv != OGS_OK) {
         ogs_error("ogs_dbi_parse_policy_file() failed");
         return rv;
@@ -427,7 +427,7 @@ int pcrf_db_qos_data(
         rv = ogs_dbi_policy_session_data(supi, NULL, NULL, apn, session_data);
         if (rv != OGS_OK)
             ogs_error("ogs_dbi_policy_session_data() failed for APN(%s)", apn);
-    } else if (!ogs_app()->db_uri) {
+    } else if (!ogs_config()->db_uri) {
         /* MongoDB is not initialized without db_uri */
         rv = OGS_ERROR;
         ogs_warn("No policy and no db_uri for IMSI(%s)+APN(%s)",

@@ -1291,14 +1291,14 @@ cleanup:
 
     /* Publish only after the Diameter state is available to the FSM. */
     if (e) {
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
             ogs_event_free(e);
             error++;
         } else {
             gx_message = NULL; /* Transfer ownership to event */
-            ogs_pollset_notify(ogs_app()->pollset);
+            ogs_pollset_notify(ogs_runtime()->pollset);
         }
     }
 
@@ -1558,7 +1558,7 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
 
         e->sess_id = sess->id;
         e->gx_message = gx_message;
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
             /* We still own gx_message and free it at out. */
@@ -1567,7 +1567,7 @@ static int smf_gx_rar_cb( struct msg **msg, struct avp *avp,
             result_code = OGS_DIAM_UNABLE_TO_COMPLY;
             goto out;
         } else {
-            ogs_pollset_notify(ogs_app()->pollset);
+            ogs_pollset_notify(ogs_runtime()->pollset);
             /* gx_message ownership transferred to event queue */
             gx_message = NULL;
         }
@@ -1636,7 +1636,7 @@ int smf_gx_init(void)
     struct disp_when data;
 
     ogs_thread_mutex_init(&sess_state_mutex);
-    ogs_pool_init(&sess_state_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&sess_state_pool, ogs_runtime()->pool.sess);
 
     /* Install objects definitions for this application */
     ret = ogs_diam_gx_init();

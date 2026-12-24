@@ -43,8 +43,8 @@ void sgwu_context_init(void)
     ogs_pfcp_self()->up_function_features_len = 2;
 
     ogs_list_init(&self.sess_list);
-    ogs_pool_init(&sgwu_sess_pool, ogs_app()->pool.sess);
-    ogs_pool_init(&sgwu_sxa_seid_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&sgwu_sess_pool, ogs_runtime()->pool.sess);
+    ogs_pool_init(&sgwu_sxa_seid_pool, ogs_runtime()->pool.sess);
     ogs_pool_random_id_generate(&sgwu_sxa_seid_pool, OGS_MAX_POOL_ID);
 
     self.sgwu_sxa_seid_hash = ogs_hash_make();
@@ -85,7 +85,7 @@ static int sgwu_context_prepare(void)
 static int sgwu_context_validation(void)
 {
     if (ogs_list_first(&ogs_gtp_self()->gtpu_list) == NULL) {
-        ogs_error("No sgwu.gtpu in '%s'", ogs_app()->file);
+        ogs_error("No sgwu.gtpu in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
     return OGS_OK;
@@ -97,7 +97,7 @@ int sgwu_context_parse_config(void)
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = sgwu_context_prepare();

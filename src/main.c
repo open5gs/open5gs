@@ -21,7 +21,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "version.h"
 
 static void show_version(void)
@@ -87,7 +87,7 @@ static void terminate(void)
 {
     app_terminate();
 
-    ogs_app_terminate();
+    ogs_runtime_terminate();
 }
 
 int main(int argc, const char *const argv[])
@@ -207,7 +207,8 @@ int main(int argc, const char *const argv[])
     ogs_signal_init();
     ogs_setup_signal_thread();
 
-    rv = ogs_app_initialize(OPEN5GS_VERSION, DEFAULT_CONFIG_FILENAME, argv_out);
+    rv = ogs_runtime_initialize(
+            OPEN5GS_VERSION, DEFAULT_CONFIG_FILENAME, argv_out);
     if (rv != OGS_OK) {
         if (rv == OGS_RETRY)
             return EXIT_SUCCESS;

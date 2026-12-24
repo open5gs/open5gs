@@ -26,8 +26,8 @@
 
 void mme_event_term(void)
 {
-    ogs_queue_term(ogs_app()->queue);
-    ogs_pollset_notify(ogs_app()->pollset);
+    ogs_queue_term(ogs_runtime()->queue);
+    ogs_pollset_notify(ogs_runtime()->pollset);
 }
 
 mme_event_t *mme_event_new(mme_event_e id)
@@ -128,7 +128,7 @@ void mme_sctp_event_push(mme_event_e id,
     e->max_num_of_istreams = max_num_of_istreams;
     e->max_num_of_ostreams = max_num_of_ostreams;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
         ogs_free(e->addr);
@@ -138,7 +138,7 @@ void mme_sctp_event_push(mme_event_e id,
     }
 #if HAVE_USRSCTP
     else {
-        ogs_pollset_notify(ogs_app()->pollset);
+        ogs_pollset_notify(ogs_runtime()->pollset);
     }
 #endif
 }

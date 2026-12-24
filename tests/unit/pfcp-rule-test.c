@@ -1117,9 +1117,9 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
     int family[] = { AF_INET, AF_INET6 };
     size_t i;
 
-    ogs_app_context_init();
-    ogs_app()->pool.nf = 8;
-    ogs_app()->pool.sess = 8;
+    ogs_runtime_context_init();
+    ogs_runtime()->pool.nf = 8;
+    ogs_runtime()->pool.sess = 8;
     ogs_pfcp_context_init();
     /* Context initialization must preserve the configured test log level. */
     ogs_log_set_domain_level(__ogs_pfcp_domain, level);
@@ -1145,7 +1145,7 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
     abts_run_test(suite, test_parse_f_seid, NULL);
 
     ogs_pfcp_context_final();
-    ogs_app_context_final();
+    ogs_runtime_context_final();
 
     return suite;
 }

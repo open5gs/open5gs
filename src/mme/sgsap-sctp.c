@@ -46,7 +46,7 @@ ogs_sock_t *sgsap_client(mme_vlr_t *vlr)
         usrsctp_set_non_blocking((struct socket *)sock, 1);
         usrsctp_set_upcall((struct socket *)sock, usrsctp_recv_handler, NULL);
 #else
-        vlr->poll = ogs_pollset_add(ogs_app()->pollset,
+        vlr->poll = ogs_pollset_add(ogs_runtime()->pollset,
                 OGS_POLLIN, sock->fd, lksctp_recv_handler, sock);
         ogs_assert(vlr->poll);
 #endif

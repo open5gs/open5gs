@@ -1193,9 +1193,9 @@ static void delete_timeout_cancels_attach(abts_case *tc, void *data)
 
 static void update_bearer_holding_expiry(abts_case *tc, void *data)
 {
-    ogs_timer_mgr_t *saved_timers = ogs_app()->timer_mgr;
-    uint64_t saved_xacts = ogs_app()->pool.xact;
-    ogs_app_local_conf_t saved_conf = *ogs_local_conf();
+    ogs_timer_mgr_t *saved_timers = ogs_runtime()->timer_mgr;
+    uint64_t saved_xacts = ogs_runtime()->pool.xact;
+    ogs_local_conf_t saved_conf = *ogs_local_conf();
     ogs_log_level_e level = ogs_log_get_domain_level(__emm_log_domain);
     ogs_gtp_node_t node = {0};
     ogs_gtp2_header_t header = {0};
@@ -1210,8 +1210,8 @@ static void update_bearer_holding_expiry(abts_case *tc, void *data)
     f->bearer[0].sess_id = f->sess[0].id;
     f->bearer[0].ebi = 5;
     node.addr.sin.sin_family = AF_INET;
-    ogs_app()->pool.xact = 1;
-    ogs_app()->timer_mgr = ogs_timer_mgr_create(3);
+    ogs_runtime()->pool.xact = 1;
+    ogs_runtime()->timer_mgr = ogs_timer_mgr_create(3);
     ogs_local_conf()->time.message.gtp.t3_holding_duration =
         ogs_time_from_sec(60);
     ogs_local_conf()->time.message.gtp.t3_response_duration =
@@ -1244,7 +1244,7 @@ static void update_bearer_holding_expiry(abts_case *tc, void *data)
 
     /* The UE answers paging after the GTP holding timer has deleted xact. */
     ogs_timer_start(xact->tm_holding, -1);
-    ogs_timer_mgr_expire(ogs_app()->timer_mgr);
+    ogs_timer_mgr_expire(ogs_runtime()->timer_mgr);
     ABTS_PTR_EQUAL(tc, NULL, ogs_gtp_xact_find_by_id(id));
     ABTS_TRUE(tc, ogs_list_empty(&node.remote_list));
     ABTS_TRUE(tc, ogs_list_empty(&f->bearer[0].update.xact_list));
@@ -1257,13 +1257,13 @@ static void update_bearer_holding_expiry(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, 0, f->modifies);
     ABTS_INT_EQUAL(tc, 0, f->ue.paging.type);
     ABTS_INT_EQUAL(tc, OGS_INFINITE_TIME,
-            ogs_timer_mgr_next(ogs_app()->timer_mgr));
+            ogs_timer_mgr_next(ogs_runtime()->timer_mgr));
 
     ogs_gtp_xact_delete_all(&node);
     ogs_gtp_xact_final();
-    ogs_timer_mgr_destroy(ogs_app()->timer_mgr);
-    ogs_app()->timer_mgr = saved_timers;
-    ogs_app()->pool.xact = saved_xacts;
+    ogs_timer_mgr_destroy(ogs_runtime()->timer_mgr);
+    ogs_runtime()->timer_mgr = saved_timers;
+    ogs_runtime()->pool.xact = saved_xacts;
     *ogs_local_conf() = saved_conf;
     fixture_final();
 }

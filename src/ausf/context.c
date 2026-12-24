@@ -85,7 +85,7 @@ int ausf_context_parse_config(void)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = ausf_context_prepare();
@@ -99,7 +99,7 @@ int ausf_context_parse_config(void)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, "ausf")) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t ausf_iter;
             ogs_yaml_iter_recurse(&root_iter, &ausf_iter);
             while (ogs_yaml_iter_next(&ausf_iter)) {

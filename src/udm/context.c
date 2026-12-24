@@ -41,7 +41,7 @@ void udm_context_init(void)
     ogs_log_install_domain(&__udm_log_domain, "udm", ogs_core()->log.level);
 
     ogs_pool_init(&udm_ue_pool, ogs_global_conf()->max.ue);
-    ogs_pool_init(&udm_sess_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&udm_sess_pool, ogs_runtime()->pool.sess);
 #define MAX_NUM_OF_UDM_SDM_SUBSCRIPTIONS_PER_UE 4
     max_num_of_udm_sdm_subscriptions = ogs_global_conf()->max.ue *
             MAX_NUM_OF_UDM_SDM_SUBSCRIPTIONS_PER_UE;
@@ -102,7 +102,7 @@ int udm_context_parse_config(void)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = udm_context_prepare();
@@ -116,7 +116,7 @@ int udm_context_parse_config(void)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, "udm")) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t udm_iter;
             ogs_yaml_iter_recurse(&root_iter, &udm_iter);
             while (ogs_yaml_iter_next(&udm_iter)) {

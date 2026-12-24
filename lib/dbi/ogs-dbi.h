@@ -21,7 +21,7 @@
 #define OGS_DBI_H
 
 #include "crypt/ogs-crypt.h"
-#include "app/ogs-app.h"
+#include "config/ogs-config.h"
 
 #define OGS_DBI_INSIDE
 

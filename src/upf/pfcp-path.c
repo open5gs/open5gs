@@ -32,7 +32,7 @@ static void pfcp_node_fsm_init(ogs_pfcp_node_t *node, bool try_to_associate)
     e.pfcp_node = node;
 
     if (try_to_associate == true) {
-        node->t_association = ogs_timer_add(ogs_app()->timer_mgr,
+        node->t_association = ogs_timer_add(ogs_runtime()->timer_mgr,
                 upf_timer_association, node);
         ogs_assert(node->t_association);
     }
@@ -174,7 +174,7 @@ static void pfcp_recv_cb(short when, ogs_socket_t fd, void *data)
     e->pkbuf = pkbuf;
     e->pfcp_message = message;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
         goto cleanup;
@@ -198,7 +198,7 @@ int upf_pfcp_open(void)
         sock = ogs_pfcp_server(node);
         if (!sock) return OGS_ERROR;
 
-        node->poll = ogs_pollset_add(ogs_app()->pollset,
+        node->poll = ogs_pollset_add(ogs_runtime()->pollset,
                 OGS_POLLIN, sock->fd, pfcp_recv_cb, sock);
         ogs_assert(node->poll);
     }
@@ -206,7 +206,7 @@ int upf_pfcp_open(void)
         sock = ogs_pfcp_server(node);
         if (!sock) return OGS_ERROR;
 
-        node->poll = ogs_pollset_add(ogs_app()->pollset,
+        node->poll = ogs_pollset_add(ogs_runtime()->pollset,
                 OGS_POLLIN, sock->fd, pfcp_recv_cb, sock);
         ogs_assert(node->poll);
     }

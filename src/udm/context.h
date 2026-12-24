@@ -20,7 +20,7 @@
 #ifndef UDM_CONTEXT_H
 #define UDM_CONTEXT_H
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-crypt.h"
 #include "ogs-sbi.h"
 

@@ -443,7 +443,7 @@ static int server_start(ogs_sbi_server_t *server,
     server->cb = cb;
 
     /* Setup poll for server listening socket */
-    server->node.poll = ogs_pollset_add(ogs_app()->pollset,
+    server->node.poll = ogs_pollset_add(ogs_runtime()->pollset,
             OGS_POLLIN, sock->fd, accept_handler, server);
     ogs_assert(server->node.poll);
 
@@ -663,7 +663,8 @@ static bool server_send_rspmem_persistent(
     add_header(&nva[i++], ":status", status);
 
     ogs_snprintf(srv_version, sizeof(srv_version),
-            "Open5GS %s", ogs_app()->version ? ogs_app()->version : "TEST");
+            "Open5GS %s",
+            ogs_runtime()->version ? ogs_runtime()->version : "TEST");
     add_header(&nva[i++], "server", srv_version);
     add_header(&nva[i++], "date", get_date_string(datebuf));
 
@@ -1008,7 +1009,7 @@ static void accept_handler(short when, ogs_socket_t fd, void *data)
         }
     }
 
-    sbi_sess->poll.read = ogs_pollset_add(ogs_app()->pollset,
+    sbi_sess->poll.read = ogs_pollset_add(ogs_runtime()->pollset,
         OGS_POLLIN, new->fd, recv_handler, sbi_sess);
     ogs_assert(sbi_sess->poll.read);
 
@@ -1741,7 +1742,7 @@ static int session_send_preface(ogs_sbi_session_t *sbi_sess)
 {
     int rv;
     nghttp2_settings_entry iv[2] = {
-        { NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS, ogs_app()->pool.stream },
+        { NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS, ogs_runtime()->pool.stream },
         { NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE, MAX_HTTP_HEADER_LIST_SIZE }
     };
 
@@ -1937,7 +1938,7 @@ static void session_write_to_buffer(
     ogs_list_add(&sbi_sess->write_queue, pkbuf);
 
     if (!sbi_sess->poll.write) {
-        sbi_sess->poll.write = ogs_pollset_add(ogs_app()->pollset,
+        sbi_sess->poll.write = ogs_pollset_add(ogs_runtime()->pollset,
             OGS_POLLOUT, fd, session_write_callback, sbi_sess);
         ogs_assert(sbi_sess->poll.write);
     }

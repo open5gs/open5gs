@@ -27,7 +27,7 @@
 #include "ogs-diameter-s13.h"
 #include "ogs-gtp.h"
 #include "ogs-nas-eps.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-sctp.h"
 #include "metrics.h"
 

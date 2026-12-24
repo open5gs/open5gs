@@ -30,7 +30,7 @@ static void enable_outbound_handshake(sepp_node_t *sepp_node)
     if (sepp_node->outbound_handshake_enabled)
         return;
 
-    sepp_node->t_establish_interval = ogs_timer_add(ogs_app()->timer_mgr,
+    sepp_node->t_establish_interval = ogs_timer_add(ogs_runtime()->timer_mgr,
             sepp_timer_peer_establish, sepp_node);
     ogs_assert(sepp_node->t_establish_interval);
     sepp_node->outbound_handshake_enabled = true;

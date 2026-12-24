@@ -40,7 +40,7 @@ void upf_pfcp_state_initial(ogs_fsm_t *s, upf_event_t *e)
     node = e->pfcp_node;
     ogs_assert(node);
 
-    node->t_no_heartbeat = ogs_timer_add(ogs_app()->timer_mgr,
+    node->t_no_heartbeat = ogs_timer_add(ogs_runtime()->timer_mgr,
             upf_timer_no_heartbeat, node);
     ogs_assert(node->t_no_heartbeat);
 
@@ -416,7 +416,7 @@ static void node_timeout(ogs_pfcp_xact_t *xact, void *data)
         e = upf_event_new(UPF_EVT_N4_NO_HEARTBEAT);
         e->pfcp_node = data;
 
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
             upf_event_free(e);

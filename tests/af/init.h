@@ -20,7 +20,7 @@
 #ifndef AF_INIT_H
 #define AF_INIT_H
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 #ifdef __cplusplus
 extern "C" {

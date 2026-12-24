@@ -124,7 +124,7 @@ static size_t get_query_size_t(struct MHD_Connection *connection,
 void ogs_metrics_server_init(ogs_metrics_context_t *ctx)
 {
     ogs_list_init(&ctx->server_list);
-    ogs_pool_init(&metrics_server_pool, ogs_app()->pool.nf);
+    ogs_pool_init(&metrics_server_pool, ogs_runtime()->pool.nf);
 }
 
 void ogs_metrics_server_open(ogs_metrics_context_t *ctx)
@@ -207,7 +207,7 @@ static void mhd_server_notify_connection(void *cls,
         mhd_info = MHD_get_connection_info(connection, MHD_CONNECTION_INFO_CONNECTION_FD);
         ogs_assert(mhd_info); mhd_socket = mhd_info->connect_fd; ogs_assert(mhd_socket != INVALID_SOCKET);
 
-        poll.read = ogs_pollset_add(ogs_app()->pollset, OGS_POLLIN, mhd_socket, mhd_server_run, mhd_daemon);
+        poll.read = ogs_pollset_add(ogs_runtime()->pollset, OGS_POLLIN, mhd_socket, mhd_server_run, mhd_daemon);
         ogs_assert(poll.read);
         *socket_context = poll.read;
         break;
@@ -413,7 +413,7 @@ static int ogs_metrics_context_server_start(ogs_metrics_server_t *server)
     mhd_info = MHD_get_daemon_info(server->mhd, MHD_DAEMON_INFO_LISTEN_FD);
     ogs_assert(mhd_info);
 
-    server->node.poll = ogs_pollset_add(ogs_app()->pollset, OGS_POLLIN,
+    server->node.poll = ogs_pollset_add(ogs_runtime()->pollset, OGS_POLLIN,
                                         mhd_info->listen_fd, mhd_server_run, server->mhd);
     ogs_assert(server->node.poll);
 
@@ -445,7 +445,7 @@ static int ogs_metrics_context_server_stop(ogs_metrics_server_t *server)
 void ogs_metrics_spec_init(ogs_metrics_context_t *ctx)
 {
     ogs_list_init(&ctx->spec_list);
-    ogs_pool_init(&metrics_spec_pool, ogs_app()->metrics.max_specs);
+    ogs_pool_init(&metrics_spec_pool, ogs_config()->metrics.max_specs);
     prom_collector_registry_default_init();
 }
 

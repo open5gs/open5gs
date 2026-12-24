@@ -43,23 +43,25 @@ void ogs_sbi_context_init(OpenAPI_nf_type_e nf_type)
 
     ogs_log_install_domain(&__ogs_sbi_domain, "sbi", ogs_core()->log.level);
 
-    ogs_sbi_message_init(ogs_app()->pool.message, ogs_app()->pool.message);
-    ogs_sbi_server_init(ogs_app()->pool.event, ogs_app()->pool.event);
-    ogs_sbi_client_init(ogs_app()->pool.event, ogs_app()->pool.event);
+    ogs_sbi_message_init(
+            ogs_runtime()->pool.message, ogs_runtime()->pool.message);
+    ogs_sbi_server_init(ogs_runtime()->pool.event, ogs_runtime()->pool.event);
+    ogs_sbi_client_init(ogs_runtime()->pool.event, ogs_runtime()->pool.event);
 
     ogs_list_init(&self.nf_instance_list);
-    ogs_pool_init(&nf_instance_pool, ogs_app()->pool.nf);
-    ogs_pool_init(&nf_service_pool, ogs_app()->pool.nf_service);
+    ogs_pool_init(&nf_instance_pool, ogs_runtime()->pool.nf);
+    ogs_pool_init(&nf_service_pool, ogs_runtime()->pool.nf_service);
 
-    ogs_pool_init(&xact_pool, ogs_app()->pool.xact);
+    ogs_pool_init(&xact_pool, ogs_runtime()->pool.xact);
 
     ogs_list_init(&self.subscription_spec_list);
-    ogs_pool_init(&subscription_spec_pool, ogs_app()->pool.subscription);
+    ogs_pool_init(&subscription_spec_pool, ogs_runtime()->pool.subscription);
 
     ogs_list_init(&self.subscription_data_list);
-    ogs_pool_init(&subscription_data_pool, ogs_app()->pool.subscription);
+    ogs_pool_init(&subscription_data_pool, ogs_runtime()->pool.subscription);
 
-    ogs_pool_init(&nf_info_pool, ogs_app()->pool.nf * OGS_MAX_NUM_OF_NF_INFO);
+    ogs_pool_init(&nf_info_pool,
+            ogs_runtime()->pool.nf * OGS_MAX_NUM_OF_NF_INFO);
 
     /* Add SELF NF-Instance */
     self.nf_instance = ogs_sbi_nf_instance_add();
@@ -147,7 +149,7 @@ static int ogs_sbi_context_validation(
      * no SBI interface is required. */
     if (local && strcmp(local, "smf") != 0 && strcmp(local, "eir") != 0 &&
             ogs_sbi_server_first() == NULL) {
-        ogs_error("No %s.sbi.address: in '%s'", local, ogs_app()->file);
+        ogs_error("No %s.sbi.address: in '%s'", local, ogs_config()->file);
         return OGS_ERROR;
     }
 
@@ -229,7 +231,7 @@ int ogs_sbi_context_parse_config(
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = ogs_sbi_context_prepare();
@@ -243,7 +245,7 @@ int ogs_sbi_context_parse_config(
             return OGS_ERROR;
         }
         if (local && !strcmp(root_key, local) &&
-            idx++ == ogs_app()->config_section_id) {
+            idx++ == ogs_config()->section_id) {
             ogs_yaml_iter_t local_iter;
             ogs_yaml_iter_recurse(&root_iter, &local_iter);
             while (ogs_yaml_iter_next(&local_iter)) {
@@ -476,7 +478,7 @@ int ogs_sbi_context_parse_config(
             return OGS_ERROR;
         }
         if (local && !strcmp(root_key, local) &&
-            idx++ == ogs_app()->config_section_id) {
+            idx++ == ogs_config()->section_id) {
             ogs_yaml_iter_t local_iter;
             ogs_yaml_iter_recurse(&root_iter, &local_iter);
             while (ogs_yaml_iter_next(&local_iter)) {
@@ -1054,9 +1056,9 @@ int ogs_sbi_context_parse_server_config(
                     return OGS_ERROR;
                 }
             } else if (!strcmp(server_key, "option")) {
-                rv = ogs_app_parse_sockopt_config(&server_iter, &option);
+                rv = ogs_config_parse_sockopt(&server_iter, &option);
                 if (rv != OGS_OK) {
-                    ogs_error("ogs_app_parse_sockopt_config() failed");
+                    ogs_error("ogs_config_parse_sockopt() failed");
                     return rv;
                 }
                 is_option = true;
@@ -1473,7 +1475,7 @@ ogs_sbi_nf_instance_t *ogs_sbi_nf_instance_add(void)
     ogs_pool_alloc(&nf_instance_pool, &nf_instance);
     if (!nf_instance) {
         ogs_error("OVERFLOW nf_instance_pool [pool:%llu]",
-                (unsigned long long)ogs_app()->pool.nf);
+                (unsigned long long)ogs_runtime()->pool.nf);
         return NULL;
     }
     memset(nf_instance, 0, sizeof(ogs_sbi_nf_instance_t));
@@ -1728,7 +1730,7 @@ ogs_sbi_nf_service_t *ogs_sbi_nf_service_add(
     ogs_pool_alloc(&nf_service_pool, &nf_service);
     if (!nf_service) {
         ogs_error("OVERFLOW nf_service_pool [pool:%llu]",
-                (unsigned long long)ogs_app()->pool.nf_service);
+                (unsigned long long)ogs_runtime()->pool.nf_service);
         return NULL;
     }
     memset(nf_service, 0, sizeof(ogs_sbi_nf_service_t));
@@ -1934,7 +1936,7 @@ ogs_sbi_nf_info_t *ogs_sbi_nf_info_add(
     ogs_pool_alloc(&nf_info_pool, &nf_info);
     if (!nf_info) {
         ogs_error("OVERFLOW nf_info_pool [pool:%llu]",
-                (unsigned long long)(ogs_app()->pool.nf *
+                (unsigned long long)(ogs_runtime()->pool.nf *
                     OGS_MAX_NUM_OF_NF_INFO));
         return NULL;
     }
@@ -2202,7 +2204,7 @@ ogs_sbi_nf_service_t *ogs_sbi_nf_service_build_default(
                 "Increase 'max.peer' (current pool capacity = "
                 "max.peer * 16 = %llu).",
                 OpenAPI_service_name_ToString(name),
-                (unsigned long long)ogs_app()->pool.nf_service);
+                (unsigned long long)ogs_runtime()->pool.nf_service);
         return NULL;
     }
 
@@ -2900,7 +2902,7 @@ ogs_sbi_xact_t *ogs_sbi_xact_add(
     xact->discovery_option = discovery_option;
 
     xact->t_response = ogs_timer_add(
-            ogs_app()->timer_mgr, ogs_timer_sbi_client_wait_expire,
+            ogs_runtime()->timer_mgr, ogs_timer_sbi_client_wait_expire,
             OGS_UINT_TO_POINTER(xact->id));
     if (!xact->t_response) {
         ogs_error("ogs_timer_add() failed");
@@ -3067,7 +3069,7 @@ ogs_sbi_subscription_data_t *ogs_sbi_subscription_data_add(void)
     ogs_pool_alloc(&subscription_data_pool, &subscription_data);
     if (!subscription_data) {
         ogs_error("OVERFLOW subscription_data_pool [pool:%llu]",
-                (unsigned long long)ogs_app()->pool.subscription);
+                (unsigned long long)ogs_runtime()->pool.subscription);
         return NULL;
     }
 

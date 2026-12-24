@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "core/abts.h"
 
 /*
@@ -63,18 +63,19 @@ static void duration_config_test(abts_case *tc, void *data)
     const duration_case_t *test = data;
     int core = ogs_log_get_domain_id("core");
     ogs_log_level_e core_level = ogs_log_get_domain_level(core);
-    ogs_log_level_e app_level = ogs_log_get_domain_level(__ogs_app_domain);
+    ogs_log_level_e config_level =
+        ogs_log_get_domain_level(__ogs_config_domain);
     ogs_time_t duration = 42;
     int rv;
 
     /* Silence only the errors that a rejected value is expected to log */
     if (test->ok == false) {
         ogs_log_set_domain_level(core, OGS_LOG_FATAL);
-        ogs_log_set_domain_level(__ogs_app_domain, OGS_LOG_FATAL);
+        ogs_log_set_domain_level(__ogs_config_domain, OGS_LOG_FATAL);
     }
-    rv = ogs_app_parse_duration_msec(&duration, "test", "duration",
+    rv = ogs_config_parse_duration_msec(&duration, "test", "duration",
             test->value, test->min_msec, test->max_msec);
-    ogs_log_set_domain_level(__ogs_app_domain, app_level);
+    ogs_log_set_domain_level(__ogs_config_domain, config_level);
     ogs_log_set_domain_level(core, core_level);
 
     if (test->ok) {

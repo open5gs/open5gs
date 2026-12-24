@@ -1048,7 +1048,7 @@ int upf_gtp_init(void)
     ogs_pkbuf_config_t config;
     memset(&config, 0, sizeof config);
 
-    config.cluster_2048_pool = ogs_app()->pool.gtpu;
+    config.cluster_2048_pool = ogs_runtime()->pool.gtpu;
 
 #if OGS_USE_TALLOC == 1
     /* allocate a talloc pool for GTP to ensure it doesn't have to go back
@@ -1110,7 +1110,7 @@ int upf_gtp_open(void)
         else if (sock->family == AF_INET6)
             ogs_gtp_self()->gtpu_sock6 = sock;
 
-        node->poll = ogs_pollset_add(ogs_app()->pollset,
+        node->poll = ogs_pollset_add(ogs_runtime()->pollset,
                 OGS_POLLIN, sock->fd, _gtpv1_u_recv_cb, sock);
         ogs_assert(node->poll);
     }
@@ -1139,11 +1139,11 @@ int upf_gtp_open(void)
 
         if (dev->is_tap) {
             _get_dev_mac_addr(dev->ifname, dev->mac_addr);
-            dev->poll = ogs_pollset_add(ogs_app()->pollset,
+            dev->poll = ogs_pollset_add(ogs_runtime()->pollset,
                     OGS_POLLIN, dev->fd, _gtpv1_tun_recv_eth_cb, NULL);
             ogs_assert(dev->poll);
         } else {
-            dev->poll = ogs_pollset_add(ogs_app()->pollset,
+            dev->poll = ogs_pollset_add(ogs_runtime()->pollset,
                     OGS_POLLIN, dev->fd, _gtpv1_tun_recv_cb, NULL);
             ogs_assert(dev->poll);
         }

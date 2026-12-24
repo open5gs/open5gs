@@ -20,7 +20,7 @@
 #ifndef EIR_CONTEXT_H
 #define EIR_CONTEXT_H
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-dbi.h"
 #include "ogs-sbi.h"
 #include "ogs-diameter-s13.h"

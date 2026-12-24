@@ -47,8 +47,8 @@ void pcf_context_init(void)
 
     ogs_pool_init(&pcf_ue_am_pool, ogs_global_conf()->max.ue);
     ogs_pool_init(&pcf_ue_sm_pool, ogs_global_conf()->max.ue);
-    ogs_pool_init(&pcf_sess_pool, ogs_app()->pool.sess);
-    ogs_pool_init(&pcf_app_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&pcf_sess_pool, ogs_runtime()->pool.sess);
+    ogs_pool_init(&pcf_app_pool, ogs_runtime()->pool.sess);
 
     ogs_list_init(&self.pcf_ue_am_list);
     ogs_list_init(&self.pcf_ue_sm_list);
@@ -196,7 +196,7 @@ int pcf_context_parse_config(void)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = pcf_context_prepare();
@@ -210,7 +210,7 @@ int pcf_context_parse_config(void)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, "pcf")) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t pcf_iter;
             ogs_yaml_iter_recurse(&root_iter, &pcf_iter);
             while (ogs_yaml_iter_next(&pcf_iter)) {
@@ -259,7 +259,7 @@ int pcf_context_parse_config(void)
     }
 
     /* After pcf.yaml, so that anything set in both is an error */
-    rv = ogs_dbi_parse_policy_file(ogs_app()->policy_file);
+    rv = ogs_dbi_parse_policy_file(ogs_config()->policy_file);
     if (rv != OGS_OK) {
         ogs_error("ogs_dbi_parse_policy_file() failed");
         return rv;
@@ -894,7 +894,7 @@ int pcf_get_session_data(const char *supi,
                         "SUPI[%s] SST[%d] SD[0x%x] DNN[%s]",
                         supi, s_nssai->sst, s_nssai->sd.v, dnn);
         }
-    } else if (!ogs_app()->db_uri) {
+    } else if (!ogs_config()->db_uri) {
         /* MongoDB is not initialized without db_uri */
         rv = OGS_ERROR;
         if (!(flags & PCF_SESSION_DATA_FLAG_NO_ERROR_LOG))

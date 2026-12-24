@@ -36,13 +36,13 @@ libaf_sources = files('''
 
 libaf = static_library('af',
     sources : libaf_sources,
-    dependencies : [libapp_dep,
+    dependencies : [libruntime_dep,
                     libcrypt_dep,
                     libsbi_dep],
     install : false)
 
 libaf_dep = declare_dependency(
     link_with : libaf,
-    dependencies : [libapp_dep,
+    dependencies : [libruntime_dep,
                     libcrypt_dep,
                     libsbi_dep])

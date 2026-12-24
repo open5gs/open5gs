@@ -62,11 +62,11 @@ libdbi = library('ogsdbi',
     version : libogslib_version,
     c_args : libdbi_c_args,
     include_directories : [libdbi_inc, libinc],
-    dependencies : [libapp_dep, libmongoc_dep],
+    dependencies : [libconfig_dep, libmongoc_dep],
     install : true)
 
 libdbi_dep = declare_dependency(
     link_with : libdbi,
     include_directories : [libdbi_inc, libinc],
     compile_args : libdbi_public_c_args,
-    dependencies : [libproto_dep, libmongoc_dep])
+    dependencies : [libconfig_dep, libmongoc_dep])

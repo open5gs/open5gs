@@ -83,14 +83,14 @@ void smf_context_init(void)
     ogs_log_install_domain(&__smf_log_domain, "smf", ogs_core()->log.level);
     ogs_log_install_domain(&__gsm_log_domain, "gsm", ogs_core()->log.level);
 
-    ogs_pool_init(&smf_gtp_node_pool, ogs_app()->pool.nf);
+    ogs_pool_init(&smf_gtp_node_pool, ogs_runtime()->pool.nf);
     ogs_pool_init(&smf_ue_pool, ogs_global_conf()->max.ue);
-    ogs_pool_init(&smf_bearer_pool, ogs_app()->pool.bearer);
+    ogs_pool_init(&smf_bearer_pool, ogs_runtime()->pool.bearer);
     ogs_pool_init(&smf_pf_pool,
-            ogs_app()->pool.bearer * OGS_MAX_NUM_OF_FLOW_IN_BEARER);
+            ogs_runtime()->pool.bearer * OGS_MAX_NUM_OF_FLOW_IN_BEARER);
 
-    ogs_pool_init(&smf_sess_pool, ogs_app()->pool.sess);
-    ogs_pool_init(&smf_n4_seid_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&smf_sess_pool, ogs_runtime()->pool.sess);
+    ogs_pool_init(&smf_n4_seid_pool, ogs_runtime()->pool.sess);
     ogs_pool_random_id_generate(&smf_n4_seid_pool, OGS_MAX_POOL_ID);
 
     self.supi_hash = ogs_hash_make();
@@ -177,15 +177,15 @@ static int smf_context_validation(void)
     ogs_assert(nf_instance);
 
     if (self.dns[0] == NULL && self.dns6[0] == NULL) {
-        ogs_error("No smf.dns in '%s'", ogs_app()->file);
+        ogs_error("No smf.dns in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
     if (ogs_list_first(&ogs_gtp_self()->gtpu_list) == NULL) {
-        ogs_error("No smf.gtpu.address in '%s'", ogs_app()->file);
+        ogs_error("No smf.gtpu.address in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
     if (ogs_list_first(&ogs_pfcp_self()->subnet_list) == NULL) {
-        ogs_error("No smf.session.subnet: in '%s'", ogs_app()->file);
+        ogs_error("No smf.session.subnet: in '%s'", ogs_config()->file);
         return OGS_ERROR;
     }
 
@@ -305,7 +305,7 @@ int smf_context_parse_config(void)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = smf_context_prepare();
@@ -319,7 +319,7 @@ int smf_context_parse_config(void)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, "smf")) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t smf_iter;
             ogs_yaml_iter_recurse(&root_iter, &smf_iter);
             while (ogs_yaml_iter_next(&smf_iter)) {
@@ -1718,7 +1718,7 @@ smf_sess_t *smf_sess_add_by_apn(smf_ue_t *smf_ue, char *apn, uint8_t rat_type)
     ogs_pool_id_calloc(&smf_sess_pool, &sess);
     if (!sess) {
         ogs_error("Maximum number of session[%lld] reached",
-                    (long long)ogs_app()->pool.sess);
+                    (long long)ogs_runtime()->pool.sess);
         return NULL;
     }
 
@@ -1727,7 +1727,7 @@ smf_sess_t *smf_sess_add_by_apn(smf_ue_t *smf_ue, char *apn, uint8_t rat_type)
     smf_pf_precedence_pool_init(sess);
 
     sess->index = ogs_pool_index(&smf_sess_pool, sess);
-    ogs_assert(sess->index > 0 && sess->index <= ogs_app()->pool.sess);
+    ogs_assert(sess->index > 0 && sess->index <= ogs_runtime()->pool.sess);
 
     /* Set TEID & SEID */
     ogs_pool_alloc(&smf_n4_seid_pool, &sess->smf_n4_seid_node);
@@ -1972,7 +1972,7 @@ smf_sess_t *smf_sess_add_by_psi(smf_ue_t *smf_ue, uint8_t psi)
     ogs_pool_id_calloc(&smf_sess_pool, &sess);
     if (!sess) {
         ogs_error("Maximum number of session[%lld] reached",
-            (long long)ogs_app()->pool.sess);
+            (long long)ogs_runtime()->pool.sess);
         return NULL;
     }
 
@@ -1985,7 +1985,7 @@ smf_sess_t *smf_sess_add_by_psi(smf_ue_t *smf_ue, uint8_t psi)
     smf_pf_precedence_pool_init(sess);
 
     sess->index = ogs_pool_index(&smf_sess_pool, sess);
-    ogs_assert(sess->index > 0 && sess->index <= ogs_app()->pool.sess);
+    ogs_assert(sess->index > 0 && sess->index <= ogs_runtime()->pool.sess);
 
     /* Set TEID & SEID */
     ogs_pool_alloc(&smf_n4_seid_pool, &sess->smf_n4_seid_node);
@@ -2318,7 +2318,7 @@ void smf_sess_finish_replacement(smf_sess_t *sess)
 
     /* The server dispatcher will run after the old context is removed. */
     sess->replacement_create = NULL;
-    if (ogs_queue_trypush(ogs_app()->queue, e) != OGS_OK)
+    if (ogs_queue_trypush(ogs_runtime()->queue, e) != OGS_OK)
         discard_replacement_create(e);
 
     SMF_SESS_CLEAR(sess);

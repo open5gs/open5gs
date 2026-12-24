@@ -49,13 +49,13 @@ void af_local_discover_and_send(
     e->local.data = data;
     e->local.build = build;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed [%d] in %s",
                 (int)rv, af_local_get_name(e->local_id));
         ogs_event_free(e);
     } else {
-        ogs_pollset_notify(ogs_app()->pollset);
+        ogs_pollset_notify(ogs_runtime()->pollset);
     }
 }
 
@@ -75,12 +75,12 @@ void af_local_send_to_pcf(
     e->local.data = data;
     e->local.build = build;
 
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed [%d] in %s",
                 (int)rv, af_local_get_name(e->local_id));
         ogs_event_free(e);
     } else {
-        ogs_pollset_notify(ogs_app()->pollset);
+        ogs_pollset_notify(ogs_runtime()->pollset);
     }
 }

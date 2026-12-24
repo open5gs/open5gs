@@ -20,7 +20,7 @@
 #ifndef NSSF_CONTEXT_H
 #define NSSF_CONTEXT_H
 
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 #include "ogs-sbi.h"
 
 #include "nssf-sm.h"

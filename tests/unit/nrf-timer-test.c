@@ -37,7 +37,7 @@ static void dispatch_all(void)
     if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
         ogs_log_set_domain_level(__nrf_log_domain, OGS_LOG_FATAL);
     memset(&sm, 0, sizeof(sm));
-    while (ogs_queue_trypop(ogs_app()->queue, (void **)&e) == OGS_OK) {
+    while (ogs_queue_trypop(ogs_runtime()->queue, (void **)&e) == OGS_OK) {
         nrf_state_operational(&sm, e);
         ogs_event_free(e);
     }
@@ -141,7 +141,7 @@ static void nrf_timer_test_subscription_validity_after_remove(
     subscription_data = ogs_sbi_subscription_data_add();
     ogs_assert(subscription_data);
     ogs_sbi_subscription_data_set_id(subscription_data, (char *)"sub-1");
-    subscription_data->t_validity = ogs_timer_add(ogs_app()->timer_mgr,
+    subscription_data->t_validity = ogs_timer_add(ogs_runtime()->timer_mgr,
             nrf_timer_subscription_validity,
             OGS_UINT_TO_POINTER(subscription_data->pool_id));
     ogs_assert(subscription_data->t_validity);
@@ -168,7 +168,7 @@ static void nrf_timer_test_subscription_validity_after_remove(
 
 abts_suite *test_nrf_timer(abts_suite *suite)
 {
-    ogs_app_context_t saved_app = *ogs_app();
+    ogs_runtime_context_t saved_runtime;
     ogs_sbi_context_t saved_sbi = *ogs_sbi_self();
     ogs_log_level_e sbi_level = ogs_log_get_domain_level(__ogs_sbi_domain);
     ogs_log_level_e nrf_level = ogs_log_get_domain_level(__nrf_log_domain);
@@ -178,22 +178,24 @@ abts_suite *test_nrf_timer(abts_suite *suite)
     if (suite->tail->not_run)
         return suite;
 
+    memcpy(&saved_runtime, ogs_runtime(), sizeof(saved_runtime));
+
     /* The SBI context temporarily owns the unit runner's message pools. */
     ogs_sbi_message_final();
-    ogs_app_context_init();
-    ogs_app()->pool.nf = 8;
-    ogs_app()->pool.nf_service = 8;
-    ogs_app()->pool.message = 16;
-    ogs_app()->pool.event = 8;
-    ogs_app()->pool.subscription = 8;
-    ogs_app()->pool.xact = 8;
-    ogs_app()->pool.timer = 32;
-    ogs_app()->pool.stream = 4;
+    ogs_runtime_context_init();
+    ogs_runtime()->pool.nf = 8;
+    ogs_runtime()->pool.nf_service = 8;
+    ogs_runtime()->pool.message = 16;
+    ogs_runtime()->pool.event = 8;
+    ogs_runtime()->pool.subscription = 8;
+    ogs_runtime()->pool.xact = 8;
+    ogs_runtime()->pool.timer = 32;
+    ogs_runtime()->pool.stream = 4;
     ogs_global_conf()->max.ue = 8;
-    ogs_app()->timer_mgr = ogs_timer_mgr_create(ogs_app()->pool.timer);
-    ogs_assert(ogs_app()->timer_mgr);
-    ogs_app()->queue = ogs_queue_create(ogs_app()->pool.event);
-    ogs_assert(ogs_app()->queue);
+    ogs_runtime()->timer_mgr = ogs_timer_mgr_create(ogs_runtime()->pool.timer);
+    ogs_assert(ogs_runtime()->timer_mgr);
+    ogs_runtime()->queue = ogs_queue_create(ogs_runtime()->pool.event);
+    ogs_assert(ogs_runtime()->queue);
 
     ogs_sbi_context_init(OpenAPI_nf_type_NRF);
     nrf_context_init();
@@ -207,9 +209,9 @@ abts_suite *test_nrf_timer(abts_suite *suite)
 
     nrf_context_final();
     ogs_sbi_context_final();
-    ogs_app_context_final();
+    ogs_runtime_context_final();
 
-    *ogs_app() = saved_app;
+    memcpy(ogs_runtime(), &saved_runtime, sizeof(saved_runtime));
     *ogs_sbi_self() = saved_sbi;
     ogs_global_conf()->max.ue = max_ue;
     ogs_sbi_message_init(32, 32);

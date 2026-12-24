@@ -21,7 +21,7 @@
 #define OGS_SBI_H
 
 #include "crypt/ogs-crypt.h"
-#include "app/ogs-app.h"
+#include "runtime/ogs-runtime.h"
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic push

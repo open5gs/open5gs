@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "app/ogs-app.h"
+#include "runtime/ogs-runtime.h"
 #include "ogs-pfcp.h"
 
 int __ogs_pfcp_domain;
@@ -52,19 +52,19 @@ void ogs_pfcp_context_init(void)
 
     ogs_log_install_domain(&__ogs_pfcp_domain, "pfcp", ogs_core()->log.level);
 
-    ogs_pool_init(&ogs_pfcp_node_pool, ogs_app()->pool.nf);
+    ogs_pool_init(&ogs_pfcp_node_pool, ogs_runtime()->pool.nf);
 
     ogs_pool_init(&ogs_pfcp_far_pool,
-            ogs_app()->pool.sess * OGS_MAX_NUM_OF_FAR);
+            ogs_runtime()->pool.sess * OGS_MAX_NUM_OF_FAR);
     ogs_pool_init(&ogs_pfcp_urr_pool,
-            ogs_app()->pool.sess * OGS_MAX_NUM_OF_URR);
+            ogs_runtime()->pool.sess * OGS_MAX_NUM_OF_URR);
     ogs_pool_init(&ogs_pfcp_qer_pool,
-            ogs_app()->pool.sess * OGS_MAX_NUM_OF_QER);
+            ogs_runtime()->pool.sess * OGS_MAX_NUM_OF_QER);
     ogs_pool_init(&ogs_pfcp_bar_pool,
-            ogs_app()->pool.sess * OGS_MAX_NUM_OF_BAR);
+            ogs_runtime()->pool.sess * OGS_MAX_NUM_OF_BAR);
 
     ogs_pool_init(&ogs_pfcp_pdr_pool,
-            ogs_app()->pool.sess * OGS_MAX_NUM_OF_PDR);
+            ogs_runtime()->pool.sess * OGS_MAX_NUM_OF_PDR);
     ogs_pool_init(&ogs_pfcp_pdr_teid_pool, ogs_pfcp_pdr_pool.size);
     /*
      * Keep the fixed set of 1..size for the PDR TEID.
@@ -82,7 +82,7 @@ void ogs_pfcp_context_init(void)
         pdr_random_to_index[ogs_pfcp_pdr_teid_pool.array[i]] = i;
 
     ogs_pool_init(&ogs_pfcp_rule_pool,
-            ogs_app()->pool.sess *
+            ogs_runtime()->pool.sess *
             OGS_MAX_NUM_OF_PDR * OGS_MAX_NUM_OF_FLOW_IN_PDR);
 
     ogs_pool_init(&ogs_pfcp_dev_pool, OGS_MAX_NUM_OF_DEV);
@@ -207,7 +207,7 @@ static int ogs_pfcp_context_validation(const char *local)
 {
     if (ogs_list_first(&self.pfcp_list) == NULL &&
         ogs_list_first(&self.pfcp_list6) == NULL) {
-        ogs_error("No %s.pfcp.address: in '%s'", local, ogs_app()->file);
+        ogs_error("No %s.pfcp.address: in '%s'", local, ogs_config()->file);
         return OGS_ERROR;
     }
     if (ogs_pfcp_check_subnet_overlapping() != OGS_OK)
@@ -223,7 +223,7 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     if (!document) {
         ogs_error("Missing PFCP configuration document");
         return OGS_ERROR;
@@ -240,7 +240,7 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, local)) &&
-            idx++ == ogs_app()->config_section_id) {
+            idx++ == ogs_config()->section_id) {
             ogs_yaml_iter_t local_iter;
             ogs_yaml_iter_recurse(&root_iter, &local_iter);
             while (ogs_yaml_iter_next(&local_iter)) {
@@ -403,11 +403,11 @@ int ogs_pfcp_context_parse_config(const char *local, const char *remote)
                                             return OGS_ERROR;
                                         }
                                     } else if (!strcmp(server_key, "option")) {
-                                        rv = ogs_app_parse_sockopt_config(
+                                        rv = ogs_config_parse_sockopt(
                                                 &server_iter, &option);
                                         if (rv != OGS_OK) {
-                                            ogs_error("ogs_app_parse_sockopt_"
-                                                    "config() failed");
+                                            ogs_error("ogs_config_parse_"
+                                                    "sockopt() failed");
                                             return rv;
                                         }
                                         is_option = true;
@@ -2774,7 +2774,7 @@ int ogs_pfcp_ue_pool_generate(void)
             }
 
             inc = 0;
-            while(poolindex < ogs_app()->pool.sess) {
+            while(poolindex < ogs_runtime()->pool.sess) {
                 ogs_pfcp_ue_ip_t *ue_ip = NULL;
 
                 ue_ip = &subnet->pool.array[poolindex];
@@ -3004,7 +3004,7 @@ ogs_pfcp_subnet_t *ogs_pfcp_subnet_add(
     if (dnn)
         ogs_cpystrn(subnet->dnn, dnn, OGS_MAX_DNN_LEN);
 
-    ogs_pool_init(&subnet->pool, ogs_app()->pool.sess);
+    ogs_pool_init(&subnet->pool, ogs_runtime()->pool.sess);
 
     ogs_list_add(&self.subnet_list, subnet);
 

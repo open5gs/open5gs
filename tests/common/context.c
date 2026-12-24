@@ -40,8 +40,8 @@ void test_context_init(void)
     memset(&self, 0, sizeof(test_context_t));
 
     ogs_pool_init(&test_ue_pool, ogs_global_conf()->max.ue);
-    ogs_pool_init(&test_sess_pool, ogs_app()->pool.sess);
-    ogs_pool_init(&test_bearer_pool, ogs_app()->pool.bearer);
+    ogs_pool_init(&test_sess_pool, ogs_runtime()->pool.sess);
+    ogs_pool_init(&test_bearer_pool, ogs_runtime()->pool.bearer);
 
     rv = ogs_getaddrinfo(&test_self()->gnb1_addr, AF_UNSPEC,
             "127.0.0.2", OGS_GTPV1_U_UDP_PORT, 0);
@@ -177,7 +177,7 @@ int test_context_parse_config(void)
     yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = test_context_prepare();
@@ -311,11 +311,11 @@ int test_context_parse_config(void)
                                             return OGS_ERROR;
                                         }
                                     } else if (!strcmp(server_key, "option")) {
-                                        rv = ogs_app_parse_sockopt_config(
+                                        rv = ogs_config_parse_sockopt(
                                                 &server_iter, &option);
                                         if (rv != OGS_OK) {
-                                            ogs_error("ogs_app_parse_sockopt_"
-                                                    "config() failed");
+                                            ogs_error("ogs_config_parse_"
+                                                    "sockopt() failed");
                                             return rv;
                                         }
                                         is_option = true;
@@ -872,11 +872,11 @@ int test_context_parse_config(void)
                                             return OGS_ERROR;
                                         }
                                     } else if (!strcmp(server_key, "option")) {
-                                        rv = ogs_app_parse_sockopt_config(
+                                        rv = ogs_config_parse_sockopt(
                                                 &server_iter, &option);
                                         if (rv != OGS_OK) {
-                                            ogs_error("ogs_app_parse_sockopt_"
-                                                    "config() failed");
+                                            ogs_error("ogs_config_parse_"
+                                                    "sockopt() failed");
                                             return rv;
                                         }
                                         is_option = true;

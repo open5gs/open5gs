@@ -73,7 +73,8 @@ static int load(abts_case *tc, const char *content, int expected)
     char path[] = "/tmp/open5gs-unit-XXXXXX";
     FILE *file = NULL;
     ogs_log_level_e dbi_level = ogs_log_get_domain_level(__ogs_dbi_domain);
-    ogs_log_level_e app_level = ogs_log_get_domain_level(__ogs_app_domain);
+    ogs_log_level_e config_level =
+        ogs_log_get_domain_level(__ogs_config_domain);
     bool written;
     int fd, rv;
 
@@ -97,11 +98,11 @@ static int load(abts_case *tc, const char *content, int expected)
     /* Silence only the errors that a rejected file is expected to log */
     if (expected != OGS_OK) {
         ogs_log_set_domain_level(__ogs_dbi_domain, OGS_LOG_NONE);
-        ogs_log_set_domain_level(__ogs_app_domain, OGS_LOG_NONE);
+        ogs_log_set_domain_level(__ogs_config_domain, OGS_LOG_NONE);
     }
     rv = ogs_dbi_subscriber_file_init(path);
     ogs_log_set_domain_level(__ogs_dbi_domain, dbi_level);
-    ogs_log_set_domain_level(__ogs_app_domain, app_level);
+    ogs_log_set_domain_level(__ogs_config_domain, config_level);
 
     /* The subscribers must not need the file anymore */
     unlink(path);

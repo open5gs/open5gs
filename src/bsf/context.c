@@ -36,7 +36,7 @@ void bsf_context_init(void)
 
     ogs_log_install_domain(&__bsf_log_domain, "bsf", ogs_core()->log.level);
 
-    ogs_pool_init(&bsf_sess_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&bsf_sess_pool, ogs_runtime()->pool.sess);
 
     self.ipv4addr_hash = ogs_hash_make();
     ogs_assert(self.ipv4addr_hash);
@@ -84,7 +84,7 @@ int bsf_context_parse_config(void)
     ogs_yaml_iter_t root_iter;
     int idx = 0;
 
-    document = ogs_app()->document;
+    document = ogs_config()->document;
     ogs_assert(document);
 
     rv = bsf_context_prepare();
@@ -98,7 +98,7 @@ int bsf_context_parse_config(void)
             return OGS_ERROR;
         }
         if ((!strcmp(root_key, "bsf")) &&
-            (idx++ == ogs_app()->config_section_id)) {
+            (idx++ == ogs_config()->section_id)) {
             ogs_yaml_iter_t bsf_iter;
             ogs_yaml_iter_recurse(&root_iter, &bsf_iter);
             while (ogs_yaml_iter_next(&bsf_iter)) {
@@ -141,7 +141,7 @@ bsf_sess_t *bsf_sess_add_by_ip_address(
     ogs_pool_alloc(&bsf_sess_pool, &sess);
     if (!sess) {
         ogs_error("Maximum number of session[%lld] reached",
-            (long long)ogs_app()->pool.sess);
+            (long long)ogs_runtime()->pool.sess);
         return NULL;
     }
     memset(sess, 0, sizeof *sess);

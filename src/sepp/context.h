@@ -21,7 +21,7 @@
 #define SEPP_CONTEXT_H
 
 #include "ogs-sbi.h"
-#include "ogs-app.h"
+#include "ogs-runtime.h"
 
 #include "timer.h"
 #include "sepp-sm.h"

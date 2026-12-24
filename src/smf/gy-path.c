@@ -1341,14 +1341,14 @@ cleanup:
 
     /* Publish only after the Diameter state is available to the FSM. */
     if (e) {
-        rv = ogs_queue_push(ogs_app()->queue, e);
+        rv = ogs_queue_push(ogs_runtime()->queue, e);
         if (rv != OGS_OK) {
             ogs_error("ogs_queue_push() failed:%d", (int)rv);
             ogs_event_free(e);
             error++;
         } else {
             gy_message = NULL; /* Transfer ownership to event */
-            ogs_pollset_notify(ogs_app()->pollset);
+            ogs_pollset_notify(ogs_runtime()->pollset);
         }
     }
 
@@ -1462,14 +1462,14 @@ static int smf_gy_rar_cb(struct msg **msg, struct avp *avp,
 
     e->sess_id = sess->id;
     e->gy_message = gy_message;
-    rv = ogs_queue_push(ogs_app()->queue, e);
+    rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {
         ogs_error("ogs_queue_push() failed:%d", (int)rv);
         ogs_event_free(e);
         result_code = OGS_DIAM_OUT_OF_SPACE;
         goto error_out;
     } else {
-        ogs_pollset_notify(ogs_app()->pollset);
+        ogs_pollset_notify(ogs_runtime()->pollset);
         /* Transfer ownership of gy_message to event */
         gy_message = NULL;
     }
@@ -1544,7 +1544,7 @@ int smf_gy_init(void)
     struct disp_when data;
 
     ogs_thread_mutex_init(&sess_state_mutex);
-    ogs_pool_init(&sess_state_pool, ogs_app()->pool.sess);
+    ogs_pool_init(&sess_state_pool, ogs_runtime()->pool.sess);
 
     /* Install objects definitions for this application */
     ret = ogs_diam_gy_init();
