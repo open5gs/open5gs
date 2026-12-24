@@ -116,6 +116,11 @@ static int policy_conf_validation(void)
     return OGS_OK;
 }
 
+/*
+ * Parse pcrf.policy, which has its sessions directly under each policy.
+ * policy_file is shared with the PCF and has them under slices. It is parsed
+ * by ogs_app_parse_policy_file().
+ */
 static int parse_policy_conf(ogs_yaml_iter_t *parent)
 {
     int rv;
@@ -481,6 +486,13 @@ int pcrf_context_parse_config(void)
         }
     }
 
+    /* After pcrf.yaml, so that a policy found in both is an error */
+    rv = ogs_app_parse_policy_file();
+    if (rv != OGS_OK) {
+        ogs_error("ogs_app_parse_policy_file() failed");
+        return rv;
+    }
+
     rv = pcrf_context_validation();
     if (rv != OGS_OK) return rv;
 
@@ -515,6 +527,11 @@ int pcrf_db_qos_data(
         rv = ogs_app_config_session_data(supi, NULL, NULL, apn, session_data);
         if (rv != OGS_OK)
             ogs_error("ogs_app_config_session_data() failed for APN(%s)", apn);
+    } else if (!ogs_app()->db_uri) {
+        /* MongoDB is not initialized without db_uri */
+        rv = OGS_ERROR;
+        ogs_warn("No policy and no db_uri for IMSI(%s)+APN(%s)",
+                imsi_bcd, apn);
     } else {
         rv = ogs_dbi_session_data(supi, NULL, apn, session_data);
         if (rv != OGS_OK)

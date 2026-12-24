@@ -237,6 +237,19 @@ int ogs_app_parse_sockopt_config(
 int ogs_app_parse_supi_range_conf(
         ogs_yaml_iter_t *parent, ogs_supi_range_t *supi_range);
 
+/* Parse a list of policies, each with a supi_range and/or plmn_id and its
+ * slices. The policies are added to ogs_local_conf()->policy_list. */
+int ogs_app_parse_policy_conf(ogs_yaml_iter_t *parent);
+
+/*
+ * Parse the policies in policy_file, for the PCF and PCRF. Do nothing if
+ * policy_file is not configured.
+ *
+ * Call this after the NF has parsed its own configuration. If that already
+ * has policies, return OGS_ERROR instead of mixing the two.
+ */
+int ogs_app_parse_policy_file(void);
+
 int ogs_app_check_policy_conf(void);
 int ogs_app_parse_session_conf(
         ogs_yaml_iter_t *parent, ogs_app_slice_conf_t *slice_conf);

@@ -1226,7 +1226,11 @@ int ogs_app_parse_supi_range_conf(
         v = (char *)ogs_yaml_iter_value(&range_iter);
 
         if (v) {
-            ogs_assert(supi_range->num < OGS_MAX_NUM_OF_SUPI_RANGE);
+            if (supi_range->num >= OGS_MAX_NUM_OF_SUPI_RANGE) {
+                ogs_error("Too many entries in supi_range, up to %d",
+                        OGS_MAX_NUM_OF_SUPI_RANGE);
+                return OGS_ERROR;
+            }
 
             /* Split the string on '-' */
             start_str = strsep(&v, "-");
@@ -1795,6 +1799,240 @@ int ogs_app_parse_session_conf(
     return OGS_OK;
 }
 
+static int parse_slice_conf(
+        ogs_yaml_iter_t *parent, ogs_app_policy_conf_t *policy_conf)
+{
+    int rv;
+    ogs_yaml_iter_t slice_array, slice_iter;
+
+    ogs_assert(parent);
+    ogs_assert(policy_conf);
+
+    ogs_yaml_iter_recurse(parent, &slice_array);
+    do {
+        ogs_app_slice_conf_t *slice_conf = NULL;
+        ogs_s_nssai_t s_nssai;
+        bool sst_presence = false;
+        bool default_indicator = false;
+
+        s_nssai.sst = 0;
+        s_nssai.sd.v = OGS_S_NSSAI_NO_SD_VALUE;
+
+        OGS_YAML_ARRAY_NEXT(&slice_array, &slice_iter);
+        while (ogs_yaml_iter_next(&slice_iter)) {
+            const char *slice_key = ogs_yaml_iter_key(&slice_iter);
+            if (!slice_key) {
+                ogs_error("Invalid key in policy.slice");
+                return OGS_ERROR;
+            }
+            if (!strcmp(slice_key, OGS_SST_STRING)) {
+                const char *v = ogs_yaml_iter_value(&slice_iter);
+                if (!v) {
+                    ogs_error("Cannot read policy.slice.sst");
+                    return OGS_ERROR;
+                }
+                sst_presence = true;
+                s_nssai.sst = atoi(v);
+            } else if (!strcmp(slice_key, OGS_SD_STRING)) {
+                const char *v = ogs_yaml_iter_value(&slice_iter);
+                if (!v) {
+                    ogs_error("Cannot read policy.slice.sd");
+                    return OGS_ERROR;
+                }
+                s_nssai.sd.v = ogs_s_nssai_sd_from_string(v).v;
+            } else if (!strcmp(slice_key, OGS_DEFAULT_INDICATOR_STRING)) {
+                int enabled = ogs_yaml_iter_bool(&slice_iter);
+                if (enabled == OGS_ERROR) {
+                    ogs_error("Cannot read policy.slice.default_indicator");
+                    return OGS_ERROR;
+                }
+                default_indicator = enabled;
+            }
+        }
+
+        if (sst_presence) {
+            slice_conf = ogs_app_slice_conf_add(policy_conf, &s_nssai);
+            if (!slice_conf) {
+                ogs_error("ogs_app_slice_conf_add() failed [SST:%d,SD:0x%x]",
+                        s_nssai.sst, s_nssai.sd.v);
+                return OGS_ERROR;
+            }
+            slice_conf->data.default_indicator = default_indicator;
+        } else {
+            ogs_error("No SST");
+            return OGS_ERROR;
+        }
+
+        OGS_YAML_ARRAY_RECURSE(&slice_array, &slice_iter);
+        while (ogs_yaml_iter_next(&slice_iter)) {
+            const char *slice_key = ogs_yaml_iter_key(&slice_iter);
+            if (!slice_key) {
+                ogs_error("Invalid key in policy.slice");
+                return OGS_ERROR;
+            }
+            if (!strcmp(slice_key, OGS_SESSION_STRING)) {
+                rv = ogs_app_parse_session_conf(&slice_iter, slice_conf);
+                if (rv != OGS_OK) {
+                    ogs_error("ogs_app_parse_session_conf() failed");
+                    return rv;
+                }
+            }
+        }
+
+    } while (ogs_yaml_iter_type(&slice_array) == YAML_SEQUENCE_NODE);
+
+    return OGS_OK;
+}
+
+int ogs_app_parse_policy_conf(ogs_yaml_iter_t *parent)
+{
+    int rv;
+    ogs_yaml_iter_t policy_array, policy_iter;
+
+    ogs_assert(parent);
+
+    ogs_yaml_iter_recurse(parent, &policy_array);
+    do {
+        const char *mnc = NULL, *mcc = NULL;
+        bool plmn_id_presence = false;
+        ogs_app_policy_conf_t *policy_conf = NULL;
+        ogs_supi_range_t supi_range;
+
+        memset(&supi_range, 0, sizeof(ogs_supi_range_t));
+
+        OGS_YAML_ARRAY_NEXT(&policy_array, &policy_iter);
+        while (ogs_yaml_iter_next(&policy_iter)) {
+            const char *policy_key = ogs_yaml_iter_key(&policy_iter);
+            if (!policy_key) {
+                ogs_error("Invalid key in policy");
+                return OGS_ERROR;
+            }
+            if (!strcmp(policy_key, "plmn_id")) {
+                ogs_yaml_iter_t plmn_id_iter;
+
+                plmn_id_presence = true;
+
+                ogs_yaml_iter_recurse(&policy_iter, &plmn_id_iter);
+                while (ogs_yaml_iter_next(&plmn_id_iter)) {
+                    const char *id_key = ogs_yaml_iter_key(&plmn_id_iter);
+                    if (!id_key) {
+                        ogs_error("Invalid key in policy.plmn_id");
+                        return OGS_ERROR;
+                    }
+                    if (!strcmp(id_key, "mcc")) {
+                        mcc = ogs_yaml_iter_value(&plmn_id_iter);
+                        if (!mcc) {
+                            ogs_error("Cannot read policy.plmn_id.mcc");
+                            return OGS_ERROR;
+                        }
+                    } else if (!strcmp(id_key, "mnc")) {
+                        mnc = ogs_yaml_iter_value(&plmn_id_iter);
+                        if (!mnc) {
+                            ogs_error("Cannot read policy.plmn_id.mnc");
+                            return OGS_ERROR;
+                        }
+                    }
+                }
+            } else if (!strcmp(policy_key, "supi_range")) {
+                rv = ogs_app_parse_supi_range_conf(&policy_iter, &supi_range);
+                if (rv != OGS_OK) {
+                    ogs_error("ogs_app_parse_supi_range_conf() failed");
+                    return rv;
+                }
+            }
+        }
+
+        /* Without this check, a policy that also has a supi_range would lose
+         * its PLMN condition and apply to every PLMN. A key without a value
+         * is read as an empty string. */
+        if (plmn_id_presence && (!mcc || !mcc[0] || !mnc || !mnc[0])) {
+            ogs_error("policy.plmn_id needs both mcc and mnc");
+            return OGS_ERROR;
+        }
+
+        if (supi_range.num || plmn_id_presence) {
+            ogs_plmn_id_t plmn_id;
+            if (plmn_id_presence)
+                ogs_plmn_id_build(&plmn_id, atoi(mcc), atoi(mnc), strlen(mnc));
+            policy_conf = ogs_app_policy_conf_add(
+                    supi_range.num ? &supi_range : NULL,
+                    plmn_id_presence ? &plmn_id : NULL);
+            if (!policy_conf) {
+                ogs_error("ogs_app_policy_conf_add() failed "
+                        "[supi_range.num:%d] [MCC:%s, MNC:%s]",
+                        supi_range.num, mcc ? mcc : "none", mnc ? mnc : "none");
+                return OGS_ERROR;
+            }
+        } else {
+            ogs_error("No supi_range or plmn_id in policy");
+            return OGS_ERROR;
+        }
+
+        OGS_YAML_ARRAY_RECURSE(&policy_array, &policy_iter);
+        while (ogs_yaml_iter_next(&policy_iter)) {
+            const char *policy_key = ogs_yaml_iter_key(&policy_iter);
+            if (!policy_key) {
+                ogs_error("Invalid key in policy");
+                return OGS_ERROR;
+            }
+            if (!strcmp(policy_key, OGS_SLICE_STRING)) {
+                rv = parse_slice_conf(&policy_iter, policy_conf);
+                if (rv != OGS_OK) {
+                    ogs_error("parse_slice_conf() failed");
+                    return rv;
+                }
+            }
+        }
+
+    } while (ogs_yaml_iter_type(&policy_array) == YAML_SEQUENCE_NODE);
+
+    rv = ogs_app_check_policy_conf();
+    if (rv != OGS_OK) {
+        ogs_error("ogs_app_check_policy_conf() failed");
+        return rv;
+    }
+
+    return OGS_OK;
+}
+
+int ogs_app_parse_policy_file(void)
+{
+    int rv;
+    ogs_yaml_iter_t root_iter;
+
+    if (!ogs_app()->policy_document)
+        return OGS_OK;
+
+    if (ogs_list_count(&local_conf.policy_list)) {
+        ogs_error("Policies are configured in both '%s' and '%s'",
+                ogs_app()->file, ogs_app()->policy_file);
+        return OGS_ERROR;
+    }
+
+    /* ogs_app_initialize() has checked the top-level keys */
+    ogs_yaml_iter_init(&root_iter, ogs_app()->policy_document);
+    while (ogs_yaml_iter_next(&root_iter)) {
+        const char *root_key = ogs_yaml_iter_key(&root_iter);
+        if (!root_key) {
+            ogs_error("Invalid top-level key in '%s'", ogs_app()->policy_file);
+            return OGS_ERROR;
+        }
+        if (!strcmp(root_key, OGS_POLICY_STRING)) {
+            rv = ogs_app_parse_policy_conf(&root_iter);
+            if (rv != OGS_OK) {
+                ogs_error("Cannot parse policy in '%s'",
+                        ogs_app()->policy_file);
+                return rv;
+            }
+        } else {
+            ogs_warn("`%s` in '%s' is not supported yet",
+                    root_key, ogs_app()->policy_file);
+        }
+    }
+
+    return OGS_OK;
+}
+
 ogs_app_policy_conf_t *ogs_app_policy_conf_add(
         ogs_supi_range_t *supi_range, ogs_plmn_id_t *plmn_id)
 {
@@ -1891,12 +2129,13 @@ ogs_app_policy_conf_t *ogs_app_policy_conf_find(
             }
         }
 
-        /* If a plmn_id is set and it does not match the
-         * current policy's plmn_id, skip this policy.
+        /* If this policy is for one PLMN, skip it unless plmn_id is the
+         * same. plmn_id is NULL in the PCRF, and in the PCF if the SMF did
+         * not send servingNetwork.
          */
         if (policy_conf->plmn_id_valid &&
-            memcmp(&policy_conf->plmn_id, plmn_id,
-                   sizeof(ogs_plmn_id_t)) != 0) {
+            (!plmn_id || memcmp(&policy_conf->plmn_id, plmn_id,
+                    sizeof(ogs_plmn_id_t)) != 0)) {
             continue;
         }
 
@@ -1968,6 +2207,21 @@ ogs_app_slice_conf_t *ogs_app_slice_conf_find_by_s_nssai(
     ogs_list_for_each(&policy_conf->slice_list, slice_conf) {
         if (slice_conf->data.s_nssai.sst == s_nssai->sst &&
                 slice_conf->data.s_nssai.sd.v == s_nssai->sd.v)
+            break;
+    }
+
+    return slice_conf;
+}
+/* The first slice with default_indicator, if there is more than one */
+static ogs_app_slice_conf_t *slice_conf_find_default(
+        ogs_app_policy_conf_t *policy_conf)
+{
+    ogs_app_slice_conf_t *slice_conf = NULL;
+
+    ogs_assert(policy_conf);
+
+    ogs_list_for_each(&policy_conf->slice_list, slice_conf) {
+        if (slice_conf->data.default_indicator == true)
             break;
     }
 
@@ -2134,7 +2388,9 @@ int ogs_app_config_session_data(
             return OGS_ERROR;
         }
     } else {
-        slice_conf = ogs_list_first(&policy_conf->slice_list);
+        /* EPC has no S-NSSAI. pcrf.policy makes one default slice, but
+         * policy_file can have other slices before the default one. */
+        slice_conf = slice_conf_find_default(policy_conf);
         if (!slice_conf) {
             ogs_error("No default SLICE for EPC");
             return OGS_ERROR;
