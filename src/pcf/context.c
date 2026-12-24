@@ -43,6 +43,8 @@ void pcf_context_init(void)
     ogs_log_install_domain(&__ogs_dbi_domain, "dbi", ogs_core()->log.level);
     ogs_log_install_domain(&__pcf_log_domain, "pcf", ogs_core()->log.level);
 
+    ogs_dbi_policy_init();
+
     ogs_pool_init(&pcf_ue_am_pool, ogs_global_conf()->max.ue);
     ogs_pool_init(&pcf_ue_sm_pool, ogs_global_conf()->max.ue);
     ogs_pool_init(&pcf_sess_pool, ogs_app()->pool.sess);
@@ -69,6 +71,8 @@ void pcf_context_final(void)
 
     pcf_ue_am_remove_all();
     pcf_ue_sm_remove_all();
+
+    ogs_dbi_policy_final();
 
     ogs_assert(self.supi_am_hash);
     ogs_hash_destroy(self.supi_am_hash);
@@ -230,9 +234,9 @@ int pcf_context_parse_config(void)
                 } else if (!strcmp(pcf_key, "metrics")) {
                     /* handle config in metrics library */
                 } else if (!strcmp(pcf_key, "qos_profiles")) {
-                    rv = ogs_app_parse_qos_profiles_conf(&pcf_iter);
+                    rv = ogs_dbi_parse_qos_profiles_conf(&pcf_iter);
                     if (rv != OGS_OK) {
-                        ogs_error("ogs_app_parse_qos_profiles_conf() failed");
+                        ogs_error("ogs_dbi_parse_qos_profiles_conf() failed");
                         return rv;
                     }
                 } else if (!strcmp(pcf_key, "reservation_priorities")) {
@@ -255,7 +259,7 @@ int pcf_context_parse_config(void)
     }
 
     /* After pcf.yaml, so that anything set in both is an error */
-    rv = ogs_dbi_parse_policy_file();
+    rv = ogs_dbi_parse_policy_file(ogs_app()->policy_file);
     if (rv != OGS_OK) {
         ogs_error("ogs_dbi_parse_policy_file() failed");
         return rv;
@@ -867,7 +871,7 @@ int pcf_get_session_data(const char *supi,
                          int flags)
 {
     int rv = OGS_OK;
-    ogs_app_policy_conf_t *policy_conf = NULL;
+    ogs_dbi_policy_t *policy = NULL;
 
     /* Validate input parameters */
     ogs_assert(supi);
@@ -879,14 +883,14 @@ int pcf_get_session_data(const char *supi,
     memset(session_data, 0, sizeof(*session_data));
 
     /* Attempt to locate a policy configuration */
-    policy_conf = ogs_app_policy_conf_find(supi, plmn_id);
-    if (policy_conf) {
-        rv = ogs_app_config_session_data(
+    policy = ogs_dbi_policy_find(supi, plmn_id);
+    if (policy) {
+        rv = ogs_dbi_policy_session_data(
                 supi, plmn_id, s_nssai, dnn, session_data);
         if (rv != OGS_OK) {
             if (!(flags & PCF_SESSION_DATA_FLAG_NO_ERROR_LOG))
                 /* plmn_id is NULL if the SMF did not send servingNetwork */
-                ogs_error("ogs_app_config_session_data() failed - "
+                ogs_error("ogs_dbi_policy_session_data() failed - "
                         "SUPI[%s] SST[%d] SD[0x%x] DNN[%s]",
                         supi, s_nssai->sst, s_nssai->sd.v, dnn);
         }

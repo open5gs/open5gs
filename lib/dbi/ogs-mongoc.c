@@ -156,14 +156,24 @@ ogs_mongoc_t *ogs_mongoc(void)
     return &self;
 }
 
-int ogs_dbi_init(const char *db_uri)
+int ogs_dbi_mongodb_init(const char *db_uri)
 {
     int rv;
 
-    ogs_assert(db_uri);
+    if (!db_uri)
+        return OGS_OK;
+
+    /* From db_uri without a value, or an empty DB_URI in the environment */
+    if (!db_uri[0]) {
+        ogs_error("Empty db_uri");
+        return OGS_ERROR;
+    }
 
     rv = ogs_mongoc_init(db_uri);
-    if (rv != OGS_OK) return rv;
+    if (rv != OGS_OK) {
+        ogs_error("ogs_mongoc_init() failed");
+        return rv;
+    }
 
     if (ogs_mongoc()->client && ogs_mongoc()->name) {
         self.collection.subscriber = mongoc_client_get_collection(
@@ -178,13 +188,15 @@ int ogs_dbi_init(const char *db_uri)
     return OGS_OK;
 }
 
-void ogs_dbi_final(void)
+void ogs_dbi_mongodb_final(void)
 {
     if (self.collection.subscriber) {
         mongoc_collection_destroy(self.collection.subscriber);
+        self.collection.subscriber = NULL;
     }
     if (self.collection.eir) {
         mongoc_collection_destroy(self.collection.eir);
+        self.collection.eir = NULL;
     }
 
     ogs_mongoc_final();

@@ -443,3 +443,115 @@ int ogs_dbi_append_yaml_mapping(
 
     return OGS_OK;
 }
+
+/* Check that the value of a top-level key is a list of mappings.
+ * The list may be empty. */
+static int check_mapping_list(ogs_yaml_iter_t *root_iter, const char *key)
+{
+    ogs_yaml_iter_t list_iter;
+    int index = 0;
+
+    ogs_assert(root_iter);
+    ogs_assert(key);
+
+    ogs_yaml_iter_recurse(root_iter, &list_iter);
+    if (ogs_yaml_iter_require_type(
+                &list_iter, key, YAML_SEQUENCE_NODE) != OGS_OK) {
+        ogs_error("Expected a list for %s", key);
+        return OGS_ERROR;
+    }
+
+    while (ogs_yaml_iter_next(&list_iter)) {
+        ogs_yaml_iter_t entry_iter;
+
+        ogs_yaml_iter_recurse(&list_iter, &entry_iter);
+        if (ogs_yaml_iter_require_type(
+                    &entry_iter, key, YAML_MAPPING_NODE) != OGS_OK) {
+            ogs_error("Expected a mapping for %s[%d]", key, index);
+            return OGS_ERROR;
+        }
+        index++;
+    }
+
+    return OGS_OK;
+}
+
+static int check_top_level_keys(yaml_document_t *document, const char *path,
+        const char *required_key, const char *optional_key)
+{
+    int rv;
+    ogs_yaml_iter_t root_iter;
+    bool required_found = false;
+    bool optional_found = false;
+
+    ogs_assert(document);
+    ogs_assert(path);
+    ogs_assert(required_key);
+
+    ogs_yaml_iter_init_file(&root_iter, document, path);
+    while (ogs_yaml_iter_next(&root_iter)) {
+        const char *key = ogs_yaml_iter_key(&root_iter);
+        bool *found = NULL;
+
+        if (!key) {
+            ogs_error("Invalid top-level key in '%s'", path);
+            return OGS_ERROR;
+        }
+
+        if (!strcmp(key, required_key)) {
+            found = &required_found;
+        } else if (optional_key && !strcmp(key, optional_key)) {
+            found = &optional_found;
+        } else {
+            ogs_error("Unknown key `%s` in '%s'", key, path);
+            return OGS_ERROR;
+        }
+
+        if (*found) {
+            ogs_error("Duplicate key `%s` in '%s'", key, path);
+            return OGS_ERROR;
+        }
+        *found = true;
+
+        rv = check_mapping_list(&root_iter, key);
+        if (rv != OGS_OK) {
+            ogs_error("Invalid `%s` in '%s'", key, path);
+            return rv;
+        }
+    }
+
+    if (!required_found) {
+        ogs_error("No `%s` in '%s'", required_key, path);
+        return OGS_ERROR;
+    }
+
+    return OGS_OK;
+}
+
+int ogs_dbi_load_yaml_file(const char *path,
+        const char *required_key, const char *optional_key,
+        yaml_document_t **document)
+{
+    int rv;
+    yaml_document_t *new_document = NULL;
+
+    ogs_assert(path);
+    ogs_assert(required_key);
+    ogs_assert(document);
+
+    rv = ogs_yaml_load_file(path, &new_document);
+    if (rv != OGS_OK) {
+        ogs_error("ogs_yaml_load_file() failed for '%s'", path);
+        return rv;
+    }
+
+    rv = check_top_level_keys(new_document, path, required_key, optional_key);
+    if (rv != OGS_OK) {
+        ogs_error("check_top_level_keys() failed for '%s'", path);
+        ogs_yaml_free_file(new_document);
+        return rv;
+    }
+
+    *document = new_document;
+    return OGS_OK;
+}

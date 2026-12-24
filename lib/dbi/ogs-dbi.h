@@ -26,6 +26,7 @@
 #define OGS_DBI_INSIDE
 
 #include "dbi/ogs-mongoc.h"
+#include "dbi/policy.h"
 #include "dbi/policy-file.h"
 #include "dbi/subscriber-file.h"
 #include "dbi/subscription.h"

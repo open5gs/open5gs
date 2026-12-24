@@ -55,8 +55,13 @@ int ogs_mongoc_init(const char *db_uri);
 void ogs_mongoc_final(void);
 ogs_mongoc_t *ogs_mongoc(void);
 
-int ogs_dbi_init(const char *db_uri);
-void ogs_dbi_final(void);
+/*
+ * Connect to MongoDB. Do nothing if db_uri is NULL. Then, the collections stay
+ * NULL, and MongoDB must not be used. An empty db_uri is an error.
+ * ogs_dbi_mongodb_final() is safe without ogs_dbi_mongodb_init().
+ */
+int ogs_dbi_mongodb_init(const char *db_uri);
+void ogs_dbi_mongodb_final(void);
 
 #ifdef __cplusplus
 }

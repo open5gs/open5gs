@@ -1022,7 +1022,7 @@ typedef struct ogs_session_data_s {
 
 /*
  * Deep copy of ogs_session_data_t. Used by the DB-less policy
- * configuration (lib/app/ogs-config.c) to hand a policy.yaml entry to
+ * configuration (lib/dbi/policy.c) to hand a policy.yaml entry to
  * the PCF/PCRF.
  *
  * Framed routes are copied here for completeness, but policy.yaml does

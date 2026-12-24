@@ -59,15 +59,16 @@ int hss_initialize(void)
         return OGS_ERROR;
     }
 
-    rv = ogs_dbi_subscriber_file_init();
+    rv = ogs_dbi_subscriber_file_init(ogs_app()->subscriber_file);
     if (rv != OGS_OK) {
         ogs_error("ogs_dbi_subscriber_file_init() failed");
         return rv;
     }
 
-    if (ogs_app()->db_uri) {
-        rv = ogs_dbi_init(ogs_app()->db_uri);
-        if (rv != OGS_OK) return rv;
+    rv = ogs_dbi_mongodb_init(ogs_app()->db_uri);
+    if (rv != OGS_OK) {
+        ogs_error("ogs_dbi_mongodb_init() failed");
+        return rv;
     }
 
     rv = hss_fd_init();
@@ -91,8 +92,7 @@ void hss_terminate(void)
 
     hss_fd_final();
 
-    if (ogs_app()->db_uri)
-        ogs_dbi_final();
+    ogs_dbi_mongodb_final();
     ogs_dbi_subscriber_file_final();
     hss_context_final();
     hss_event_final();

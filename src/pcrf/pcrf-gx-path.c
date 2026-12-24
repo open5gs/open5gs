@@ -75,17 +75,17 @@ static int qos_candidates_from_media_type(
 {
     switch (media_type) {
     case OGS_DIAM_RX_MEDIA_TYPE_AUDIO:
-        return ogs_app_qos_candidates_from_media_type(
-                OGS_APP_MEDIA_TYPE_AUDIO, qos_index);
+        return ogs_dbi_qos_candidates_from_media_type(
+                OGS_DBI_MEDIA_TYPE_AUDIO, qos_index);
     case OGS_DIAM_RX_MEDIA_TYPE_VIDEO:
-        return ogs_app_qos_candidates_from_media_type(
-                OGS_APP_MEDIA_TYPE_VIDEO, qos_index);
+        return ogs_dbi_qos_candidates_from_media_type(
+                OGS_DBI_MEDIA_TYPE_VIDEO, qos_index);
     case OGS_DIAM_RX_MEDIA_TYPE_CONTROL:
-        return ogs_app_qos_candidates_from_media_type(
-                OGS_APP_MEDIA_TYPE_CONTROL, qos_index);
+        return ogs_dbi_qos_candidates_from_media_type(
+                OGS_DBI_MEDIA_TYPE_CONTROL, qos_index);
     case OGS_DIAM_RX_MEDIA_TYPE_APPLICATION:
-        return ogs_app_qos_candidates_from_media_type(
-                OGS_APP_MEDIA_TYPE_APPLICATION, qos_index);
+        return ogs_dbi_qos_candidates_from_media_type(
+                OGS_DBI_MEDIA_TYPE_APPLICATION, qos_index);
     default:
         return 0;
     }
@@ -1239,7 +1239,7 @@ int pcrf_gx_send_rar(
             ogs_pcc_rule_t *pcc_rule = NULL;
             ogs_pcc_rule_t *db_pcc_rule = NULL;
             uint8_t qos_index = 0;
-            uint8_t qos_candidate[OGS_APP_MAX_NUM_OF_QOS_CANDIDATE];
+            uint8_t qos_candidate[OGS_DBI_MAX_NUM_OF_QOS_CANDIDATE];
             int num_of_qos_candidate = 0, k;
             ogs_media_component_t *media_component =
                 &rx_message->ims_data.media_component[i];

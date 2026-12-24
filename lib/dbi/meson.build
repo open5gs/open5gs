@@ -20,12 +20,14 @@ libdbi_sources = files('''
 
     ogs-mongoc.h
     yaml-document-private.h
+    policy.h
     policy-file.h
     subscriber-file.h
     eir.h
 
     ogs-mongoc.c
     yaml-document.c
+    policy.c
     policy-file.c
     subscriber-file.c
     subscription.c

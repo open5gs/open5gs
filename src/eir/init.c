@@ -60,7 +60,12 @@ int eir_initialize(void)
         return rv;
     }
 
-    rv = ogs_dbi_init(ogs_app()->db_uri);
+    if (!ogs_app()->db_uri) {
+        ogs_error("No db_uri in '%s'", ogs_app()->file);
+        return OGS_ERROR;
+    }
+
+    rv = ogs_dbi_mongodb_init(ogs_app()->db_uri);
     if (rv != OGS_OK) {
         ogs_error("Failed to initialize EIR database connection [%d]", rv);
         return rv;
@@ -112,7 +117,7 @@ void eir_terminate(void)
     if (eir_self()->s13_enabled)
         eir_fd_final();
 
-    ogs_dbi_final();
+    ogs_dbi_mongodb_final();
 
     eir_context_final();
 

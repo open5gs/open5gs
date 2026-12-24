@@ -72,6 +72,20 @@ extern const ogs_dbi_field_t ogs_dbi_session_qos_fields[];
 extern const ogs_dbi_field_t ogs_dbi_pcc_rule_fields[];
 
 /*
+ * Read a YAML file, and check its top-level keys. The value of each key is a
+ * list of mappings, which can be empty. optional_key can be NULL.
+ *
+ * Unlike the main configuration file, which has sections for other NFs, such a
+ * file has a fixed set of keys. An unknown or repeated key is an error, so that
+ * a typo cannot silently drop subscribers or policies.
+ *
+ * On success, the caller frees *document with ogs_yaml_free_file().
+ */
+int ogs_dbi_load_yaml_file(const char *path,
+        const char *required_key, const char *optional_key,
+        yaml_document_t **document);
+
+/*
  * Check the mapping that iter points to, and append its keys to the document.
  * It is an error if a key is unknown, repeated, missing or invalid. On
  * failure, the document is incomplete, but bson_destroy() can free it.

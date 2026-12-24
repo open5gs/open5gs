@@ -102,22 +102,6 @@ typedef struct ogs_global_conf_s {
 
 } ogs_app_global_conf_t;
 
-/* The media types in qos_profiles. Rx and N5 have their own values. */
-typedef enum {
-    OGS_APP_MEDIA_TYPE_NONE = 0,
-    OGS_APP_MEDIA_TYPE_AUDIO,
-    OGS_APP_MEDIA_TYPE_VIDEO,
-    OGS_APP_MEDIA_TYPE_CONTROL,
-    OGS_APP_MEDIA_TYPE_APPLICATION,
-} ogs_app_media_type_e;
-
-/* One entry of qos_profiles, with a reference, a media_type, or both */
-typedef struct ogs_app_qos_profile_s {
-    char *reference;                    /* qosReference on N5, or NULL */
-    ogs_app_media_type_e media_type;    /* or OGS_APP_MEDIA_TYPE_NONE */
-    uint8_t qos_index;                  /* 5QI in the PCF, QCI in the PCRF */
-} ogs_app_qos_profile_t;
-
 typedef struct ogs_local_conf_s {
     struct {
         struct {
@@ -165,54 +149,7 @@ typedef struct ogs_local_conf_s {
     ogs_plmn_id_t serving_plmn_id[OGS_MAX_NUM_OF_PLMN];
     int num_of_serving_plmn_id;
 
-    ogs_list_t policy_list;
-    bool policy_presence;           /* Also if the list is empty */
-
-#define OGS_APP_MAX_NUM_OF_QOS_PROFILE 64
-    ogs_app_qos_profile_t qos_profile[OGS_APP_MAX_NUM_OF_QOS_PROFILE];
-    int num_of_qos_profile;
-
 } ogs_app_local_conf_t;
-
-/* Structure for SUPI-range */
-typedef struct {
-    int num;
-#define OGS_MAX_NUM_OF_SUPI_RANGE 16
-    uint64_t start[OGS_MAX_NUM_OF_SUPI_RANGE];
-    uint64_t end[OGS_MAX_NUM_OF_SUPI_RANGE];
-} ogs_supi_range_t;
-
-
-/* Policy configuration structure.  In a real system, additional fields
- * (e.g., for plmn_id, slice list, etc.) would be added.
- */
-typedef struct ogs_app_policy_conf_s {
-    ogs_lnode_t lnode;
-
-    ogs_supi_range_t supi_range;
-
-    bool plmn_id_valid;
-    ogs_plmn_id_t plmn_id;
-
-    ogs_list_t slice_list;
-} ogs_app_policy_conf_t;
-
-typedef struct ogs_app_slice_conf_s {
-    ogs_lnode_t lnode;
-
-    ogs_slice_data_t data;
-
-    ogs_list_t sess_list;
-    ogs_app_policy_conf_t *policy_conf;
-} ogs_app_slice_conf_t;
-
-typedef struct ogs_app_session_conf_s {
-    ogs_lnode_t lnode;
-
-    ogs_session_data_t data;
-
-    ogs_app_slice_conf_t *slice_conf;
-} ogs_app_session_conf_t;
 
 int ogs_app_config_init(void);
 void ogs_app_config_final(void);
@@ -254,55 +191,6 @@ int ogs_app_parse_timer_duration(
 
 int ogs_app_parse_sockopt_config(
         ogs_yaml_iter_t *parent, ogs_sockopt_t *option);
-
-int ogs_app_parse_supi_range_conf(
-        ogs_yaml_iter_t *parent, ogs_supi_range_t *supi_range);
-
-/* Parse a list of QoS profiles into ogs_local_conf()->qos_profile. An entry
- * that is incomplete, invalid or repeated is ignored with a warning. */
-int ogs_app_parse_qos_profiles_conf(ogs_yaml_iter_t *parent);
-
-/* Return NULL if no profile has this reference */
-const ogs_app_qos_profile_t *ogs_app_qos_profile_find_by_reference(
-        const char *reference);
-
-/*
- * Store the 5QI/QCI candidates for a media type in qos_index, most preferred
- * first, and return how many there are. A profile with this media_type gives
- * the only candidate. Otherwise, use the default mapping.
- */
-#define OGS_APP_MAX_NUM_OF_QOS_CANDIDATE 2
-int ogs_app_qos_candidates_from_media_type(
-        ogs_app_media_type_e media_type, uint8_t *qos_index);
-
-int ogs_app_check_policy_conf(void);
-
-ogs_app_policy_conf_t *ogs_app_policy_conf_add(
-        ogs_supi_range_t *supi_range, ogs_plmn_id_t *plmn_id);
-ogs_app_policy_conf_t *ogs_app_policy_conf_find(
-        const char *supi, const ogs_plmn_id_t *plmn_id);
-void ogs_app_policy_conf_remove(ogs_app_policy_conf_t *policy_conf);
-void ogs_app_policy_conf_remove_all(void);
-
-ogs_app_slice_conf_t *ogs_app_slice_conf_add(
-        ogs_app_policy_conf_t *policy_conf, const ogs_s_nssai_t *s_nssai);
-ogs_app_slice_conf_t *ogs_app_slice_conf_find_by_s_nssai(
-        ogs_app_policy_conf_t *policy_conf, const ogs_s_nssai_t *s_nssai);
-void ogs_app_slice_conf_remove(ogs_app_slice_conf_t *slice_conf);
-void ogs_app_slice_conf_remove_all(ogs_app_policy_conf_t *policy_conf);
-
-ogs_app_session_conf_t *ogs_app_session_conf_add(
-        ogs_app_slice_conf_t *slice_conf, const char *name);
-ogs_app_session_conf_t *ogs_app_session_conf_find_by_dnn(
-        ogs_app_slice_conf_t *slice_conf, const char *name);
-void ogs_app_session_conf_remove(ogs_app_session_conf_t *session_conf);
-void ogs_app_session_conf_remove_all(
-        ogs_app_slice_conf_t *slice_conf);
-
-int ogs_app_config_session_data(
-        const char *supi, const ogs_plmn_id_t *plmn_id,
-        const ogs_s_nssai_t *s_nssai, const char *dnn,
-        ogs_session_data_t *session_data);
 
 #ifdef __cplusplus
 }

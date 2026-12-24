@@ -48,6 +48,8 @@ void pcrf_context_init(void)
     ogs_log_install_domain(&__ogs_dbi_domain, "dbi", ogs_core()->log.level);
     ogs_log_install_domain(&__pcrf_log_domain, "pcrf", ogs_core()->log.level);
 
+    ogs_dbi_policy_init();
+
     ogs_thread_mutex_init(&self.db_lock);
 
     ogs_thread_mutex_init(&self.hash_lock);
@@ -62,6 +64,9 @@ void pcrf_context_final(void)
     ogs_hash_index_t *hi = NULL;
 
     ogs_assert(context_initialized == 1);
+
+    ogs_dbi_policy_final();
+
     ogs_assert(self.ip_hash);
 
     /* Values are ours; ogs_hash_destroy() releases the keys. */
@@ -382,7 +387,7 @@ int pcrf_context_parse_config(void)
     }
 
     /* After pcrf.yaml, so that anything set in both is an error */
-    rv = ogs_dbi_parse_policy_file();
+    rv = ogs_dbi_parse_policy_file(ogs_app()->policy_file);
     if (rv != OGS_OK) {
         ogs_error("ogs_dbi_parse_policy_file() failed");
         return rv;
@@ -400,8 +405,8 @@ int pcrf_db_qos_data(
     int rv, i;
     char *supi = NULL;
 
-    ogs_app_policy_conf_t *policy_conf = NULL;
-    ogs_app_slice_conf_t *slice_conf = NULL;
+    ogs_dbi_policy_t *policy = NULL;
+    ogs_dbi_policy_slice_t *slice = NULL;
 
     ogs_assert(imsi_bcd);
     ogs_assert(apn);
@@ -414,14 +419,14 @@ int pcrf_db_qos_data(
     supi = ogs_msprintf("%s-%s", OGS_ID_SUPI_TYPE_IMSI, imsi_bcd);
     ogs_assert(supi);
 
-    policy_conf = ogs_app_policy_conf_find(supi, NULL);
-    if (policy_conf)
-        slice_conf = ogs_list_first(&policy_conf->slice_list);
+    policy = ogs_dbi_policy_find(supi, NULL);
+    if (policy)
+        slice = ogs_list_first(&policy->slice_list);
 
-    if (slice_conf) {
-        rv = ogs_app_config_session_data(supi, NULL, NULL, apn, session_data);
+    if (slice) {
+        rv = ogs_dbi_policy_session_data(supi, NULL, NULL, apn, session_data);
         if (rv != OGS_OK)
-            ogs_error("ogs_app_config_session_data() failed for APN(%s)", apn);
+            ogs_error("ogs_dbi_policy_session_data() failed for APN(%s)", apn);
     } else if (!ogs_app()->db_uri) {
         /* MongoDB is not initialized without db_uri */
         rv = OGS_ERROR;
@@ -436,7 +441,7 @@ int pcrf_db_qos_data(
 
     /*
      * Framed routes are only available from MongoDB. policy.yaml
-     * (ogs_app_config_session_data() above) is matched by supi_range and
+     * (ogs_dbi_policy_session_data() above) is matched by supi_range and
      * cannot hold per-subscriber routes, so nothing is logged here in the
      * DB-less case. See OGS_STORE_SESSION_DATA in lib/proto/types.h.
      */

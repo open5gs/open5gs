@@ -276,18 +276,24 @@ static int subscriber_add(ogs_yaml_iter_t *iter)
     return OGS_OK;
 }
 
-int ogs_dbi_subscriber_file_init(void)
+int ogs_dbi_subscriber_file_init(const char *path)
 {
     int rv;
     int index = 0;
+    yaml_document_t *document = NULL;
     ogs_yaml_iter_t root_iter, list, iter;
 
-    if (!ogs_app()->subscriber_document)
+    if (!path)
         return OGS_OK;
 
-    /* ogs_app_initialize() has checked that the file has only the key
-     * `subscriber`, and that its value is a list of mappings. */
-    ogs_yaml_iter_init(&root_iter, ogs_app()->subscriber_document);
+    rv = ogs_dbi_load_yaml_file(path, "subscriber", NULL, &document);
+    if (rv != OGS_OK) {
+        ogs_error("ogs_dbi_load_yaml_file() failed");
+        return rv;
+    }
+
+    /* The file has only the key `subscriber`, with a list of mappings */
+    ogs_yaml_iter_init_file(&root_iter, document, path);
     ogs_assert(ogs_yaml_iter_next(&root_iter));
 
     ogs_yaml_iter_recurse(&root_iter, &list);
@@ -296,17 +302,20 @@ int ogs_dbi_subscriber_file_init(void)
 
         rv = subscriber_add(&iter);
         if (rv != OGS_OK) {
-            ogs_error("Cannot add subscriber[%d] in '%s'",
-                    index, ogs_app()->subscriber_file);
+            ogs_error("Cannot add subscriber[%d] in '%s'", index, path);
             ogs_dbi_subscriber_file_final();
-            return rv;
+            goto out;
         }
         index++;
     }
 
-    ogs_info("Subscribers in '%s': %d", ogs_app()->subscriber_file, index);
+    ogs_info("Subscribers in '%s': %d", path, index);
 
-    return OGS_OK;
+out:
+    /* The subscribers have copies of all values */
+    ogs_yaml_free_file(document);
+
+    return rv;
 }
 
 void ogs_dbi_subscriber_file_final(void)

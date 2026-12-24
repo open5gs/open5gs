@@ -100,9 +100,9 @@ static ogs_session_data_t *parse_rv(abts_case *tc, const char *yaml,
 {
     yaml_parser_t parser;
     ogs_yaml_iter_t iter;
-    ogs_app_policy_conf_t *policy_conf = NULL;
-    ogs_app_slice_conf_t *slice_conf = NULL;
-    ogs_app_session_conf_t *session_conf = NULL;
+    ogs_dbi_policy_t *policy = NULL;
+    ogs_dbi_policy_slice_t *slice = NULL;
+    ogs_dbi_policy_session_t *session = NULL;
     ogs_log_level_e app_level = ogs_log_get_domain_level(__ogs_app_domain);
     ogs_log_level_e dbi_level = ogs_log_get_domain_level(__ogs_dbi_domain);
     int rv;
@@ -133,19 +133,19 @@ static ogs_session_data_t *parse_rv(abts_case *tc, const char *yaml,
     if (rv != OGS_OK)
         return NULL;
 
-    policy_conf = ogs_app_policy_conf_find("imsi-999700000000001", NULL);
-    ABTS_PTR_NOTNULL(tc, policy_conf);
-    if (!policy_conf)
+    policy = ogs_dbi_policy_find("imsi-999700000000001", NULL);
+    ABTS_PTR_NOTNULL(tc, policy);
+    if (!policy)
         return NULL;
 
-    slice_conf = ogs_list_first(&policy_conf->slice_list);
-    ABTS_PTR_NOTNULL(tc, slice_conf);
-    if (!slice_conf)
+    slice = ogs_list_first(&policy->slice_list);
+    ABTS_PTR_NOTNULL(tc, slice);
+    if (!slice)
         return NULL;
 
-    session_conf = ogs_app_session_conf_find_by_dnn(slice_conf, "internet");
-    ABTS_PTR_NOTNULL(tc, session_conf);
-    return session_conf ? &session_conf->data : NULL;
+    session = ogs_dbi_policy_session_find_by_dnn(slice, "internet");
+    ABTS_PTR_NOTNULL(tc, session);
+    return session ? &session->data : NULL;
 }
 
 static ogs_session_data_t *parse(abts_case *tc, const char *yaml,
@@ -185,7 +185,7 @@ static void pcc_rule_complete_rules(abts_case *tc, void *data)
     yaml_document_t document;
     ogs_session_data_t *session_data;
 
-    ogs_app_config_init();
+    ogs_dbi_policy_init();
     session_data = parse(tc, complete_rules, &document);
     if (session_data) {
         ogs_pcc_rule_t *pcc_rule = &session_data->pcc_rule[0];
@@ -221,17 +221,17 @@ static void pcc_rule_complete_rules(abts_case *tc, void *data)
         ABTS_INT_EQUAL(tc, 0, pcc_rule->num_of_flow);
     }
     yaml_document_delete(&document);
-    ogs_app_config_final();
+    ogs_dbi_policy_final();
 }
 
 static void pcc_rule_invalid(abts_case *tc, void *data)
 {
     yaml_document_t document;
 
-    ogs_app_config_init();
+    ogs_dbi_policy_init();
     parse_rv(tc, data, &document, OGS_ERROR);
     yaml_document_delete(&document);
-    ogs_app_config_final();
+    ogs_dbi_policy_final();
 }
 
 /* OGS_MAX_NUM_OF_PCC_RULE rules are accepted */
@@ -241,7 +241,7 @@ static void pcc_rule_max_rules(abts_case *tc, void *data)
     ogs_session_data_t *session_data;
     char *yaml = rules_yaml(OGS_MAX_NUM_OF_PCC_RULE, 0);
 
-    ogs_app_config_init();
+    ogs_dbi_policy_init();
     session_data = parse(tc, yaml, &document);
     if (session_data) {
         ABTS_INT_EQUAL(tc, OGS_MAX_NUM_OF_PCC_RULE,
@@ -250,7 +250,7 @@ static void pcc_rule_max_rules(abts_case *tc, void *data)
                 session_data->pcc_rule[OGS_MAX_NUM_OF_PCC_RULE-1].name);
     }
     yaml_document_delete(&document);
-    ogs_app_config_final();
+    ogs_dbi_policy_final();
     ogs_free(yaml);
 }
 
@@ -260,10 +260,10 @@ static void pcc_rule_too_many_rules(abts_case *tc, void *data)
     yaml_document_t document;
     char *yaml = rules_yaml(OGS_MAX_NUM_OF_PCC_RULE+1, 0);
 
-    ogs_app_config_init();
+    ogs_dbi_policy_init();
     parse_rv(tc, yaml, &document, OGS_ERROR);
     yaml_document_delete(&document);
-    ogs_app_config_final();
+    ogs_dbi_policy_final();
     ogs_free(yaml);
 }
 
@@ -274,7 +274,7 @@ static void pcc_rule_max_flows(abts_case *tc, void *data)
     ogs_session_data_t *session_data;
     char *yaml = rules_yaml(1, OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE);
 
-    ogs_app_config_init();
+    ogs_dbi_policy_init();
     session_data = parse(tc, yaml, &document);
     if (session_data) {
         ABTS_INT_EQUAL(tc, 1, session_data->num_of_pcc_rule);
@@ -282,7 +282,7 @@ static void pcc_rule_max_flows(abts_case *tc, void *data)
                 session_data->pcc_rule[0].num_of_flow);
     }
     yaml_document_delete(&document);
-    ogs_app_config_final();
+    ogs_dbi_policy_final();
     ogs_free(yaml);
 }
 
@@ -292,10 +292,10 @@ static void pcc_rule_too_many_flows(abts_case *tc, void *data)
     yaml_document_t document;
     char *yaml = rules_yaml(1, OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE+1);
 
-    ogs_app_config_init();
+    ogs_dbi_policy_init();
     parse_rv(tc, yaml, &document, OGS_ERROR);
     yaml_document_delete(&document);
-    ogs_app_config_final();
+    ogs_dbi_policy_final();
     ogs_free(yaml);
 }
 

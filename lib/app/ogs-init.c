@@ -21,9 +21,6 @@
 
 int __ogs_app_domain;
 
-static int read_yaml_file(const char *path, void **new_document);
-static int read_external_file(const char *path, void **document,
-        const char *required_key, const char *optional_key);
 static int parse_config(void);
 
 int ogs_app_initialize(
@@ -39,6 +36,7 @@ int ogs_app_initialize(
         char *domain_mask;
         char *config_section_id;
     } optarg;
+    yaml_document_t *document = NULL;
 
     ogs_core_initialize();
     ogs_app_setup_log();
@@ -85,32 +83,15 @@ int ogs_app_initialize(
     else
         ogs_app()->file = default_config;
 
-    rv = read_yaml_file(ogs_app()->file, &ogs_app()->document);
-    if (rv != OGS_OK) return rv;
+    rv = ogs_yaml_load_file(ogs_app()->file, &document);
+    if (rv != OGS_OK) {
+        ogs_error("ogs_yaml_load_file() failed");
+        return rv;
+    }
+    ogs_app()->document = document; /* Freed by ogs_app_context_final() */
 
     rv = parse_config();
     if (rv != OGS_OK) return rv;
-
-    /* parse_config() has set the paths of the files that are configured */
-    if (ogs_app()->subscriber_file) {
-        rv = read_external_file(
-                ogs_app()->subscriber_file, &ogs_app()->subscriber_document,
-                "subscriber", NULL);
-        if (rv != OGS_OK) {
-            ogs_error("Cannot load subscriber_file");
-            return rv;
-        }
-    }
-
-    if (ogs_app()->policy_file) {
-        rv = read_external_file(
-                ogs_app()->policy_file, &ogs_app()->policy_document,
-                "policy", "qos_profiles");
-        if (rv != OGS_OK) {
-            ogs_error("Cannot load policy_file");
-            return rv;
-        }
-    }
 
     /**************************************************************************
      * Stage 3 : Initialize Default Memory Pool
@@ -203,226 +184,6 @@ void ogs_app_terminate(void)
     ogs_pkbuf_default_destroy();
 
     ogs_core_terminate();
-}
-
-/*
- * Read one YAML file whose root is a mapping.
- *
- * On success, the caller owns *new_document. On failure, *new_document is
- * not changed.
- */
-static int read_yaml_file(const char *path, void **new_document)
-{
-    FILE *file;
-    yaml_parser_t parser;
-    yaml_document_t *document = NULL;
-    yaml_node_t *root;
-
-    ogs_assert(path);
-    ogs_assert(new_document);
-
-    file = fopen(path, "rb");
-    if (!file) {
-        ogs_fatal("cannot open file `%s`", path);
-        return OGS_ERROR;
-    }
-
-    if (!yaml_parser_initialize(&parser)) {
-        ogs_error("yaml_parser_initialize() failed for '%s'", path);
-        ogs_assert(!fclose(file));
-        return OGS_ERROR;
-    }
-    yaml_parser_set_input_file(&parser, file);
-
-    document = calloc(1, sizeof(yaml_document_t));
-    if (!document) {
-        ogs_error("calloc() failed for '%s'", path);
-        yaml_parser_delete(&parser);
-        ogs_assert(!fclose(file));
-        return OGS_ERROR;
-    }
-
-    if (!yaml_parser_load(&parser, document)) {
-        ogs_fatal("Failed to parse configuration file '%s'", path);
-        switch (parser.error) {
-        case YAML_MEMORY_ERROR:
-            ogs_error("Memory error: Not enough memory for parsing");
-            break;
-        case YAML_READER_ERROR:
-            if (parser.problem_value != -1)
-                ogs_error("Reader error - %s: #%X at %zd", parser.problem,
-                    parser.problem_value, parser.problem_offset);
-            else
-                ogs_error("Reader error - %s at %zd", parser.problem,
-                    parser.problem_offset);
-            break;
-        case YAML_SCANNER_ERROR:
-            if (parser.context)
-                ogs_error("Scanner error - %s at line %zu, column %zu "
-                        "%s at line %zu, column %zu", parser.context,
-                        parser.context_mark.line+1,
-                        parser.context_mark.column+1,
-                        parser.problem, parser.problem_mark.line+1,
-                        parser.problem_mark.column+1);
-            else
-                ogs_error("Scanner error - %s at line %zu, column %zu",
-                        parser.problem, parser.problem_mark.line+1,
-                        parser.problem_mark.column+1);
-            break;
-        case YAML_PARSER_ERROR:
-            if (parser.context)
-                ogs_error("Parser error - %s at line %zu, column %zu "
-                        "%s at line %zu, column %zu", parser.context,
-                        parser.context_mark.line+1,
-                        parser.context_mark.column+1,
-                        parser.problem, parser.problem_mark.line+1,
-                        parser.problem_mark.column+1);
-            else
-                ogs_error("Parser error - %s at line %zu, column %zu",
-                        parser.problem, parser.problem_mark.line+1,
-                        parser.problem_mark.column+1);
-            break;
-        case YAML_COMPOSER_ERROR:
-            /* An alias without its anchor, or an anchor defined twice */
-            if (parser.context)
-                ogs_error("Composer error - %s at line %zu, column %zu "
-                        "%s at line %zu, column %zu", parser.context,
-                        parser.context_mark.line+1,
-                        parser.context_mark.column+1,
-                        parser.problem, parser.problem_mark.line+1,
-                        parser.problem_mark.column+1);
-            else
-                ogs_error("Composer error - %s at line %zu, column %zu",
-                        parser.problem, parser.problem_mark.line+1,
-                        parser.problem_mark.column+1);
-            break;
-        default:
-            /* The content of a file must not abort the daemon */
-            ogs_error("Unknown YAML error [%d]", parser.error);
-            break;
-        }
-
-        free(document);
-        yaml_parser_delete(&parser);
-        ogs_assert(!fclose(file));
-        return OGS_ERROR;
-    }
-
-    yaml_parser_delete(&parser);
-    ogs_assert(!fclose(file));
-
-    /* All daemons start by looking up named top-level sections. */
-    root = yaml_document_get_root_node(document);
-    if (!root || root->type != YAML_MAPPING_NODE) {
-        ogs_error("Expected a mapping at the root of '%s'", path);
-        yaml_document_delete(document);
-        free(document);
-        return OGS_ERROR;
-    }
-
-    *new_document = document;
-    return OGS_OK;
-}
-
-/* Check that the value of a top-level key is a list of mappings.
- * The list may be empty. */
-static int check_mapping_list(ogs_yaml_iter_t *root_iter, const char *key)
-{
-    ogs_yaml_iter_t list_iter;
-    int index = 0;
-
-    ogs_assert(root_iter);
-    ogs_assert(key);
-
-    ogs_yaml_iter_recurse(root_iter, &list_iter);
-    if (ogs_yaml_iter_require_type(
-                &list_iter, key, YAML_SEQUENCE_NODE) != OGS_OK) {
-        ogs_error("Expected a list for %s", key);
-        return OGS_ERROR;
-    }
-
-    while (ogs_yaml_iter_next(&list_iter)) {
-        ogs_yaml_iter_t entry_iter;
-
-        ogs_yaml_iter_recurse(&list_iter, &entry_iter);
-        if (ogs_yaml_iter_require_type(
-                    &entry_iter, key, YAML_MAPPING_NODE) != OGS_OK) {
-            ogs_error("Expected a mapping for %s[%d]", key, index);
-            return OGS_ERROR;
-        }
-        index++;
-    }
-
-    return OGS_OK;
-}
-
-/*
- * Read a file named in the main configuration file and check its top-level
- * keys. The entries themselves are left to the code that uses them.
- *
- * Unlike the main configuration file, which holds sections for other NFs, an
- * external file has a fixed set of keys. An unknown or repeated key is an
- * error, so that a typo cannot silently drop subscribers or policies.
- *
- * *document is set before the check because the YAML helpers use it to name
- * the file in their logs. ogs_app_context_final() frees it.
- */
-static int read_external_file(const char *path, void **document,
-        const char *required_key, const char *optional_key)
-{
-    int rv;
-    ogs_yaml_iter_t root_iter;
-    bool required_found = false;
-    bool optional_found = false;
-
-    ogs_assert(path);
-    ogs_assert(document);
-    ogs_assert(required_key);
-
-    rv = read_yaml_file(path, document);
-    if (rv != OGS_OK) {
-        ogs_error("read_yaml_file() failed for '%s'", path);
-        return rv;
-    }
-
-    ogs_yaml_iter_init(&root_iter, *document);
-    while (ogs_yaml_iter_next(&root_iter)) {
-        const char *key = ogs_yaml_iter_key(&root_iter);
-        bool *found = NULL;
-
-        if (!key) {
-            ogs_error("Invalid top-level key in '%s'", path);
-            return OGS_ERROR;
-        }
-
-        if (!strcmp(key, required_key)) {
-            found = &required_found;
-        } else if (optional_key && !strcmp(key, optional_key)) {
-            found = &optional_found;
-        } else {
-            ogs_error("Unknown key `%s` in '%s'", key, path);
-            return OGS_ERROR;
-        }
-
-        if (*found) {
-            ogs_error("Duplicate key `%s` in '%s'", key, path);
-            return OGS_ERROR;
-        }
-        *found = true;
-
-        rv = check_mapping_list(&root_iter, key);
-        if (rv != OGS_OK) {
-            ogs_error("Invalid `%s` in '%s'", key, path);
-            return rv;
-        }
-    }
-
-    if (!required_found) {
-        ogs_error("No `%s` in '%s'", required_key, path);
-        return OGS_ERROR;
-    }
-
-    return OGS_OK;
 }
 
 static int context_prepare(void)

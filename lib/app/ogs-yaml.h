@@ -47,12 +47,24 @@ extern "C" {
 
 typedef struct {
     yaml_document_t *document;
+    const char *file;           /* For the logs. NULL: main configuration */
     yaml_node_t *node;
     yaml_node_pair_t *pair;
     yaml_node_item_t *item;
 } ogs_yaml_iter_t;
 
+/*
+ * Read one YAML file whose root is a mapping. On success, the caller frees
+ * *document with ogs_yaml_free_file(). On failure, *document is not changed.
+ */
+int ogs_yaml_load_file(const char *path, yaml_document_t **document);
+void ogs_yaml_free_file(yaml_document_t *document);
+
+/* An iterator is for the main configuration file, unless it is initialized
+ * with the name of another file. The name is not copied. */
 void ogs_yaml_iter_init(ogs_yaml_iter_t *iter, yaml_document_t *document);
+void ogs_yaml_iter_init_file(ogs_yaml_iter_t *iter,
+        yaml_document_t *document, const char *file);
 int ogs_yaml_iter_next(ogs_yaml_iter_t *iter);
 void ogs_yaml_iter_recurse(ogs_yaml_iter_t *parent, ogs_yaml_iter_t *iter);
 

@@ -52,9 +52,10 @@ int pcrf_initialize(void)
 
     ogs_metrics_context_open(ogs_metrics_self());
 
-    if (ogs_app()->db_uri) {
-        rv = ogs_dbi_init(ogs_app()->db_uri);
-        if (rv != OGS_OK) return rv;
+    rv = ogs_dbi_mongodb_init(ogs_app()->db_uri);
+    if (rv != OGS_OK) {
+        ogs_error("ogs_dbi_mongodb_init() failed");
+        return rv;
     }
 
     rv = pcrf_fd_init();
@@ -78,9 +79,7 @@ void pcrf_terminate(void)
 
     pcrf_fd_final();
 
-    if (ogs_app()->db_uri) {
-        ogs_dbi_final();
-    }
+    ogs_dbi_mongodb_final();
 
     pcrf_context_final();
     pcrf_event_final();

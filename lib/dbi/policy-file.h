@@ -29,8 +29,8 @@ extern "C" {
 #endif
 
 /*
- * Parse a list of policies, and add them to ogs_local_conf()->policy_list. It
- * is an error if a key is unknown, repeated, missing or invalid.
+ * Parse a list of policies, and add them with ogs_dbi_policy_add(). It is an
+ * error if a key is unknown, repeated, missing or invalid.
  *
  * Each policy has a supi_range and/or plmn_id, and its slices.
  */
@@ -40,14 +40,18 @@ int ogs_dbi_parse_policy_conf(ogs_yaml_iter_t *parent);
  * without slices. They are added as the default slice of the policy. */
 int ogs_dbi_parse_pcrf_policy_conf(ogs_yaml_iter_t *parent);
 
+/* Parse a list of QoS profiles. An entry that is incomplete, invalid or
+ * repeated is ignored with a warning. */
+int ogs_dbi_parse_qos_profiles_conf(ogs_yaml_iter_t *parent);
+
 /*
  * Parse the policies and QoS profiles in policy_file, for the PCF and PCRF.
- * Do nothing if policy_file is not configured.
+ * Do nothing if path is NULL.
  *
  * Call this after the NF has parsed its own configuration. If that already
  * has the same section, return OGS_ERROR instead of mixing the two.
  */
-int ogs_dbi_parse_policy_file(void);
+int ogs_dbi_parse_policy_file(const char *path);
 
 #ifdef __cplusplus
 }

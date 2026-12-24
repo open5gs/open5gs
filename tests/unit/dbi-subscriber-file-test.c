@@ -17,6 +17,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <unistd.h>
+
 #include "ogs-dbi.h"
 #include "core/abts.h"
 
@@ -64,51 +66,49 @@
     "  - supi: " supi "\n" SECURITY AMBR("    ") SLICE
 
 /* Load a subscriber file with this content. Return what
- * ogs_dbi_subscriber_file_init() returns. The caller calls unload(). */
-static int load(abts_case *tc,
-        yaml_document_t *document, const char *content, int expected)
+ * ogs_dbi_subscriber_file_init() returns. On success, the caller calls
+ * ogs_dbi_subscriber_file_final(). */
+static int load(abts_case *tc, const char *content, int expected)
 {
-    yaml_parser_t parser;
+    char path[] = "/tmp/open5gs-unit-XXXXXX";
+    FILE *file = NULL;
     ogs_log_level_e dbi_level = ogs_log_get_domain_level(__ogs_dbi_domain);
     ogs_log_level_e app_level = ogs_log_get_domain_level(__ogs_app_domain);
-    int rv;
+    bool written;
+    int fd, rv;
 
-    rv = yaml_parser_initialize(&parser);
-    ABTS_TRUE(tc, rv);
-    yaml_parser_set_input_string(&parser,
-            (const unsigned char *)content, strlen(content));
-    rv = yaml_parser_load(&parser, document);
-    yaml_parser_delete(&parser);
-    ABTS_TRUE(tc, rv);
-    if (!rv)
+    fd = mkstemp(path);
+    ABTS_TRUE(tc, fd >= 0);
+    if (fd < 0)
         return OGS_ERROR;
 
-    ogs_app()->subscriber_file = "subscriber.yaml";
-    ogs_app()->subscriber_document = document;
+    file = fdopen(fd, "w");
+    ABTS_PTR_NOTNULL(tc, file);
+    if (!file) {
+        close(fd);
+        unlink(path);
+        return OGS_ERROR;
+    }
+    written = fputs(content, file) != EOF;
+    if (fclose(file) != 0)
+        written = false;
+    ABTS_TRUE(tc, written);
 
     /* Silence only the errors that a rejected file is expected to log */
     if (expected != OGS_OK) {
         ogs_log_set_domain_level(__ogs_dbi_domain, OGS_LOG_NONE);
         ogs_log_set_domain_level(__ogs_app_domain, OGS_LOG_NONE);
     }
-    rv = ogs_dbi_subscriber_file_init();
+    rv = ogs_dbi_subscriber_file_init(path);
     ogs_log_set_domain_level(__ogs_dbi_domain, dbi_level);
     ogs_log_set_domain_level(__ogs_app_domain, app_level);
+
+    /* The subscribers must not need the file anymore */
+    unlink(path);
 
     ABTS_INT_EQUAL(tc, expected, rv);
 
     return rv;
-}
-
-static void unload(yaml_document_t *document)
-{
-    ogs_dbi_subscriber_file_final();
-
-    if (ogs_app()->subscriber_document) {
-        yaml_document_delete(document);
-        ogs_app()->subscriber_document = NULL;
-        ogs_app()->subscriber_file = NULL;
-    }
 }
 
 /* The values must be the same as for this subscriber in MongoDB */
@@ -127,17 +127,14 @@ static void subscriber_data_test(abts_case *tc, void *data)
         SUBSCRIBER("999700000000002");
     char supi[] = "imsi-999700000000001";
     char msisdn[] = "491725670015";
-    yaml_document_t document;
     ogs_dbi_auth_info_t auth_info;
     ogs_subscription_data_t subscription_data;
     ogs_msisdn_data_t msisdn_data;
     uint8_t k[OGS_KEY_LEN];
     uint8_t opc[OGS_KEY_LEN];
 
-    if (load(tc, &document, content, OGS_OK) != OGS_OK) {
-        unload(&document);
+    if (load(tc, content, OGS_OK) != OGS_OK)
         return;
-    }
 
     ABTS_INT_EQUAL(tc, OGS_OK, ogs_dbi_auth_info(supi, &auth_info));
     ogs_hex_from_string("465B5CE8B199B49FAA5F0A2EE238A6BC", k, sizeof(k));
@@ -177,7 +174,7 @@ static void subscriber_data_test(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, OGS_OK, ogs_dbi_msisdn_data(msisdn, &msisdn_data));
     ABTS_STR_EQUAL(tc, "999700000000001", msisdn_data.imsi.bcd);
 
-    unload(&document);
+    ogs_dbi_subscriber_file_final();
 }
 
 /* PCC rules are most of what the tests set for each subscriber */
@@ -202,15 +199,12 @@ static void session_data_test(abts_case *tc, void *data)
         "                    description: permit out udp from any to assigned\n"
         PCC_RULE("5");
     char supi[] = "imsi-999700000000001";
-    yaml_document_t document;
     ogs_s_nssai_t s_nssai;
     ogs_session_data_t session_data;
     ogs_pcc_rule_t *pcc_rule = NULL;
 
-    if (load(tc, &document, content, OGS_OK) != OGS_OK) {
-        unload(&document);
+    if (load(tc, content, OGS_OK) != OGS_OK)
         return;
-    }
 
     memset(&s_nssai, 0, sizeof(s_nssai));
     s_nssai.sst = 1;
@@ -252,7 +246,7 @@ static void session_data_test(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, 0, pcc_rule->num_of_flow);
 
     OGS_SESSION_DATA_FREE(&session_data);
-    unload(&document);
+    ogs_dbi_subscriber_file_final();
 }
 
 static void ims_data_test(abts_case *tc, void *data)
@@ -272,14 +266,11 @@ static void ims_data_test(abts_case *tc, void *data)
         "          server_name: sip:as.example.org:5060\n"
         "          include_register_request: true\n";
     char supi[] = "imsi-999700000000001";
-    yaml_document_t document;
     ogs_ims_data_t ims_data;
     ogs_ifc_t *ifc = NULL;
 
-    if (load(tc, &document, content, OGS_OK) != OGS_OK) {
-        unload(&document);
+    if (load(tc, content, OGS_OK) != OGS_OK)
         return;
-    }
 
     ABTS_INT_EQUAL(tc, OGS_OK, ogs_dbi_ims_data(supi, &ims_data));
     ABTS_INT_EQUAL(tc, 1, ims_data.num_of_msisdn);
@@ -302,7 +293,7 @@ static void ims_data_test(abts_case *tc, void *data)
     ABTS_TRUE(tc, !ifc->application_server.include_register_response);
 
     ogs_ims_data_free(&ims_data);
-    unload(&document);
+    ogs_dbi_subscriber_file_final();
 }
 
 /* Without db_uri, a subscriber that is not in the file is not found. MongoDB
@@ -313,12 +304,11 @@ static void not_found_test(abts_case *tc, void *data)
     char imeisv[] = "4370816125816151";
     char host[] = "mme.example.org", realm[] = "example.org";
     ogs_log_level_e level = ogs_log_get_domain_level(__ogs_dbi_domain);
-    yaml_document_t document;
     ogs_dbi_auth_info_t auth_info;
     ogs_subscription_data_t subscription_data;
 
-    if (load(tc, &document,
-            "subscriber:\n" SUBSCRIBER("999700000000001"), OGS_OK) == OGS_OK) {
+    if (load(tc, "subscriber:\n" SUBSCRIBER("999700000000001"),
+                OGS_OK) == OGS_OK) {
         ogs_log_set_domain_level(__ogs_dbi_domain, OGS_LOG_NONE);
         ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_dbi_auth_info(supi, &auth_info));
         ABTS_INT_EQUAL(tc, OGS_ERROR,
@@ -331,20 +321,19 @@ static void not_found_test(abts_case *tc, void *data)
         ogs_log_set_domain_level(__ogs_dbi_domain, level);
     }
 
-    unload(&document);
+    ogs_dbi_subscriber_file_final();
 }
 
 /* A document from MongoDB is not used if its IMSI is in the file, even if it
  * was found by an MSISDN that is not in the file. */
 static void hidden_document_test(abts_case *tc, void *data)
 {
-    yaml_document_t document;
     bson_t *hidden = BCON_NEW("imsi", BCON_UTF8("999700000000001"),
             "msisdn", "[", BCON_UTF8("2001"), "]");
     bson_t *other = BCON_NEW("imsi", BCON_UTF8("999700000000003"),
             "msisdn", "[", BCON_UTF8("2001"), "]");
 
-    if (load(tc, &document, "subscriber:\n"
+    if (load(tc, "subscriber:\n"
                 SUBSCRIBER("999700000000001") "    msisdn: [ 1001 ]\n",
                 OGS_OK) == OGS_OK) {
         ABTS_PTR_NOTNULL(tc, ogs_dbi_file_subscriber_find_by_imsi_or_msisdn(
@@ -360,7 +349,7 @@ static void hidden_document_test(abts_case *tc, void *data)
 
     bson_destroy(hidden);
     bson_destroy(other);
-    unload(&document);
+    ogs_dbi_subscriber_file_final();
 }
 
 /* Values that change at runtime are kept in memory for each subscriber */
@@ -370,16 +359,13 @@ static void runtime_update_test(abts_case *tc, void *data)
     char other[] = "imsi-999700000000002";
     char host1[] = "mme1.example.org", host2[] = "mme-2.example.org";
     char realm[] = "example.org";
-    yaml_document_t document;
     ogs_dbi_auth_info_t auth_info;
     ogs_subscription_data_t subscription_data;
 
-    if (load(tc, &document, "subscriber:\n"
+    if (load(tc, "subscriber:\n"
                 SUBSCRIBER("999700000000001") SUBSCRIBER("999700000000002"),
-                OGS_OK) != OGS_OK) {
-        unload(&document);
+                OGS_OK) != OGS_OK)
         return;
-    }
 
     ABTS_INT_EQUAL(tc, OGS_OK, ogs_dbi_update_sqn(supi, 128));
     ABTS_INT_EQUAL(tc, OGS_OK, ogs_dbi_increment_sqn(supi));
@@ -408,16 +394,14 @@ static void runtime_update_test(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, OGS_OK, ogs_dbi_auth_info(other, &auth_info));
     ABTS_TRUE(tc, auth_info.sqn == 64);
 
-    unload(&document);
+    ogs_dbi_subscriber_file_final();
 }
 
 static void invalid_subscriber_test(abts_case *tc, void *data)
 {
     const char *content = data;
-    yaml_document_t document;
 
-    load(tc, &document, content, OGS_ERROR);
-    unload(&document);
+    load(tc, content, OGS_ERROR);
 }
 
 abts_suite *test_dbi_subscriber_file(abts_suite *suite)

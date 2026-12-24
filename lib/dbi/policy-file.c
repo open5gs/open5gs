@@ -21,10 +21,9 @@
 
 /*
  * A policy is converted to a document, and its sessions are read by the code
- * that reads the sessions of a subscriber. The result is stored in
- * ogs_local_conf(), where the PCF and PCRF look for the policy of a UE. How
- * they find the slice and session of a policy is in lib/app/ogs-config.c. It
- * is not the same as for a subscriber.
+ * that reads the sessions of a subscriber. The result is stored in policy.c,
+ * where the PCF and PCRF look for the policy of a UE. How the slice and session
+ * of a policy are found is not the same as for a subscriber.
  */
 
 static const ogs_dbi_field_t session_fields[] = {
@@ -124,40 +123,40 @@ static void session_log(const ogs_session_data_t *session_data)
 
 /* Add the sessions in the list that parent points to */
 static int sessions_add(
-        ogs_app_slice_conf_t *slice_conf, const bson_iter_t *parent)
+        ogs_dbi_policy_slice_t *slice, const bson_iter_t *parent)
 {
     int rv;
-    bson_iter_t list, session, name_iter;
+    bson_iter_t list, iter, name_iter;
 
-    ogs_assert(slice_conf);
+    ogs_assert(slice);
     ogs_assert(parent);
 
     /* The table of fields has checked the types and required keys */
     ogs_assert(bson_iter_recurse(parent, &list));
     while (bson_iter_next(&list)) {
         const char *name = NULL;
-        ogs_app_session_conf_t *session_conf = NULL;
+        ogs_dbi_policy_session_t *session = NULL;
 
-        ogs_assert(bson_iter_recurse(&list, &session));
+        ogs_assert(bson_iter_recurse(&list, &iter));
         ogs_assert(bson_iter_find_descendant(
-                    &session, OGS_NAME_STRING, &name_iter));
+                    &iter, OGS_NAME_STRING, &name_iter));
         name = bson_iter_utf8(&name_iter, NULL);
 
-        session_conf = ogs_app_session_conf_add(slice_conf, name);
-        if (!session_conf) {
-            ogs_error("ogs_app_session_conf_add() failed [DNN:%s]", name);
+        session = ogs_dbi_policy_session_add(slice, name);
+        if (!session) {
+            ogs_error("ogs_dbi_policy_session_add() failed [DNN:%s]", name);
             return OGS_ERROR;
         }
 
         rv = ogs_dbi_parse_session_data(
-                &list, "policy", name, true, &session_conf->data);
+                &list, "policy", name, true, &session->data);
         if (rv != OGS_OK) {
             ogs_error("ogs_dbi_parse_session_data() failed [DNN:%s]",
                     name);
             return rv;
         }
 
-        session_log(&session_conf->data);
+        session_log(&session->data);
     }
 
     return OGS_OK;
@@ -165,15 +164,15 @@ static int sessions_add(
 
 /* Add the slice that parent points to */
 static int slice_add(
-        ogs_app_policy_conf_t *policy_conf, const bson_iter_t *parent)
+        ogs_dbi_policy_t *policy, const bson_iter_t *parent)
 {
     int rv;
     bson_iter_t iter, session_iter;
     ogs_s_nssai_t s_nssai;
     bool default_indicator = false;
-    ogs_app_slice_conf_t *slice_conf = NULL;
+    ogs_dbi_policy_slice_t *slice = NULL;
 
-    ogs_assert(policy_conf);
+    ogs_assert(policy);
     ogs_assert(parent);
 
     memset(&s_nssai, 0, sizeof(s_nssai));
@@ -192,18 +191,18 @@ static int slice_add(
             default_indicator = bson_iter_bool(&iter);
     }
 
-    slice_conf = ogs_app_slice_conf_add(policy_conf, &s_nssai);
-    if (!slice_conf) {
-        ogs_error("ogs_app_slice_conf_add() failed [SST:%d,SD:0x%x]",
+    slice = ogs_dbi_policy_slice_add(policy, &s_nssai);
+    if (!slice) {
+        ogs_error("ogs_dbi_policy_slice_add() failed [SST:%d,SD:0x%x]",
                 s_nssai.sst, s_nssai.sd.v);
         return OGS_ERROR;
     }
-    slice_conf->data.default_indicator = default_indicator;
+    slice->data.default_indicator = default_indicator;
 
     ogs_assert(bson_iter_recurse(parent, &iter));
     ogs_assert(bson_iter_find_descendant(
                 &iter, OGS_SESSION_STRING, &session_iter));
-    rv = sessions_add(slice_conf, &session_iter);
+    rv = sessions_add(slice, &session_iter);
     if (rv != OGS_OK)
         ogs_error("sessions_add() failed [SST:%d,SD:0x%x]",
                 s_nssai.sst, s_nssai.sd.v);
@@ -212,18 +211,18 @@ static int slice_add(
 }
 
 static int slices_add(
-        ogs_app_policy_conf_t *policy_conf, const bson_t *document)
+        ogs_dbi_policy_t *policy, const bson_t *document)
 {
     int rv;
     bson_iter_t iter, list;
 
-    ogs_assert(policy_conf);
+    ogs_assert(policy);
     ogs_assert(document);
 
     ogs_assert(bson_iter_init_find(&iter, document, OGS_SLICE_STRING));
     ogs_assert(bson_iter_recurse(&iter, &list));
     while (bson_iter_next(&list)) {
-        rv = slice_add(policy_conf, &list);
+        rv = slice_add(policy, &list);
         if (rv != OGS_OK) {
             ogs_error("slice_add() failed");
             return rv;
@@ -236,32 +235,110 @@ static int slices_add(
 /* pcrf.policy has its sessions directly under the policy. EPC has no S-NSSAI,
  * so put them in a default slice. */
 static int pcrf_sessions_add(
-        ogs_app_policy_conf_t *policy_conf, const bson_t *document)
+        ogs_dbi_policy_t *policy, const bson_t *document)
 {
     int rv;
     bson_iter_t iter;
     ogs_s_nssai_t s_nssai;
-    ogs_app_slice_conf_t *slice_conf = NULL;
+    ogs_dbi_policy_slice_t *slice = NULL;
 
-    ogs_assert(policy_conf);
+    ogs_assert(policy);
     ogs_assert(document);
 
     s_nssai.sst = 1;
     s_nssai.sd.v = OGS_S_NSSAI_NO_SD_VALUE;
 
-    slice_conf = ogs_app_slice_conf_add(policy_conf, &s_nssai);
-    if (!slice_conf) {
-        ogs_error("ogs_app_slice_conf_add() failed");
+    slice = ogs_dbi_policy_slice_add(policy, &s_nssai);
+    if (!slice) {
+        ogs_error("ogs_dbi_policy_slice_add() failed");
         return OGS_ERROR;
     }
-    slice_conf->data.default_indicator = true;
+    slice->data.default_indicator = true;
 
     ogs_assert(bson_iter_init_find(&iter, document, OGS_SESSION_STRING));
-    rv = sessions_add(slice_conf, &iter);
+    rv = sessions_add(slice, &iter);
     if (rv != OGS_OK)
         ogs_error("sessions_add() failed");
 
     return rv;
+}
+
+/*
+ * Parse one or more ranges, such as 999700000000001-999700000099999. Both start
+ * and end must be provided, and start must not be greater than end.
+ */
+static int supi_range_parse(
+        ogs_yaml_iter_t *parent, ogs_supi_range_t *supi_range)
+{
+    ogs_yaml_iter_t range_iter;
+
+    ogs_assert(parent);
+    ogs_assert(supi_range);
+
+    memset(supi_range, 0, sizeof(ogs_supi_range_t));
+
+    if (ogs_yaml_iter_recurse_values(parent, &range_iter) != OGS_OK) {
+        ogs_error("Cannot read supi_range");
+        return OGS_ERROR;
+    }
+
+    do {
+        char *v = NULL;
+        char *start_str = NULL, *end_str = NULL;
+
+        if (ogs_yaml_iter_type(&range_iter) == YAML_SEQUENCE_NODE) {
+            if (!ogs_yaml_iter_next(&range_iter))
+                break;
+        }
+
+        v = (char *)ogs_yaml_iter_value(&range_iter);
+
+        if (v) {
+            if (supi_range->num >= OGS_MAX_NUM_OF_SUPI_RANGE) {
+                ogs_error("Too many entries in supi_range, up to %d",
+                        OGS_MAX_NUM_OF_SUPI_RANGE);
+                return OGS_ERROR;
+            }
+
+            /* Split the string on '-' */
+            start_str = strsep(&v, "-");
+            if (start_str == NULL || strlen(start_str) == 0) {
+                ogs_error("Invalid supi_range starter bound: %s", v);
+                return OGS_ERROR;
+            }
+
+            end_str = v;
+            if (end_str == NULL || strlen(end_str) == 0) {
+                ogs_error("Invalid supi_range upper bound: %s", v);
+                return OGS_ERROR;
+            }
+
+            if (ogs_uint64_from_string_decimal(
+                        &supi_range->start[supi_range->num],
+                        start_str) == false) {
+                ogs_error("Invalid supi_range starter bound: %s", start_str);
+                return OGS_ERROR;
+            }
+            if (ogs_uint64_from_string_decimal(
+                        &supi_range->end[supi_range->num],
+                        end_str) == false) {
+                ogs_error("Invalid supi_range upper bound: %s", end_str);
+                return OGS_ERROR;
+            }
+
+            if (supi_range->start[supi_range->num] >
+                    supi_range->end[supi_range->num]) {
+                ogs_error("Invalid supi_range: %s is greater than %s",
+                        start_str, end_str);
+                return OGS_ERROR;
+            }
+
+            supi_range->num++;
+        }
+
+    } while (ogs_yaml_iter_type(&range_iter) == YAML_SEQUENCE_NODE);
+
+    return OGS_OK;
 }
 
 /* Leave supi_range->num as 0 if there is no supi_range */
@@ -287,9 +364,9 @@ static int supi_range_read(
         if (strcmp(key, "supi_range"))
             continue;
 
-        rv = ogs_app_parse_supi_range_conf(&iter, supi_range);
+        rv = supi_range_parse(&iter, supi_range);
         if (rv != OGS_OK) {
-            ogs_error("ogs_app_parse_supi_range_conf() failed");
+            ogs_error("supi_range_parse() failed");
             return rv;
         }
         /* An empty list would make the policy apply to every SUPI */
@@ -336,7 +413,7 @@ static int policy_add(ogs_yaml_iter_t *iter, bool pcrf_format)
     ogs_supi_range_t supi_range;
     ogs_plmn_id_t plmn_id;
     bool plmn_id_presence;
-    ogs_app_policy_conf_t *policy_conf = NULL;
+    ogs_dbi_policy_t *policy = NULL;
 
     ogs_assert(iter);
 
@@ -362,20 +439,20 @@ static int policy_add(ogs_yaml_iter_t *iter, bool pcrf_format)
         goto out;
     }
 
-    /* On failure, ogs_app_config_final() removes the policy */
-    policy_conf = ogs_app_policy_conf_add(
+    /* On failure, ogs_dbi_policy_final() removes the policy */
+    policy = ogs_dbi_policy_add(
             supi_range.num ? &supi_range : NULL,
             plmn_id_presence ? &plmn_id : NULL);
-    if (!policy_conf) {
-        ogs_error("ogs_app_policy_conf_add() failed");
+    if (!policy) {
+        ogs_error("ogs_dbi_policy_add() failed");
         rv = OGS_ERROR;
         goto out;
     }
 
     if (pcrf_format)
-        rv = pcrf_sessions_add(policy_conf, document);
+        rv = pcrf_sessions_add(policy, document);
     else
-        rv = slices_add(policy_conf, document);
+        rv = slices_add(policy, document);
     if (rv != OGS_OK)
         ogs_error("Cannot add the sessions of the policy");
 
@@ -383,6 +460,33 @@ out:
     bson_destroy(document);
 
     return rv;
+}
+
+static int policies_check(void)
+{
+    ogs_dbi_policy_t *policy = NULL;
+
+    ogs_list_for_each(&ogs_dbi_policy_self()->policy_list, policy) {
+        ogs_dbi_policy_slice_t *slice = NULL;
+        bool default_indicator = false;
+
+        ogs_list_for_each(&policy->slice_list, slice) {
+            if (slice->data.default_indicator == true)
+                default_indicator = true;
+
+            if (ogs_list_count(&slice->sess_list) == 0) {
+                ogs_error("At least 1 Session is required");
+                return OGS_ERROR;
+            }
+        }
+
+        if (default_indicator == false) {
+            ogs_error("At least 1 Default S-NSSAI is required");
+            return OGS_ERROR;
+        }
+    }
+
+    return OGS_OK;
 }
 
 static int policies_add(ogs_yaml_iter_t *parent, bool pcrf_format)
@@ -395,11 +499,11 @@ static int policies_add(ogs_yaml_iter_t *parent, bool pcrf_format)
 
     /* pcf.yaml or pcrf.yaml has the key twice. ogs_dbi_parse_policy_file()
      * has checked that policy_file is not used in addition. */
-    if (ogs_local_conf()->policy_presence) {
+    if (ogs_dbi_policy_self()->policy_presence) {
         ogs_error("Duplicate key `policy`");
         return OGS_ERROR;
     }
-    ogs_local_conf()->policy_presence = true;
+    ogs_dbi_policy_self()->policy_presence = true;
 
     ogs_yaml_iter_recurse(parent, &list);
     rv = ogs_yaml_iter_require_type(
@@ -427,9 +531,9 @@ static int policies_add(ogs_yaml_iter_t *parent, bool pcrf_format)
         index++;
     }
 
-    rv = ogs_app_check_policy_conf();
+    rv = policies_check();
     if (rv != OGS_OK)
-        ogs_error("ogs_app_check_policy_conf() failed");
+        ogs_error("policies_check() failed");
 
     return rv;
 }
@@ -444,50 +548,194 @@ int ogs_dbi_parse_pcrf_policy_conf(ogs_yaml_iter_t *parent)
     return policies_add(parent, true);
 }
 
-int ogs_dbi_parse_policy_file(void)
+static ogs_dbi_media_type_e media_type_from_string(const char *string)
 {
-    int rv;
-    ogs_yaml_iter_t root_iter;
+    ogs_assert(string);
 
-    if (!ogs_app()->policy_document)
-        return OGS_OK;
+    if (!strcmp(string, "audio"))
+        return OGS_DBI_MEDIA_TYPE_AUDIO;
+    if (!strcmp(string, "video"))
+        return OGS_DBI_MEDIA_TYPE_VIDEO;
+    if (!strcmp(string, "control"))
+        return OGS_DBI_MEDIA_TYPE_CONTROL;
+    if (!strcmp(string, "application"))
+        return OGS_DBI_MEDIA_TYPE_APPLICATION;
 
-    if (ogs_local_conf()->policy_presence) {
-        ogs_error("Policies are configured in both '%s' and '%s'",
-                ogs_app()->file, ogs_app()->policy_file);
-        return OGS_ERROR;
-    }
+    return OGS_DBI_MEDIA_TYPE_NONE;
+}
 
-    /* ogs_app_initialize() has checked the top-level keys */
-    ogs_yaml_iter_init(&root_iter, ogs_app()->policy_document);
-    while (ogs_yaml_iter_next(&root_iter)) {
-        const char *root_key = ogs_yaml_iter_key(&root_iter);
-        if (!root_key) {
-            ogs_error("Invalid top-level key in '%s'", ogs_app()->policy_file);
-            return OGS_ERROR;
-        }
-        if (!strcmp(root_key, OGS_POLICY_STRING)) {
-            rv = ogs_dbi_parse_policy_conf(&root_iter);
-            if (rv != OGS_OK) {
-                ogs_error("Cannot parse policy in '%s'",
-                        ogs_app()->policy_file);
-                return rv;
-            }
-        } else if (!strcmp(root_key, "qos_profiles")) {
-            if (ogs_local_conf()->num_of_qos_profile) {
-                ogs_error("qos_profiles are configured in both '%s' and '%s'",
-                        ogs_app()->file, ogs_app()->policy_file);
+int ogs_dbi_parse_qos_profiles_conf(ogs_yaml_iter_t *parent)
+{
+    ogs_yaml_iter_t profile_array, profile_iter;
+    ogs_dbi_policy_context_t *self = ogs_dbi_policy_self();
+
+    ogs_assert(parent);
+
+    ogs_yaml_iter_recurse(parent, &profile_array);
+    do {
+        const char *reference = NULL;
+        const char *media_type_string = NULL;
+        const char *qos_index_string = NULL;
+        const char *name = NULL; /* Identifies the entry in the logs */
+        ogs_dbi_media_type_e media_type = OGS_DBI_MEDIA_TYPE_NONE;
+        ogs_dbi_qos_profile_t *qos_profile = NULL;
+        char *end = NULL;
+        long qos_index = 0;
+
+        OGS_YAML_ARRAY_NEXT(&profile_array, &profile_iter);
+        while (ogs_yaml_iter_next(&profile_iter)) {
+            const char *profile_key = ogs_yaml_iter_key(&profile_iter);
+            if (!profile_key) {
+                ogs_error("Invalid key in qos_profiles");
                 return OGS_ERROR;
             }
 
-            rv = ogs_app_parse_qos_profiles_conf(&root_iter);
+            if (!strcmp(profile_key, "reference")) {
+                reference = ogs_yaml_iter_value(&profile_iter);
+                if (!reference) {
+                    ogs_error("Cannot read qos_profiles.reference");
+                    return OGS_ERROR;
+                }
+            } else if (!strcmp(profile_key, "media_type")) {
+                media_type_string = ogs_yaml_iter_value(&profile_iter);
+                if (!media_type_string) {
+                    ogs_error("Cannot read qos_profiles.media_type");
+                    return OGS_ERROR;
+                }
+            } else if (!strcmp(profile_key, "qos_index")) {
+                qos_index_string = ogs_yaml_iter_value(&profile_iter);
+                if (!qos_index_string) {
+                    ogs_error("Cannot read qos_profiles.qos_index");
+                    return OGS_ERROR;
+                }
+            } else {
+                ogs_warn("unknown qos_profiles key `%s`", profile_key);
+            }
+        }
+
+        /* A key without a value is read as an empty string */
+        if (reference && !reference[0])
+            reference = NULL;
+
+        if (!reference && !media_type_string) {
+            ogs_warn("Ignore qos_profiles entry "
+                    "without reference or media_type");
+            goto next;
+        }
+        name = reference ? reference : media_type_string;
+
+        if (media_type_string) {
+            media_type = media_type_from_string(media_type_string);
+            if (media_type == OGS_DBI_MEDIA_TYPE_NONE) {
+                ogs_warn("Ignore qos_profiles[%s] invalid media_type [%s]",
+                        name, media_type_string);
+                goto next;
+            }
+        }
+
+        if (!qos_index_string || !qos_index_string[0]) {
+            ogs_warn("Ignore qos_profiles[%s] without qos_index", name);
+            goto next;
+        }
+
+        qos_index = strtol(qos_index_string, &end, 10);
+        if (*end || qos_index <= 0 || qos_index > UINT8_MAX) {
+            ogs_warn("Ignore qos_profiles[%s] invalid qos_index [%s]",
+                    name, qos_index_string);
+            goto next;
+        }
+
+        if (reference && ogs_dbi_qos_profile_find_by_reference(reference)) {
+            ogs_warn("Ignore duplicate qos_profiles reference [%s]", reference);
+            goto next;
+        }
+
+        if (media_type != OGS_DBI_MEDIA_TYPE_NONE &&
+            ogs_dbi_qos_profile_find_by_media_type(media_type)) {
+            ogs_warn("Ignore qos_profiles[%s] duplicate media_type [%s]",
+                    name, media_type_string);
+            goto next;
+        }
+
+        if (self->num_of_qos_profile >= OGS_DBI_MAX_NUM_OF_QOS_PROFILE) {
+            ogs_warn("Ignore qos_profiles[%s] beyond max [%d]",
+                    name, OGS_DBI_MAX_NUM_OF_QOS_PROFILE);
+            goto next;
+        }
+
+        qos_profile = &self->qos_profile[self->num_of_qos_profile];
+        if (reference) {
+            qos_profile->reference = ogs_strdup(reference);
+            if (!qos_profile->reference) {
+                ogs_error("No memory for qos_profiles[%s]", reference);
+                return OGS_ERROR;
+            }
+        }
+        qos_profile->media_type = media_type;
+        qos_profile->qos_index = (uint8_t)qos_index;
+        self->num_of_qos_profile++;
+
+next:
+        ;
+    } while (ogs_yaml_iter_type(&profile_array) == YAML_SEQUENCE_NODE);
+
+    return OGS_OK;
+}
+
+int ogs_dbi_parse_policy_file(const char *path)
+{
+    int rv;
+    yaml_document_t *document = NULL;
+    ogs_yaml_iter_t root_iter;
+
+    if (!path)
+        return OGS_OK;
+
+    rv = ogs_dbi_load_yaml_file(
+            path, OGS_POLICY_STRING, "qos_profiles", &document);
+    if (rv != OGS_OK) {
+        ogs_error("ogs_dbi_load_yaml_file() failed");
+        return rv;
+    }
+
+    if (ogs_dbi_policy_self()->policy_presence) {
+        ogs_error("`policy` is configured both in '%s' and by the NF", path);
+        rv = OGS_ERROR;
+        goto out;
+    }
+
+    ogs_yaml_iter_init_file(&root_iter, document, path);
+    while (ogs_yaml_iter_next(&root_iter)) {
+        const char *root_key = ogs_yaml_iter_key(&root_iter);
+
+        /* ogs_dbi_load_yaml_file() has checked the top-level keys */
+        ogs_assert(root_key);
+
+        if (!strcmp(root_key, OGS_POLICY_STRING)) {
+            rv = ogs_dbi_parse_policy_conf(&root_iter);
             if (rv != OGS_OK) {
-                ogs_error("Cannot parse qos_profiles in '%s'",
-                        ogs_app()->policy_file);
-                return rv;
+                ogs_error("Cannot parse policy in '%s'", path);
+                goto out;
+            }
+        } else if (!strcmp(root_key, "qos_profiles")) {
+            if (ogs_dbi_policy_self()->num_of_qos_profile) {
+                ogs_error("`qos_profiles` is configured both in '%s' "
+                        "and by the NF", path);
+                rv = OGS_ERROR;
+                goto out;
+            }
+
+            rv = ogs_dbi_parse_qos_profiles_conf(&root_iter);
+            if (rv != OGS_OK) {
+                ogs_error("Cannot parse qos_profiles in '%s'", path);
+                goto out;
             }
         }
     }
 
-    return OGS_OK;
+out:
+    /* The policies and QoS profiles have copies of all values */
+    ogs_yaml_free_file(document);
+
+    return rv;
 }

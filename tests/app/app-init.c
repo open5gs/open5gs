@@ -184,13 +184,16 @@ void test_app_init(void)
     ogs_log_install_domain(&__ogs_sbi_domain, "sbi", OGS_LOG_ERROR);
 
     ogs_sctp_init(ogs_app()->usrsctp.udp_port);
-    ogs_assert(ogs_dbi_init(ogs_app()->db_uri) == OGS_OK);
+
+    /* The tests add their subscribers to MongoDB */
+    ogs_assert(ogs_app()->db_uri);
+    ogs_assert(ogs_dbi_mongodb_init(ogs_app()->db_uri) == OGS_OK);
 }
 
 void test_app_final(void)
 {
     ogs_assert(test_db_cleanup_eir() == OGS_OK);
-    ogs_dbi_final();
+    ogs_dbi_mongodb_final();
     ogs_sctp_final();
 
     test_context_final();

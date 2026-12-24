@@ -33,14 +33,14 @@ static int pcf_qos_candidates_from_media(
         uint8_t *qos_index,
         const char **err_out)
 {
-    const ogs_app_qos_profile_t *qos_profile = NULL;
+    const ogs_dbi_qos_profile_t *qos_profile = NULL;
 
     ogs_assert(qos_index);
     ogs_assert(err_out);
     *err_out = NULL;
 
     if (qos_reference) {
-        qos_profile = ogs_app_qos_profile_find_by_reference(qos_reference);
+        qos_profile = ogs_dbi_qos_profile_find_by_reference(qos_reference);
         if (!qos_profile) {
             *err_out = "Unknown qosReference - check qos_profiles config";
             return 0;
@@ -52,17 +52,17 @@ static int pcf_qos_candidates_from_media(
 
     switch (media_type) {
     case OpenAPI_media_type_AUDIO:
-        return ogs_app_qos_candidates_from_media_type(
-                OGS_APP_MEDIA_TYPE_AUDIO, qos_index);
+        return ogs_dbi_qos_candidates_from_media_type(
+                OGS_DBI_MEDIA_TYPE_AUDIO, qos_index);
     case OpenAPI_media_type_VIDEO:
-        return ogs_app_qos_candidates_from_media_type(
-                OGS_APP_MEDIA_TYPE_VIDEO, qos_index);
+        return ogs_dbi_qos_candidates_from_media_type(
+                OGS_DBI_MEDIA_TYPE_VIDEO, qos_index);
     case OpenAPI_media_type_CONTROL:
-        return ogs_app_qos_candidates_from_media_type(
-                OGS_APP_MEDIA_TYPE_CONTROL, qos_index);
+        return ogs_dbi_qos_candidates_from_media_type(
+                OGS_DBI_MEDIA_TYPE_CONTROL, qos_index);
     case OpenAPI_media_type_APPLICATION:
-        return ogs_app_qos_candidates_from_media_type(
-                OGS_APP_MEDIA_TYPE_APPLICATION, qos_index);
+        return ogs_dbi_qos_candidates_from_media_type(
+                OGS_DBI_MEDIA_TYPE_APPLICATION, qos_index);
     case OpenAPI_media_type_NULL:
         *err_out = "Media-Type is Required";
         return 0;
@@ -1104,7 +1104,7 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
         ogs_pcc_rule_t *pcc_rule = NULL;
         ogs_pcc_rule_t *db_pcc_rule = NULL;
         uint8_t qos_index = 0;
-        uint8_t qos_candidate[OGS_APP_MAX_NUM_OF_QOS_CANDIDATE];
+        uint8_t qos_candidate[OGS_DBI_MAX_NUM_OF_QOS_CANDIDATE];
         int num_of_qos_candidate = 0;
         ogs_media_component_t *media_component = &ims_data.media_component[i];
         const char *reference = qos_reference[i];
@@ -1629,7 +1629,7 @@ bool pcf_npcf_policyauthorization_handle_update(
         ogs_pcc_rule_t *pcc_rule = NULL;
         ogs_pcc_rule_t *db_pcc_rule = NULL;
         uint8_t qos_index = 0;
-        uint8_t qos_candidate[OGS_APP_MAX_NUM_OF_QOS_CANDIDATE];
+        uint8_t qos_candidate[OGS_DBI_MAX_NUM_OF_QOS_CANDIDATE];
         int num_of_qos_candidate = 0;
         ogs_media_component_t *media_component = &ims_data.media_component[i];
         const char *reference = qos_reference[i];

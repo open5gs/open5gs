@@ -41,11 +41,11 @@ typedef struct ogs_dbi_file_subscriber_s {
 } ogs_dbi_file_subscriber_t;
 
 /*
- * Read all subscribers in subscriber_file, which ogs_app_initialize() has
- * loaded. Do nothing if subscriber_file is not configured. On failure, the
- * caller must not use the subscribers.
+ * Read all subscribers in the file. Do nothing if path is NULL. On failure,
+ * there are no subscribers. ogs_dbi_subscriber_file_final() is safe without
+ * ogs_dbi_subscriber_file_init().
  */
-int ogs_dbi_subscriber_file_init(void);
+int ogs_dbi_subscriber_file_init(const char *path);
 void ogs_dbi_subscriber_file_final(void);
 
 /* These functions return NULL if the subscriber is not in the file */
