@@ -554,9 +554,11 @@ void test_db_final(void);
  * test_db_remove_ue() does not remove a subscriber in subscriber_file.
  */
 int test_db_insert_ue(test_ue_t *test_ue, bson_t *doc);
-/* EIR verdict tests manage equipment records independently. */
-int test_db_insert_subscriber(test_ue_t *test_ue, bson_t *doc);
 int test_db_remove_ue(test_ue_t *test_ue);
+/* The same, but without the equipment. EIR verdict tests manage equipment
+ * records independently. */
+int test_db_insert_subscriber(test_ue_t *test_ue, bson_t *doc);
+int test_db_remove_subscriber(test_ue_t *test_ue);
 /* test_db_final() calls this, including after an early test failure. */
 int test_db_cleanup_eir(void);
 

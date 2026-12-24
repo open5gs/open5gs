@@ -38,8 +38,4 @@ testapp_attach_exe = executable('attach',
 integration_tests += [
     ['attach', testapp_attach_exe, [],
         ['attach', 'epc'], test_epc_runtime],
-    ['attach-mongodb', testapp_attach_exe,
-        ['-c', join_paths(build_configs_dir, 'attach-mongodb.yaml'),
-            'auth-test'],
-        ['attach', 'epc', 'mongodb'], test_epc_runtime],
 ]

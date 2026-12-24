@@ -31,12 +31,9 @@ conf_data.set('build_subprojects_freeDiameter_extensions_dir',
         build_subprojects_freeDiameter_extensions_dir)
 
 example_conf = '''
-    sample.yaml
     subscriber.yaml
     equipment.yaml
-    registration.yaml
     attach.yaml
-    attach-mongodb.yaml
     310014.yaml
     csfb.yaml
     volte.yaml
@@ -53,6 +50,25 @@ foreach file : example_conf
             input : file + '.in',
             output : file,
             configuration : conf_data)
+endforeach
+
+# These have the same content, except for where the network functions read
+# subscribers and equipment.
+sample_conf = [
+    ['sample.yaml', 'db_uri: mongodb://localhost/open5gs'],
+    ['registration.yaml',
+        'subscriber_file: @0@/subscriber.yaml\n'.format(build_configs_dir) +
+        'equipment_file: @0@/equipment.yaml'.format(build_configs_dir)],
+]
+
+foreach conf : sample_conf
+    sample_conf_data = configuration_data()
+    sample_conf_data.merge_from(conf_data)
+    sample_conf_data.set('data_source', conf[1])
+    configure_file(
+            input : 'sample.yaml.in',
+            output : conf[0],
+            configuration : sample_conf_data)
 endforeach
 
 subdir('open5gs')

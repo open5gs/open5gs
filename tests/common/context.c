@@ -1854,18 +1854,17 @@ int test_db_insert_ue(test_ue_t *test_ue, bson_t *doc)
     return rv;
 }
 
-int test_db_remove_ue(test_ue_t *test_ue)
+int test_db_remove_subscriber(test_ue_t *test_ue)
 {
     mongoc_collection_t *collection = NULL;
     bson_t *key = NULL;
     bson_error_t error;
-    int rv;
+    int rv = OGS_OK;
 
     ogs_assert(test_ue);
-    rv = test_db_remove_eir_fixture(test_ue);
 
     if (ogs_dbi_file_subscriber_find(test_ue->supi))
-        return rv;
+        return OGS_OK;
 
     if (!ogs_config()->db_uri) {
         ogs_error("[%s] Not in subscriber_file, and no db_uri", test_ue->supi);
@@ -1888,6 +1887,20 @@ int test_db_remove_ue(test_ue_t *test_ue)
     }
     bson_destroy(key);
     mongoc_collection_destroy(collection);
+    return rv;
+}
+
+int test_db_remove_ue(test_ue_t *test_ue)
+{
+    int rv;
+
+    ogs_assert(test_ue);
+    rv = test_db_remove_eir_fixture(test_ue);
+
+    /* Remove the subscriber even if the equipment could not be removed */
+    if (test_db_remove_subscriber(test_ue) != OGS_OK)
+        rv = OGS_ERROR;
+
     return rv;
 }
 
