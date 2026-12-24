@@ -1,0 +1,234 @@
+policy:
+  - supi_range:
+      - 999700000000001-999700000000001
+    slice:
+      - sst: 1
+        default_indicator: true
+        session:
+          - name: internet
+            type: 3
+            ambr:
+              downlink:
+                value: 1
+                unit: 3
+              uplink:
+                value: 1
+                unit: 3
+            qos:
+              index: 9
+              arp:
+                priority_level: 8
+                pre_emption_vulnerability: 1
+                pre_emption_capability: 1
+
+################################################################################
+# Policy file for the PCF (5GC) and PCRF (EPC)
+################################################################################
+#
+# The PCF and PCRF can share this file. Neither reads it by default. To use it,
+# set policy_file at the top level of pcf.yaml and pcrf.yaml:
+#
+#   policy_file: @sysconfdir@/open5gs/policy.yaml
+#
+# The PCF or PCRF does not start if the file is missing or invalid. Write a
+# single YAML document. Anything after a "---" line is not read.
+#
+# policy is required, but can be an empty list. qos_profiles is optional. If
+# this file has one of them, pcf.yaml or pcrf.yaml must not have it too.
+#
+################################################################################
+# Lookup order
+################################################################################
+#
+#   1. The first policy in this file that matches the subscriber
+#   2. MongoDB, if no policy matches and db_uri is set
+#
+# Policies are not merged, so put a more specific policy before a broader one.
+# If a policy matches but does not have the slice or the DNN/APN, the session
+# is rejected. MongoDB is not used in this case.
+#
+################################################################################
+# policy
+################################################################################
+#
+# Each policy needs supi_range, plmn_id or both. With both, both must match.
+#
+#   supi_range : One or more ranges of IMSIs, without "imsi-". Up to 16.
+#   plmn_id    : Home PLMN of the UE. Both mcc and mnc are required. The PCRF
+#                skips a policy with a plmn_id.
+#   slice      : The PCF uses the slice with the same sst and sd. The PCRF uses
+#                the first slice with default_indicator set to true.
+#
+# At least one slice of each policy must have default_indicator set to true,
+# and each slice needs at least one session. All policies in this file can have
+# up to 8 slices together, so there can be up to 8 policies.
+#
+#   sst                       : 1, 2, 3, 4
+#   sd                        : 6 hexadecimal digits, optional
+#   session.name              : DNN in the PCF, APN in the PCRF
+#   session.type              : 1: IPv4, 2: IPv6, 3: IPv4v6
+#   qos.index                 : 5QI in the PCF, QCI in the PCRF
+#                               1, 2, 3, 4, 65, 66, 67, 75, 71, 72, 73, 74,
+#                               76, 5, 6, 7, 8, 9, 69, 70, 79, 80, 82, 83, 84,
+#                               85, 86
+#   arp.priority_level        : 1 to 15
+#   pre_emption_vulnerability : 1: Disabled, 2: Enabled
+#   pre_emption_capability    : 1: Disabled, 2: Enabled
+#   unit                      : 0: bps, 1: Kbps, 2: Mbps, 3: Gbps, 4: Tbps
+#   flow.direction            : 1: Downlink, 2: Uplink
+#
+#  o Policy with PCC rules, for one PLMN or for ranges of SUPIs
+#  policy:
+#    - plmn_id:
+#        mcc: 001
+#        mnc: 01
+#      slice:
+#        - sst: 1
+#          sd: 000001
+#          default_indicator: true
+#          session:
+#            - name: internet
+#              type: 3
+#              ambr:
+#                downlink:
+#                  value: 1
+#                  unit: 3
+#                uplink:
+#                  value: 1
+#                  unit: 3
+#              qos:
+#                index: 9
+#                arp:
+#                  priority_level: 8
+#                  pre_emption_vulnerability: 1
+#                  pre_emption_capability: 1
+#    - supi_range:
+#        - 999700000000001-999709999999999
+#        - 315010000000001-315010999999999
+#      slice:
+#        - sst: 1
+#          default_indicator: true
+#          session:
+#            - name: internet
+#              type: 3
+#              ambr:
+#                downlink:
+#                  value: 1
+#                  unit: 3
+#                uplink:
+#                  value: 1
+#                  unit: 3
+#              qos:
+#                index: 9
+#                arp:
+#                  priority_level: 8
+#                  pre_emption_vulnerability: 1
+#                  pre_emption_capability: 1
+#            - name: ims
+#              type: 3
+#              ambr:
+#                downlink:
+#                  value: 1
+#                  unit: 3
+#                uplink:
+#                  value: 1
+#                  unit: 3
+#              qos:
+#                index: 5
+#                arp:
+#                  priority_level: 1
+#                  pre_emption_vulnerability: 1
+#                  pre_emption_capability: 1
+#              pcc_rule:
+#                - qos:
+#                    index: 1
+#                    arp:
+#                      priority_level: 1
+#                      pre_emption_vulnerability: 1
+#                      pre_emption_capability: 1
+#                    mbr:
+#                      downlink:
+#                        value: 82
+#                        unit: 1
+#                      uplink:
+#                        value: 82
+#                        unit: 1
+#                    gbr:
+#                      downlink:
+#                        value: 82
+#                        unit: 1
+#                      uplink:
+#                        value: 82
+#                        unit: 1
+#                  flow:
+#                    - direction: 2
+#                      description: "permit out icmp from any to assigned"
+#                    - direction: 1
+#                      description: "permit out icmp from any to assigned"
+#                    - direction: 2
+#                      description: "permit out udp from 10.200.136.98/32 23455 to assigned 1-65535"
+#                    - direction: 1
+#                      description: "permit out udp from 10.200.136.98/32 1-65535 to assigned 50021"
+#                - qos:
+#                    index: 2
+#                    arp:
+#                      priority_level: 4
+#                      pre_emption_vulnerability: 2
+#                      pre_emption_capability: 2
+#                    mbr:
+#                      downlink:
+#                        value: 802
+#                        unit: 1
+#                      uplink:
+#                        value: 802
+#                        unit: 1
+#                    gbr:
+#                      downlink:
+#                        value: 802
+#                        unit: 1
+#                      uplink:
+#                        value: 802
+#                        unit: 1
+#
+#  o No policy in this file, only qos_profiles
+#  policy: []
+#
+################################################################################
+# qos_profiles
+################################################################################
+#
+# Maps what the AF requests for a media component to a 5QI (PCF) or a QCI
+# (PCRF). The session still needs a PCC rule with this qos.index.
+#
+# IMS signalling is an exception. If the AF requests control media without a
+# qosReference, and there is no such PCC rule, the default flow or bearer is
+# used if its qos.index is the value for control and its arp.priority_level
+# is 1. The PCRF does not check these two values for WLAN access.
+#
+#   reference  : qosReference from the AF, in the PCF only. If the AF sends a
+#                qosReference that is not here, the request is rejected.
+#   media_type : audio, video, control or application. Used if the AF does not
+#                send qosReference. The default values are 1 for audio, 2 for
+#                video, 5 for control, and 2 for application, or 1 if the
+#                session has no PCC rule with 2.
+#   qos_index  : 5QI or QCI. Required.
+#
+# Each entry needs reference, media_type or both. An invalid or repeated entry
+# is ignored with a warning.
+#
+# Use a different qos_index for each media component of one AF session.
+# Components with the same qos_index share one PCC rule, and only the flows
+# and bit rates of the last one are kept.
+#
+#  qos_profiles:
+#    - reference: "conversational-voice"
+#      media_type: audio
+#      qos_index: 1
+#    - reference: "conversational-video"
+#      media_type: video
+#      qos_index: 2
+#    - reference: "ims-signalling"
+#      media_type: control
+#      qos_index: 5
+#    - reference: "standard-data"
+#      qos_index: 9

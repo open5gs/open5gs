@@ -8,16 +8,24 @@ This page explains how Open5GS builds PCC rules: where they come from, which key
 
 The PCF and PCRF look for a subscriber's policy in two places, and use only one of them:
 
-1. **The `policy:` section in `pcf.yaml` / `pcrf.yaml`.** The first `policy:` entry that matches the subscriber is used, and the session and its PCC rules come from the YAML. The PCF matches on `supi_range`, `plmn_id`, or both (an entry with both must match both). The PCRF matches on `supi_range` only, and every PCRF entry needs one: an entry without it stops the PCRF from starting (`No SUPI Range`).
+1. **The `policy:` section in the YAML configuration.** It is either in `policy.yaml`, which the PCF and PCRF can share, or in `pcf.yaml` / `pcrf.yaml`. The PCF or PCRF does not start if it finds one in both. The first `policy:` entry that matches the subscriber is used, and the session and its PCC rules come from the YAML. The PCF matches on `supi_range`, `plmn_id`, or both (an entry with both must match both). The PCRF matches on `supi_range` only. It skips an entry with a `plmn_id` in `policy.yaml`. In `pcrf.yaml`, an entry without a `supi_range` stops the PCRF from starting (`No SUPI Range`).
 2. **The subscriber database (WebUI / MongoDB).** Used only when no `policy:` entry matches.
 
 So if you add PCC rules to a subscriber in the WebUI but a `policy:` entry in the YAML also covers that subscriber, the WebUI rules are not used. There is no fallback either: if the matching entry has no session for the requested DNN/APN (or, on the PCF, no matching slice), the request fails with `No SESSION` (or `No SLICE`) in the log instead of using the WebUI data.
 
 ## 2. Configuring rules in YAML
 
-Rules sit under a session (DNN/APN) in `pcc_rule`. Each rule accepts two keys, `qos` and `flow`. The layout above the session differs between the two functions.
+Rules sit under a session (DNN/APN) in `pcc_rule`. Each rule accepts two keys, `qos` and `flow`. The layout above the session depends on the file.
 
-`policy:` goes inside the function's own section, `pcf:` in `pcf.yaml` and `pcrf:` in `pcrf.yaml`. A `policy:` at the top level of the file is ignored without any message, and the subscribers are then looked up in the database.
+**Both functions (`policy.yaml`)**: set `policy_file` at the top level of `pcf.yaml` and `pcrf.yaml`, outside the `pcf:` and `pcrf:` sections:
+
+```yaml
+policy_file: /etc/open5gs/policy.yaml
+```
+
+In `policy.yaml`, `policy:` is at the top level and has the same layout as in `pcf.yaml` below, with sessions under a `slice:`. The PCRF uses the first slice with `default_indicator: true`. The installed `policy.yaml` describes all keys and has examples.
+
+In `pcf.yaml` and `pcrf.yaml`, `policy:` goes inside the function's own section, `pcf:` in `pcf.yaml` and `pcrf:` in `pcrf.yaml`. A `policy:` at the top level of these files is ignored without any message, and the subscribers are then looked up in the database.
 
 **PCF (`pcf.yaml`)**: sessions sit under a `slice:`.
 
