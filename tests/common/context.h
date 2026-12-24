@@ -537,8 +537,8 @@ test_bearer_t *test_bearer_find_by_ue_ebi(test_ue_t *test_ue, uint8_t ebi);
 
 test_bearer_t *test_qos_flow_find_by_qfi(test_sess_t *sess, uint8_t qfi);
 
-/* Open subscriber_file and MongoDB, as they are set in the configuration. The
- * tests need at least one of them. */
+/* Open subscriber_file, equipment_file and MongoDB, as they are set in the
+ * configuration. The tests need at least subscriber_file or MongoDB. */
 void test_db_init(void);
 void test_db_final(void);
 
@@ -547,6 +547,9 @@ void test_db_final(void);
  * subscriber_file, do nothing. They use the file before MongoDB, and read it
  * only when they start. The subscription in the file must be the same as in
  * the document. Otherwise, insert the document into MongoDB.
+ *
+ * If the configuration has an EIR, do the same for the equipment of the UE with
+ * equipment_file. The equipment in the file must be WHITELISTED.
  *
  * test_db_remove_ue() does not remove a subscriber in subscriber_file.
  */

@@ -39,4 +39,7 @@ test5gc_registration_exe = executable('registration',
 integration_tests += [
     ['registration', test5gc_registration_exe, [],
         ['registration', '5gc'], test_5gc_runtime],
+    ['registration-mongodb', test5gc_registration_exe,
+        ['-c', join_paths(build_configs_dir, 'sample.yaml'), 'reset-test'],
+        ['registration', '5gc', 'mongodb'], test_5gc_runtime],
 ]

@@ -340,8 +340,8 @@ of verdicts. An answer is used only if it still matches the pending attach
 and its serving S1 context. `tests/eir` exercises this path end to end.
 
 From the build directory, run `meson test -v --suite eir` to execute the EIR
-integration and state-machine tests. All integration tests default to
-`configs/sample.yaml`, which enables EIR in the AMF and MME with fixed `reject`
+integration and state-machine tests. The integration tests need MongoDB. They
+default to `configs/sample.yaml`, which enables EIR in the AMF and MME with fixed `reject`
 policies, uses the SCP for N5g-eir and enables S13. The EIR tests populate the
 EIR collection with PEI/SUPI records to exercise accepted and rejected
 equipment, subscriber-specific overrides, unknown
@@ -353,6 +353,11 @@ for ordinary tests and removes its own record during cleanup. EIR tests manage
 their equipment records themselves, so their blacklist, unknown-equipment and
 failure cases keep their expected rejection behavior. Configurations without
 EIR metadata retain the existing subscriber-only fixture behavior.
+
+The registration and handover tests default to `configs/registration.yaml`. It
+enables EIR in the same way as `sample.yaml`, but uses `subscriber_file` and
+`equipment_file` instead of MongoDB. The fixture then creates no record, because
+the equipment of the test UEs is already in `configs/equipment.yaml`.
 
 This makes the EIR-enabled sample and roaming examples usable by ordinary
 tests without changing the AMF policy between runs. Those runs now exercise

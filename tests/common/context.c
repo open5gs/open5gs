@@ -1692,6 +1692,20 @@ static int test_db_insert_eir_fixture(test_ue_t *test_ue)
 
     pei = ogs_msprintf("imeisv-%s", imeisv);
     ogs_assert(pei);
+
+    /* The EIR also looks in equipment_file before MongoDB */
+    if (ogs_dbi_file_equipment_find(test_ue->supi, pei)) {
+        ogs_free(pei);
+        test_ue->mobile_identity_imeisv_presence = true;
+        return OGS_OK;
+    }
+
+    if (!ogs_config()->db_uri) {
+        ogs_error("[%s] Not in equipment_file, and no db_uri", pei);
+        ogs_free(pei);
+        return OGS_ERROR;
+    }
+
     /* Stable ownership lets an interrupted run recover only its own pair. */
     id = ogs_msprintf("open5gs-test-eir:%s:%s", pei, test_ue->supi);
     ogs_assert(id);
@@ -1752,6 +1766,8 @@ void test_db_init(void)
 
     ogs_assert(ogs_dbi_subscriber_file_init(
                 ogs_config()->subscriber_file) == OGS_OK);
+    ogs_assert(ogs_dbi_equipment_file_init(
+                ogs_config()->equipment_file) == OGS_OK);
     ogs_assert(ogs_dbi_mongodb_init(ogs_config()->db_uri) == OGS_OK);
 }
 
@@ -1760,6 +1776,7 @@ void test_db_final(void)
     ogs_assert(test_db_cleanup_eir() == OGS_OK);
 
     ogs_dbi_mongodb_final();
+    ogs_dbi_equipment_file_final();
     ogs_dbi_subscriber_file_final();
 }
 

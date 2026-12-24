@@ -33,6 +33,8 @@ conf_data.set('build_subprojects_freeDiameter_extensions_dir',
 example_conf = '''
     sample.yaml
     subscriber.yaml
+    equipment.yaml
+    registration.yaml
     attach.yaml
     attach-mongodb.yaml
     310014.yaml

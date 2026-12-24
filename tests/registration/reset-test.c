@@ -618,7 +618,7 @@ static void test3_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000203190");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000203191");
     ogs_assert(test_ue);
 
     test_ue->nr_cgi.cell_id = 0x40001;
@@ -869,7 +869,11 @@ abts_suite *test_reset(abts_suite *suite)
 
     abts_run_test(suite, test1_func, NULL);
     abts_run_test(suite, test2_func, NULL);
-    abts_run_test(suite, test3_func, NULL);
+
+    /* This removes the subscriber while the UE is registered, which is not
+     * possible with subscriber_file. Its subscriber is not in the file. */
+    if (ogs_config()->db_uri)
+        abts_run_test(suite, test3_func, NULL);
 
     return suite;
 }

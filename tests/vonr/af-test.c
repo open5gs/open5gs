@@ -435,7 +435,7 @@ static void test1_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000001");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000051");
     ogs_assert(test_ue);
 
     test_ue->nr_cgi.cell_id = 0x40001;
@@ -1120,7 +1120,7 @@ static void test2_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000002");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000052");
     ogs_assert(test_ue);
 
     test_ue->nr_cgi.cell_id = 0x40001;
@@ -1595,7 +1595,7 @@ static void test3_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000003");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000053");
     ogs_assert(test_ue);
 
     test_ue->nr_cgi.cell_id = 0x40001;
@@ -2050,7 +2050,7 @@ static void test4_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000004");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000054");
     ogs_assert(test_ue);
 
     test_ue->nr_cgi.cell_id = 0x40001;
@@ -2676,7 +2676,7 @@ static void test5_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000005");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000055");
     ogs_assert(test_ue);
 
     test_ue->nr_cgi.cell_id = 0x40001;
@@ -3434,7 +3434,7 @@ static void test6_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000006");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000056");
     ogs_assert(test_ue);
 
     test_ue->nr_cgi.cell_id = 0x40001;
@@ -3971,7 +3971,7 @@ static void test7_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000007");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "0000000057");
     ogs_assert(test_ue);
 
     test_ue->nr_cgi.cell_id = 0x40001;
@@ -4772,7 +4772,7 @@ static void test10_func(abts_case *tc, void *data)
     af_sess_t *af_sess = NULL;
     af_npcf_policyauthorization_param_t af_param;
 
-    test_af_qos_reference_setup(tc, "0000000010",
+    test_af_qos_reference_setup(tc, "0000000050",
             &test_ue, &sess, &af_sess, &ngap, &gtpu);
 
     memset(&af_param, 0, sizeof(af_param));

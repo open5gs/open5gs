@@ -99,6 +99,7 @@ subscriber:
     security: *security
     ambr: *ambr
     slice: *simple
+  # attach, registration, handover, transfer
   - supi: 999700000000010
     msisdn: *msisdn
     security: *security
@@ -114,10 +115,70 @@ subscriber:
     security: *security
     ambr: *ambr
     slice: *simple
+  # registration, handover
+  - supi: 999700000000040
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
+  - supi: 999700000000050
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
+  - supi: 999700000000060
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
+  - supi: 999700000000070
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
+  # registration, slice, vonr
+  - supi: 999700000021309
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
+  # slice
+  - supi: 999700000021359
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
+  - supi: 999700000021369
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
+  - supi: 999700000021379
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
+  - supi: 999700000021389
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
+  # registration
+  - supi: 999700000021399
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
+  # registration, with the SUCI encrypted in ecc-test.c
+  - supi: 99970001002086
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *simple
   ##############################################################################
   # test_db_new_qos_flow()
   ##############################################################################
-  # csfb
+  # csfb, handover
   - supi: 999707364000061
     msisdn: *msisdn
     security: *security
@@ -154,8 +215,14 @@ subscriber:
                     description: permit out udp from 10.200.136.98/32 23455 to assigned 1-65535
                   - direction: 1
                     description: permit out udp from 10.200.136.98/32 1-65535 to assigned 50021
-  # volte
+  # volte, slice, vonr
   - supi: 999700123456822
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *qos_flow
+  # handover
+  - supi: 999700000000064
     msisdn: *msisdn
     security: *security
     ambr: *ambr
@@ -185,7 +252,7 @@ subscriber:
   ##############################################################################
   # test_db_new_qos_flow_bi_directional()
   ##############################################################################
-  # volte
+  # volte, vonr
   - supi: 999700123456824
     msisdn: *msisdn
     security: *security
@@ -212,12 +279,12 @@ subscriber:
   ##############################################################################
   # test_db_new_session()
   ##############################################################################
-  # volte, non3gpp
+  # volte, non3gpp, slice, vonr
   - supi: 999700123456821
     msisdn: *msisdn
     security: *security
     ambr: *ambr
-    slice:
+    slice: &session
       - sst: 1
         default_indicator: true
         session:
@@ -244,15 +311,47 @@ subscriber:
                   mbr: *voice_bitrate
                   gbr: *voice_bitrate
                 flow: *flow
+  # handover
+  - supi: 999700000000014
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *session
+  - supi: 999700000000024
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *session
+  - supi: 999700000000034
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *session
+  - supi: 999700000000044
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *session
+  - supi: 999700000000054
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *session
+  # vonr
+  - supi: 999700000000025
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *session
   ##############################################################################
   # test_db_new_ims()
   ##############################################################################
-  # volte
+  # volte, vonr
   - supi: 999700123456819
     msisdn: *msisdn
     security: *security
     ambr: *ambr
-    slice:
+    slice: &ims
       - sst: 1
         default_indicator: true
         session:
@@ -270,7 +369,8 @@ subscriber:
                 pre_emption_vulnerability: 1
                 pre_emption_capability: 1
             pcc_rule: &ims_pcc_rule
-              - qos:
+              - &ims_voice_rule
+                qos:
                   index: 1
                   arp: *arp_3
                   mbr: &ims_voice_bitrate
@@ -281,7 +381,8 @@ subscriber:
                       value: 82
                       unit: 1
                   gbr: *ims_voice_bitrate
-              - qos:
+              - &ims_video_rule
+                qos:
                   index: 2
                   arp:
                     priority_level: 4
@@ -295,6 +396,190 @@ subscriber:
                       value: 802
                       unit: 1
                   gbr: *ims_video_bitrate
+  # vonr
+  - supi: 999700000000015
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000035
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000045
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000055
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000065
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000075
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000080
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000005
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000011
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000021
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000031
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000000041
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000006427
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000007439
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  - supi: 999700000008499
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice: *ims
+  ##############################################################################
+  # test_db_new_ims_non_gbr()
+  ##############################################################################
+  # vonr
+  - supi: 999700000000051
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice:
+      - sst: 1
+        default_indicator: true
+        session:
+          - name: internet
+            type: 3
+            ambr: *ambr
+            qos: *default_qos
+          - name: ims
+            type: 3
+            ambr: *ambr
+            qos: *ims_qos
+            pcc_rule:
+              - *ims_voice_rule
+              - *ims_video_rule
+              - qos:
+                  index: 9
+                  arp:
+                    priority_level: 5
+                    pre_emption_vulnerability: 2
+                    pre_emption_capability: 2
+                  mbr: &non_gbr_bitrate
+                    downlink:
+                      value: 64
+                      unit: 1
+                    uplink:
+                      value: 64
+                      unit: 1
+                  gbr: *non_gbr_bitrate
+  ##############################################################################
+  # test_db_new_slice_with_same_dnn()
+  ##############################################################################
+  # slice
+  - supi: 9997000007487
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice:
+      - sst: 1
+        default_indicator: true
+        session: &lbo_session
+          - name: internet
+            type: 3
+            ambr: *ambr
+            qos: *default_qos
+            lbo_roaming_allowed: true
+          - name: ims
+            type: 3
+            ambr: *ambr
+            qos: *ims_qos
+            lbo_roaming_allowed: true
+            pcc_rule: *ims_pcc_rule
+      - sst: 1
+        sd: "000080"
+        session: *lbo_session
+      - sst: 1
+        sd: "009000"
+        default_indicator: true
+        session: *lbo_session
+  ##############################################################################
+  # test_db_new_slice_with_different_dnn()
+  ##############################################################################
+  # slice
+  - supi: 9997000007488
+    msisdn: *msisdn
+    security: *security
+    ambr: *ambr
+    slice:
+      - sst: 1
+        default_indicator: true
+        session: *lbo_session
+      - sst: 1
+        sd: "000080"
+        session:
+          - name: internet2
+            type: 3
+            ambr: *ambr
+            qos: *default_qos
+            lbo_roaming_allowed: true
+          - name: ims2
+            type: 3
+            ambr: *ambr
+            qos: *ims_qos
+            lbo_roaming_allowed: true
+            pcc_rule: *ims_pcc_rule
+      - sst: 1
+        sd: "009000"
+        default_indicator: true
+        session:
+          - name: internet3
+            type: 3
+            ambr: *ambr
+            qos: *default_qos
+            lbo_roaming_allowed: true
+          - name: ims3
+            type: 3
+            ambr: *ambr
+            qos: *ims_qos
+            lbo_roaming_allowed: true
+            pcc_rule: *ims_pcc_rule
   ##############################################################################
   # test_db_new_non3gpp()
   ##############################################################################

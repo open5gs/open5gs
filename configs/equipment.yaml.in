@@ -1,0 +1,7 @@
+# equipment_file of the tests
+#
+# All test UEs have this IMEISV. See test_ue_set_mobile_identity_imsisv(), and
+# open5gs/equipment.yaml for the format.
+equipment:
+  - pei: imeisv-8665070400405301
+    status: WHITELISTED
