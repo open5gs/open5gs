@@ -22,6 +22,7 @@
 static void test1_func(abts_case *tc, void *data)
 {
     int rv;
+    bool repeat_ng_setup = data != NULL;
     ogs_socknode_t *ngap;
     ogs_socknode_t *gtpu;
     ogs_pkbuf_t *gmmbuf;
@@ -280,22 +281,41 @@ static void test1_func(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, recvbuf);
     ogs_pkbuf_free(recvbuf);
 
-    /* Send NGReset */
-    sendbuf = ogs_ngap_build_ng_reset(
-            NGAP_Cause_PR_radioNetwork,
-            NGAP_CauseRadioNetwork_release_due_to_ngran_generated_reason,
-            NULL);
+    if (repeat_ng_setup) {
+        /* [Issue #5371] Send NG-Setup Request again on the same association */
+        sendbuf = testngap_build_ng_setup_request(0x4000, 23);
+    } else {
+        /* Send NGReset */
+        sendbuf = ogs_ngap_build_ng_reset(
+                NGAP_Cause_PR_radioNetwork,
+                NGAP_CauseRadioNetwork_release_due_to_ngran_generated_reason,
+                NULL);
+    }
+    ABTS_PTR_NOTNULL(tc, sendbuf);
     rv = testgnb_ngap_send(ngap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
-    /* Receive NGResetAcknowledge */
+    /* Receive NG-Setup Response or NGResetAcknowledge */
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
+    rv = ogs_ngap_decode(&message, recvbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+    ABTS_INT_EQUAL(tc,
+            NGAP_NGAP_PDU_PR_successfulOutcome, message.present);
+    ABTS_INT_EQUAL(tc,
+            repeat_ng_setup ?
+                NGAP_ProcedureCode_id_NGSetup : NGAP_ProcedureCode_id_NGReset,
+            message.choice.successfulOutcome->procedureCode);
+    ogs_ngap_free(&message);
     ogs_pkbuf_free(recvbuf);
 
-    ogs_msleep(100);
-
-    /* Send UEContextReleaseRequest */
+    /*
+     * The old NGAP IDs must be invalid as soon as the response arrives.
+     * Do not wait here, or an AMF that keeps them until the SMF answers
+     * would pass as well.
+     *
+     * Send UEContextReleaseRequest
+     */
     sendbuf = testngap_build_ue_context_release_request(test_ue,
             NGAP_Cause_PR_radioNetwork, NGAP_CauseRadioNetwork_user_inactivity,
             false);
@@ -591,6 +611,8 @@ abts_suite *test_reset(abts_suite *suite)
     suite = ADD_SUITE(suite)
 
     abts_run_test(suite, test1_func, NULL);
+    /* The old NGAP IDs must also be rejected after a repeated NG Setup */
+    abts_run_test(suite, test1_func, "repeat-ng-setup");
     abts_run_test(suite, test2_func, NULL);
 
     return suite;

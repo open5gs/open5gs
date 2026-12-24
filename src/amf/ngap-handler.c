@@ -473,6 +473,12 @@ respond:
     if (ta_list)
         ogs_free(ta_list);
     if (failure_group == NGAP_Cause_PR_NOTHING) {
+        /*
+         * TS 38.413 8.7.1.1: NG Setup erases the existing UE contexts of
+         * the gNB, as NG Reset would. The AMF does not support UE retention.
+         */
+        amf_sbi_send_deactivate_all_ue_in_gnb(gnb);
+
         amf_gnb_mark_setup_complete(gnb);
         r = ngap_send_ng_setup_response(gnb);
     } else {
