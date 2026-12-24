@@ -15,70 +15,96 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "ogs-app.h"
+#include "ogs-dbi.h"
 #include "core/abts.h"
 
 #define SESSION_HEAD \
-    "session:\n" \
-    "  - name: internet\n" \
-    "    type: 3\n" \
-    "    ambr:\n" \
-    "      downlink: { value: 1, unit: 3 }\n" \
-    "      uplink: { value: 1, unit: 3 }\n" \
-    "    qos:\n" \
-    "      index: 9\n" \
-    "      arp: { priority_level: 8, pre_emption_vulnerability: 1, " \
+    "policy:\n" \
+    "  - supi_range: 999700000000001-999709999999999\n" \
+    "    session:\n" \
+    "      - name: internet\n" \
+    "        type: 3\n" \
+    "        ambr:\n" \
+    "          downlink: { value: 1, unit: 3 }\n" \
+    "          uplink: { value: 1, unit: 3 }\n" \
+    "        qos:\n" \
+    "          index: 9\n" \
+    "          arp: { priority_level: 8, pre_emption_vulnerability: 1, " \
                 "pre_emption_capability: 1 }\n" \
-    "    pcc_rule:\n"
+    "        pcc_rule:\n"
 
 #define FULL_ARP \
     "arp: { priority_level: 1, pre_emption_vulnerability: 1, " \
           "pre_emption_capability: 1 }"
 
-/* A skipped rule (no ARP) must not pass its flows to the next rule */
-static const char *skipped_rule_flows =
+/* An incomplete rule or flow is an error. It must not be skipped, because the
+ * session would then start without it. */
+static const char *const invalid_rules[] = {
+    /* A rule without arp, before a complete rule */
     SESSION_HEAD
-    "      - qos:\n"
-    "          index: 1\n"
-    "        flow:\n"
-    "          - direction: 2\n"
-    "            description: \"permit out udp from 10.0.0.1 to assigned\"\n"
-    "      - qos:\n"
-    "          index: 5\n"
-    "          " FULL_ARP "\n"
-    "        flow:\n"
-    "          - direction: 1\n"
-    "            description: \"permit out udp from 10.0.0.2 to assigned\"\n";
+    "          - qos:\n"
+    "              index: 1\n"
+    "          - qos:\n"
+    "              index: 5\n"
+    "              " FULL_ARP "\n",
+    /* A rule without index */
+    SESSION_HEAD
+    "          - qos:\n"
+    "              " FULL_ARP "\n",
+    /* The direction and the description are in two flows */
+    SESSION_HEAD
+    "          - qos:\n"
+    "              index: 5\n"
+    "              " FULL_ARP "\n"
+    "            flow:\n"
+    "              - direction: 2\n"
+    "              - description: permit out udp from any to assigned\n",
+    /* An unknown key in the rule, and one in arp */
+    SESSION_HEAD
+    "          - name: rule\n"
+    "            qos:\n"
+    "              index: 5\n"
+    "              " FULL_ARP "\n",
+    SESSION_HEAD
+    "          - qos:\n"
+    "              index: 5\n"
+    "              arp: { priority_levle: 1, pre_emption_vulnerability: 1,\n"
+    "                  pre_emption_capability: 1 }\n",
+};
 
-/* A skipped rule must not pass its QCI to a next rule that has none */
-static const char *skipped_rule_qos =
+/* Each value of the first rule is different, to find values that are mixed up.
+ * The second rule must not have anything from the first. */
+static const char *complete_rules =
     SESSION_HEAD
-    "      - qos:\n"
-    "          index: 1\n"
-    "      - qos:\n"
-    "          " FULL_ARP "\n";
-
-/* A flow with only a direction must not merge with the next flow */
-static const char *partial_flows =
-    SESSION_HEAD
-    "      - qos:\n"
-    "          index: 5\n"
-    "          " FULL_ARP "\n"
-    "        flow:\n"
-    "          - direction: 2\n"
-    "          - description: \"permit out udp from 10.0.0.3 to assigned\"\n";
+    "          - qos:\n"
+    "              index: 1\n"
+    "              arp: { priority_level: 3, pre_emption_vulnerability: 2,\n"
+    "                  pre_emption_capability: 1 }\n"
+    "              mbr:\n"
+    "                downlink: { value: 82, unit: 1 }\n"
+    "                uplink: { value: 81, unit: 1 }\n"
+    "              gbr:\n"
+    "                downlink: { value: 64, unit: 1 }\n"
+    "                uplink: { value: 63, unit: 1 }\n"
+    "            flow:\n"
+    "              - direction: 1\n"
+    "                description: permit out udp from 10.0.0.1 to assigned\n"
+    "              - direction: 3\n"
+    "                description: permit out udp from 10.0.0.2 to assigned\n"
+    "          - qos:\n"
+    "              index: 5\n"
+    "              " FULL_ARP "\n";
 
 static ogs_session_data_t *parse_rv(abts_case *tc, const char *yaml,
         yaml_document_t *document, int expected)
 {
     yaml_parser_t parser;
     ogs_yaml_iter_t iter;
-    ogs_supi_range_t supi_range;
-    ogs_s_nssai_t s_nssai;
     ogs_app_policy_conf_t *policy_conf = NULL;
     ogs_app_slice_conf_t *slice_conf = NULL;
     ogs_app_session_conf_t *session_conf = NULL;
-    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_app_domain);
+    ogs_log_level_e app_level = ogs_log_get_domain_level(__ogs_app_domain);
+    ogs_log_level_e dbi_level = ogs_log_get_domain_level(__ogs_dbi_domain);
     int rv;
 
     rv = yaml_parser_initialize(&parser);
@@ -91,30 +117,30 @@ static ogs_session_data_t *parse_rv(abts_case *tc, const char *yaml,
     if (!rv)
         return NULL;
 
-    memset(&supi_range, 0, sizeof(supi_range));
-    supi_range.num = 1;
-    supi_range.start[0] = 999700000000001ULL;
-    supi_range.end[0] = 999709999999999ULL;
-    policy_conf = ogs_app_policy_conf_add(&supi_range, NULL);
-    ABTS_PTR_NOTNULL(tc, policy_conf);
-
-    s_nssai.sst = 1;
-    s_nssai.sd.v = OGS_S_NSSAI_NO_SD_VALUE;
-    slice_conf = ogs_app_slice_conf_add(policy_conf, &s_nssai);
-    ABTS_PTR_NOTNULL(tc, slice_conf);
-
     ogs_yaml_iter_init(&iter, document);
     rv = ogs_yaml_iter_next(&iter);
     ABTS_TRUE(tc, rv);
 
-    /* The skipped rules log a warning and the rejected configs an error;
-     * keep the test output clean */
-    ogs_log_set_domain_level(__ogs_app_domain,
-            expected == OGS_OK ? OGS_LOG_ERROR : OGS_LOG_FATAL);
-    rv = ogs_app_parse_session_conf(&iter, slice_conf);
-    ogs_log_set_domain_level(__ogs_app_domain, level);
+    /* Silence only the errors that a rejected policy is expected to log */
+    if (expected != OGS_OK) {
+        ogs_log_set_domain_level(__ogs_app_domain, OGS_LOG_NONE);
+        ogs_log_set_domain_level(__ogs_dbi_domain, OGS_LOG_NONE);
+    }
+    rv = ogs_dbi_parse_pcrf_policy_conf(&iter);
+    ogs_log_set_domain_level(__ogs_app_domain, app_level);
+    ogs_log_set_domain_level(__ogs_dbi_domain, dbi_level);
     ABTS_INT_EQUAL(tc, expected, rv);
     if (rv != OGS_OK)
+        return NULL;
+
+    policy_conf = ogs_app_policy_conf_find("imsi-999700000000001", NULL);
+    ABTS_PTR_NOTNULL(tc, policy_conf);
+    if (!policy_conf)
+        return NULL;
+
+    slice_conf = ogs_list_first(&policy_conf->slice_list);
+    ABTS_PTR_NOTNULL(tc, slice_conf);
+    if (!slice_conf)
         return NULL;
 
     session_conf = ogs_app_session_conf_find_by_dnn(slice_conf, "internet");
@@ -137,15 +163,15 @@ static char *rules_yaml(int num_of_rule, int num_of_flow)
 
     for (i = 0; i < num_of_rule; i++) {
         yaml = ogs_mstrcatf(yaml,
-                "      - qos:\n"
-                "          index: 5\n"
-                "          " FULL_ARP "\n");
+                "          - qos:\n"
+                "              index: 5\n"
+                "              " FULL_ARP "\n");
         if (i == 0 && num_of_flow) {
             yaml = ogs_mstrcatf(yaml, "        flow:\n");
             for (j = 0; j < num_of_flow; j++)
                 yaml = ogs_mstrcatf(yaml,
-                        "          - direction: 2\n"
-                        "            description: "
+                        "              - direction: 2\n"
+                        "                description: "
                         "\"permit out udp from 10.0.0.%d to assigned\"\n",
                         j + 1);
         }
@@ -154,51 +180,56 @@ static char *rules_yaml(int num_of_rule, int num_of_flow)
     return yaml;
 }
 
-static void pcc_rule_skipped_rule_flows(abts_case *tc, void *data)
+static void pcc_rule_complete_rules(abts_case *tc, void *data)
 {
     yaml_document_t document;
     ogs_session_data_t *session_data;
 
     ogs_app_config_init();
-    session_data = parse(tc, skipped_rule_flows, &document);
+    session_data = parse(tc, complete_rules, &document);
     if (session_data) {
-        ABTS_INT_EQUAL(tc, 1, session_data->num_of_pcc_rule);
-        ABTS_STR_EQUAL(tc, "internet-g1", session_data->pcc_rule[0].name);
-        ABTS_INT_EQUAL(tc, 5, session_data->pcc_rule[0].qos.index);
-        ABTS_INT_EQUAL(tc, 1, session_data->pcc_rule[0].num_of_flow);
+        ogs_pcc_rule_t *pcc_rule = &session_data->pcc_rule[0];
+
+        ABTS_INT_EQUAL(tc, 3, session_data->session.session_type);
+        ABTS_INT_EQUAL(tc, 9, session_data->session.qos.index);
+        ABTS_TRUE(tc, session_data->session.ambr.downlink == 1000000000);
+
+        ABTS_INT_EQUAL(tc, 2, session_data->num_of_pcc_rule);
+        ABTS_STR_EQUAL(tc, "internet-g1", pcc_rule->name);
+        ABTS_STR_EQUAL(tc, "internet-n1", pcc_rule->id);
+        ABTS_INT_EQUAL(tc, 1, pcc_rule->precedence);
+        ABTS_INT_EQUAL(tc, 1, pcc_rule->qos.index);
+        ABTS_INT_EQUAL(tc, 3, pcc_rule->qos.arp.priority_level);
+        ABTS_INT_EQUAL(tc, 2, pcc_rule->qos.arp.pre_emption_vulnerability);
+        ABTS_INT_EQUAL(tc, 1, pcc_rule->qos.arp.pre_emption_capability);
+        ABTS_TRUE(tc, pcc_rule->qos.mbr.downlink == 82000);
+        ABTS_TRUE(tc, pcc_rule->qos.mbr.uplink == 81000);
+        ABTS_TRUE(tc, pcc_rule->qos.gbr.downlink == 64000);
+        ABTS_TRUE(tc, pcc_rule->qos.gbr.uplink == 63000);
+        ABTS_INT_EQUAL(tc, 2, pcc_rule->num_of_flow);
         ABTS_INT_EQUAL(tc, OGS_FLOW_DOWNLINK_ONLY,
-                session_data->pcc_rule[0].flow[0].direction);
+                pcc_rule->flow[0].direction);
+        ABTS_INT_EQUAL(tc, OGS_FLOW_BIDIRECTIONAL,
+                pcc_rule->flow[1].direction);
         ABTS_STR_EQUAL(tc, "permit out udp from 10.0.0.2 to assigned",
-                session_data->pcc_rule[0].flow[0].description);
+                pcc_rule->flow[1].description);
+
+        pcc_rule = &session_data->pcc_rule[1];
+        ABTS_STR_EQUAL(tc, "internet-g2", pcc_rule->name);
+        ABTS_INT_EQUAL(tc, 5, pcc_rule->qos.index);
+        ABTS_TRUE(tc, pcc_rule->qos.mbr.downlink == 0);
+        ABTS_INT_EQUAL(tc, 0, pcc_rule->num_of_flow);
     }
     yaml_document_delete(&document);
     ogs_app_config_final();
 }
 
-static void pcc_rule_skipped_rule_qos(abts_case *tc, void *data)
+static void pcc_rule_invalid(abts_case *tc, void *data)
 {
     yaml_document_t document;
-    ogs_session_data_t *session_data;
 
     ogs_app_config_init();
-    session_data = parse(tc, skipped_rule_qos, &document);
-    if (session_data)
-        ABTS_INT_EQUAL(tc, 0, session_data->num_of_pcc_rule);
-    yaml_document_delete(&document);
-    ogs_app_config_final();
-}
-
-static void pcc_rule_partial_flows(abts_case *tc, void *data)
-{
-    yaml_document_t document;
-    ogs_session_data_t *session_data;
-
-    ogs_app_config_init();
-    session_data = parse(tc, partial_flows, &document);
-    if (session_data) {
-        ABTS_INT_EQUAL(tc, 1, session_data->num_of_pcc_rule);
-        ABTS_INT_EQUAL(tc, 0, session_data->pcc_rule[0].num_of_flow);
-    }
+    parse_rv(tc, data, &document, OGS_ERROR);
     yaml_document_delete(&document);
     ogs_app_config_final();
 }
@@ -270,11 +301,13 @@ static void pcc_rule_too_many_flows(abts_case *tc, void *data)
 
 abts_suite *test_pcc_rule_config(abts_suite *suite)
 {
+    unsigned int i;
+
     suite = ADD_SUITE(suite)
 
-    abts_run_test(suite, pcc_rule_skipped_rule_flows, NULL);
-    abts_run_test(suite, pcc_rule_skipped_rule_qos, NULL);
-    abts_run_test(suite, pcc_rule_partial_flows, NULL);
+    abts_run_test(suite, pcc_rule_complete_rules, NULL);
+    for (i = 0; i < OGS_ARRAY_SIZE(invalid_rules); i++)
+        abts_run_test(suite, pcc_rule_invalid, (void *)invalid_rules[i]);
     abts_run_test(suite, pcc_rule_max_rules, NULL);
     abts_run_test(suite, pcc_rule_too_many_rules, NULL);
     abts_run_test(suite, pcc_rule_max_flows, NULL);

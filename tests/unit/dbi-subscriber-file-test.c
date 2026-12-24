@@ -460,6 +460,18 @@ abts_suite *test_dbi_subscriber_file(abts_suite *suite)
             "            qos: { index: 9, arp: { priority_level: 8,\n"
             "                pre_emption_vulnerability: 1,\n"
             "                pre_emption_capability: 1 } }\n",
+        /* A 5QI/QCI that is not supported */
+        "subscriber:\n  - supi: 999700000000001\n" SECURITY AMBR("    ")
+            "    slice:\n"
+            "      - sst: 1\n"
+            "        default_indicator: true\n"
+            "        session:\n"
+            "          - name: internet\n"
+            "            type: 3\n"
+            AMBR("            ")
+            "            qos: { index: 10, arp: { priority_level: 8,\n"
+            "                pre_emption_vulnerability: 1,\n"
+            "                pre_emption_capability: 1 } }\n",
         /* An SQN of 49 bits */
         "subscriber:\n  - supi: 999700000000001\n"
             "    security:\n"

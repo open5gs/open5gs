@@ -98,111 +98,6 @@ static int pcrf_context_validation(void)
     return OGS_OK;
 }
 
-static int policy_conf_prepare(void)
-{
-    return OGS_OK;
-}
-
-static int policy_conf_validation(void)
-{
-    int rv;
-
-    rv = ogs_app_check_policy_conf();
-    if (rv != OGS_OK) {
-        ogs_error("ogs_app_check_policy_conf() failed");
-        return OGS_ERROR;
-    }
-
-    return OGS_OK;
-}
-
-/*
- * Parse pcrf.policy, which has its sessions directly under each policy.
- * policy_file is shared with the PCF and has them under slices. It is parsed
- * by ogs_app_parse_policy_file().
- */
-static int parse_policy_conf(ogs_yaml_iter_t *parent)
-{
-    int rv;
-    ogs_yaml_iter_t policy_array, policy_iter;
-
-    ogs_assert(parent);
-
-    rv = policy_conf_prepare();
-    if (rv != OGS_OK) return rv;
-
-    ogs_yaml_iter_recurse(parent, &policy_array);
-    do {
-        ogs_app_policy_conf_t *policy_conf = NULL;
-        ogs_app_slice_conf_t *slice_conf = NULL;
-        ogs_supi_range_t supi_range;
-        ogs_s_nssai_t s_nssai;
-
-        memset(&supi_range, 0, sizeof(ogs_supi_range_t));
-
-        OGS_YAML_ARRAY_NEXT(&policy_array, &policy_iter);
-        while (ogs_yaml_iter_next(&policy_iter)) {
-            const char *policy_key = ogs_yaml_iter_key(&policy_iter);
-            if (!policy_key) {
-                ogs_error("Invalid key in pcrf.policy");
-                return OGS_ERROR;
-            }
-            if (!strcmp(policy_key, "supi_range")) {
-                rv = ogs_app_parse_supi_range_conf(&policy_iter, &supi_range);
-                if (rv != OGS_OK) {
-                    ogs_error("ogs_app_parse_supi_range_conf() failed");
-                    return rv;
-                }
-            }
-        }
-
-        if (supi_range.num) {
-            policy_conf = ogs_app_policy_conf_add(
-                    supi_range.num ? &supi_range : NULL, NULL);
-            if (!policy_conf) {
-                ogs_error("ogs_app_policy_conf_add() failed "
-                        "[supi_range.num:%d]", supi_range.num);
-                return OGS_ERROR;
-            }
-
-            s_nssai.sst = 1;
-            s_nssai.sd.v = OGS_S_NSSAI_NO_SD_VALUE;
-
-            slice_conf = ogs_app_slice_conf_add(policy_conf, &s_nssai);
-            if (!slice_conf) {
-                ogs_error("ogs_app_slice_conf_add() failed");
-                return OGS_ERROR;
-            }
-            slice_conf->data.default_indicator = true;
-        } else {
-            ogs_error("No SUPI Range");
-            return OGS_ERROR;
-        }
-
-        OGS_YAML_ARRAY_RECURSE(&policy_array, &policy_iter);
-        while (ogs_yaml_iter_next(&policy_iter)) {
-            const char *policy_key = ogs_yaml_iter_key(&policy_iter);
-            if (!policy_key) {
-                ogs_error("Invalid key in pcrf.policy");
-                return OGS_ERROR;
-            }
-            if (!strcmp(policy_key, OGS_SESSION_STRING)) {
-                rv = ogs_app_parse_session_conf(&policy_iter, slice_conf);
-                if (rv != OGS_OK) {
-                    ogs_error("parse_session_conf() failed");
-                    return rv;
-                }
-            }
-        }
-
-    } while (ogs_yaml_iter_type(&policy_array) == YAML_SEQUENCE_NODE);
-
-    rv = policy_conf_validation();
-    if (rv != OGS_OK) return rv;
-
-    return OGS_OK;
-}
-
 int pcrf_context_parse_config(void)
 {
     int rv;
@@ -475,9 +370,9 @@ int pcrf_context_parse_config(void)
                 } else if (!strcmp(pcrf_key, "metrics")) {
                     /* handle config in metrics library */
                 } else if (!strcmp(pcrf_key, OGS_POLICY_STRING)) {
-                    rv = parse_policy_conf(&pcrf_iter);
+                    rv = ogs_dbi_parse_pcrf_policy_conf(&pcrf_iter);
                     if (rv != OGS_OK) {
-                        ogs_error("parse_policy_conf() failed");
+                        ogs_error("ogs_dbi_parse_pcrf_policy_conf() failed");
                         return rv;
                     }
                 } else
@@ -487,9 +382,9 @@ int pcrf_context_parse_config(void)
     }
 
     /* After pcrf.yaml, so that anything set in both is an error */
-    rv = ogs_app_parse_policy_file();
+    rv = ogs_dbi_parse_policy_file();
     if (rv != OGS_OK) {
-        ogs_error("ogs_app_parse_policy_file() failed");
+        ogs_error("ogs_dbi_parse_policy_file() failed");
         return rv;
     }
 

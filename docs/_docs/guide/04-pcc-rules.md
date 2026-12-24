@@ -8,7 +8,7 @@ This page explains how Open5GS builds PCC rules: where they come from, which key
 
 The PCF and PCRF look for a subscriber's policy in two places, and use only one of them:
 
-1. **The `policy:` section in the YAML configuration.** It is either in `policy.yaml`, which the PCF and PCRF can share, or in `pcf.yaml` / `pcrf.yaml`. The PCF or PCRF does not start if it finds one in both. The first `policy:` entry that matches the subscriber is used, and the session and its PCC rules come from the YAML. The PCF matches on `supi_range`, `plmn_id`, or both (an entry with both must match both). The PCRF matches on `supi_range` only. It skips an entry with a `plmn_id` in `policy.yaml`. In `pcrf.yaml`, an entry without a `supi_range` stops the PCRF from starting (`No SUPI Range`).
+1. **The `policy:` section in the YAML configuration.** It is either in `policy.yaml`, which the PCF and PCRF can share, or in `pcf.yaml` / `pcrf.yaml`. The PCF or PCRF does not start if it finds one in both. The first `policy:` entry that matches the subscriber is used, and the session and its PCC rules come from the YAML. The PCF matches on `supi_range`, `plmn_id`, or both (an entry with both must match both). The PCRF matches on `supi_range` only. It skips an entry with a `plmn_id` in `policy.yaml`. In `pcrf.yaml`, an entry without a `supi_range` or with a `plmn_id` stops the PCRF from starting.
 2. **The subscriber database (WebUI / MongoDB).** Used only when no `policy:` entry matches.
 
 So if you add PCC rules to a subscriber in the WebUI but a `policy:` entry in the YAML also covers that subscriber, the WebUI rules are not used. There is no fallback either: if the matching entry has no session for the requested DNN/APN (or, on the PCF, no matching slice), the request fails with `No SESSION` (or `No SLICE`) in the log instead of using the WebUI data.
@@ -96,14 +96,16 @@ pcrf:
                   description: "permit out udp from 10.200.136.98/32 1-65535 to assigned 50021"
 ```
 
-If you copy the PCF layout into `pcrf.yaml`, the PCRF ignores the `slice:` key, so the policy entry has no session, and the PCRF does not start: the log shows `At least 1 Session is required`.
+If you copy the PCF layout into `pcrf.yaml`, the PCRF does not start: the log shows ``Unknown key `slice` ``.
 
 Things to know:
 
-- **Only `qos` and `flow` are read.** Any other key in a rule, for example `name`, is skipped and the log shows `unknown key`.
-- **QCI and all three ARP values are mandatory.** If `qos.index`, `arp.priority_level`, `arp.pre_emption_capability` or `arp.pre_emption_vulnerability` is missing, the rule is not installed and the log shows `Mandatory is MISSING - QCI[..], ARP[..:..:..]`.
-- **`direction` must be 1 (downlink) or 2 (uplink).** Any other value stops the configuration from loading with `Unknown Direction`. A flow without both `direction` and `description` is ignored.
-- **Limits:** up to 8 PCC rules per session and up to 15 flows per rule. A 9th rule is not skipped: the configuration does not load and the log shows `Too many PCC rules`. A 16th flow does the same with `Too many flows in a PCC rule`.
+An invalid policy stops the PCF or PCRF from starting. The log shows the key and the policy it is in.
+
+- **Only `qos` and `flow` can be set in a rule.** Any other key, for example `name`, is an error: ``Unknown key `name` ``. This applies to all keys in a policy.
+- **QCI and all three ARP values are mandatory.** If `qos.index`, `arp.priority_level`, `arp.pre_emption_capability` or `arp.pre_emption_vulnerability` is missing, the log shows for example ``No `arp` ``. Earlier versions skipped such a rule.
+- **`direction` must be 1 (downlink), 2 (uplink) or 3 (bidirectional).** Any other value is an error. Each flow needs both `direction` and `description`.
+- **Limits:** up to 8 PCC rules per session and up to 15 flows per rule. With more, the log shows ``Too many entries in `pcc_rule` `` or ``Too many entries in `flow` ``.
 
 ## 3. How the rules are named
 
@@ -114,7 +116,7 @@ Rule names are generated, not configured. They are built from the session (DNN/A
 | EPC, Gx | Charging-Rule-Name | `<dnn>-g<N>` |
 | 5GC, N7 | PCC-Rule-Id | `<dnn>-n<N>` |
 
-The precedence is `N` as well. For session `internet`, the first rule is `internet-g1` on Gx and `internet-n1` on N7, the second `internet-g2` / `internet-n2`, and so on. A rule skipped because of a missing mandatory value does not use up a number.
+The precedence is `N` as well. For session `internet`, the first rule is `internet-g1` on Gx and `internet-n1` on N7, the second `internet-g2` / `internet-n2`, and so on.
 
 Rules provisioned per subscriber in the WebUI are named the same way.
 

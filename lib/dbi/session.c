@@ -26,13 +26,10 @@ int ogs_dbi_session_data(
     int rv = OGS_OK;
     bson_t *document = NULL;
     bson_iter_t iter;
-    bson_iter_t child1_iter, child2_iter, child3_iter, child4_iter, child5_iter;
-    bson_iter_t child6_iter, child7_iter, child8_iter, child9_iter;
+    bson_iter_t child1_iter, child2_iter, child3_iter, child4_iter;
     const char *utf8 = NULL;
     uint32_t length = 0;
     bool found = false;
-
-    ogs_session_t *session = NULL;
 
     ogs_assert(supi);
     ogs_assert(dnn);
@@ -128,8 +125,39 @@ done:
         goto out;
     }
 
+    /* The PCF passes a slice, and the PCRF does not */
+    rv = ogs_dbi_parse_session_data(
+            &child3_iter, supi, dnn, s_nssai != NULL, session_data);
+    if (rv != OGS_OK)
+        ogs_error("[%s] Invalid session [%s]", supi, dnn);
+
+out:
+    if (document) bson_destroy(document);
+
+    return rv;
+}
+
+int ogs_dbi_parse_session_data(const bson_iter_t *iter,
+        const char *supi, const char *dnn, bool pre_emption_required,
+        ogs_session_data_t *session_data)
+{
+    bson_iter_t child4_iter, child5_iter, child6_iter;
+    bson_iter_t child7_iter, child8_iter, child9_iter;
+    const char *utf8 = NULL;
+    uint32_t length = 0;
+    ogs_session_t *session = NULL;
+
+    ogs_assert(iter);
+    ogs_assert(supi);
+    ogs_assert(dnn);
+    ogs_assert(session_data);
+
     session = &session_data->session;
-    bson_iter_recurse(&child3_iter, &child4_iter);
+    if (!BSON_ITER_HOLDS_DOCUMENT(iter) ||
+        !bson_iter_recurse(iter, &child4_iter)) {
+        ogs_error("[%s] Session [%s] is not a document", supi, dnn);
+        return OGS_ERROR;
+    }
     while (bson_iter_next(&child4_iter)) {
         const char *child4_key = bson_iter_key(&child4_iter);
         if (!strcmp(child4_key, OGS_NAME_STRING) &&
@@ -309,8 +337,7 @@ done:
                     !bson_iter_recurse(&child5_iter, &child6_iter)) {
                     ogs_error("Invalid PCC rule [%d] for SUPI[%s] DNN[%s]",
                             session_data->num_of_pcc_rule - 1, supi, dnn);
-                    rv = OGS_ERROR;
-                    goto out;
+                    return OGS_ERROR;
                 }
                 while (bson_iter_next(&child6_iter)) {
                     const char *child6_key = bson_iter_key(&child6_iter);
@@ -509,8 +536,7 @@ done:
                                 ogs_error("Invalid flow [%d] in PCC rule [%d] "
                                         "for SUPI[%s] DNN[%s]", pcc_rule->num_of_flow,
                                         session_data->num_of_pcc_rule - 1, supi, dnn);
-                                rv = OGS_ERROR;
-                                goto out;
+                                return OGS_ERROR;
                             }
                             while (bson_iter_next(&child8_iter)) {
                                 const char *child8_key =
@@ -534,8 +560,7 @@ done:
                                         "SUPI[%s] DNN[%s] rule[%d] flow[%d]",
                                         supi, dnn, session_data->num_of_pcc_rule - 1,
                                         pcc_rule->num_of_flow);
-                                rv = OGS_ERROR;
-                                goto out;
+                                return OGS_ERROR;
                             }
                             if (direction != OGS_FLOW_UPLINK_ONLY &&
                                 direction != OGS_FLOW_DOWNLINK_ONLY &&
@@ -544,8 +569,7 @@ done:
                                         "SUPI[%s] DNN[%s] rule[%d] flow[%d]",
                                         direction, supi, dnn, session_data->num_of_pcc_rule - 1,
                                         pcc_rule->num_of_flow);
-                                rv = OGS_ERROR;
-                                goto out;
+                                return OGS_ERROR;
                             }
                             flow->direction = direction;
                             flow->description = ogs_strdup(description);
@@ -555,9 +579,9 @@ done:
                     }
                 }
 
-                /* Slice-specific PCF lookups need explicit SBI ARP values.
-                 * The EPC lookup passes no slice and Gx supplies defaults. */
-                if (s_nssai &&
+                /* The PCF needs explicit SBI ARP values. In EPC, Gx supplies
+                 * defaults. */
+                if (pre_emption_required &&
                     ((capability != OGS_5GC_PRE_EMPTION_DISABLED &&
                       capability != OGS_5GC_PRE_EMPTION_ENABLED) ||
                      (vulnerability != OGS_5GC_PRE_EMPTION_DISABLED &&
@@ -565,8 +589,7 @@ done:
                     ogs_error("Invalid PCC ARP for SUPI[%s] DNN[%s] rule[%d]: "
                             "capability[%d] vulnerability[%d]", supi, dnn,
                             session_data->num_of_pcc_rule - 1, capability, vulnerability);
-                    rv = OGS_ERROR;
-                    goto out;
+                    return OGS_ERROR;
                 }
                 pcc_rule->qos.arp.pre_emption_capability = capability;
                 pcc_rule->qos.arp.pre_emption_vulnerability = vulnerability;
@@ -586,8 +609,5 @@ done:
         }
     }
 
-out:
-    if (document) bson_destroy(document);
-
-    return rv;
+    return OGS_OK;
 }

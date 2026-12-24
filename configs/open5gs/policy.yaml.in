@@ -30,8 +30,9 @@ policy:
 #
 #   policy_file: @sysconfdir@/open5gs/policy.yaml
 #
-# The PCF or PCRF does not start if the file is missing or invalid. Write a
-# single YAML document. Anything after a "---" line is not read.
+# The PCF or PCRF does not start if the file is missing or invalid, or if a
+# policy has an unknown, repeated, missing or invalid key. Write a single YAML
+# document. Anything after a "---" line is not read.
 #
 # policy is required, but can be an empty list. qos_profiles is optional. If
 # this file has one of them, pcf.yaml or pcrf.yaml must not have it too.
@@ -53,9 +54,10 @@ policy:
 #
 # Each policy needs supi_range, plmn_id or both. With both, both must match.
 #
-#   supi_range : One or more ranges of IMSIs, without "imsi-". Up to 16.
-#   plmn_id    : Home PLMN of the UE. Both mcc and mnc are required. The PCRF
-#                skips a policy with a plmn_id.
+#   supi_range : One or more ranges of IMSIs, without "imsi-". Up to 16. The
+#                start must not be greater than the end.
+#   plmn_id    : Home PLMN of the UE. Both mcc (3 digits) and mnc (2 or 3
+#                digits) are required. The PCRF skips a policy with a plmn_id.
 #   slice      : The PCF uses the slice with the same sst and sd. The PCRF uses
 #                the first slice with default_indicator set to true.
 #
@@ -75,7 +77,7 @@ policy:
 #   pre_emption_vulnerability : 1: Disabled, 2: Enabled
 #   pre_emption_capability    : 1: Disabled, 2: Enabled
 #   unit                      : 0: bps, 1: Kbps, 2: Mbps, 3: Gbps, 4: Tbps
-#   flow.direction            : 1: Downlink, 2: Uplink
+#   flow.direction            : 1: Downlink, 2: Uplink, 3: Bidirectional
 #
 #  o Policy with PCC rules, for one PLMN or for ranges of SUPIs
 #  policy:

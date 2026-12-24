@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "ogs-app.h"
+#include "ogs-dbi.h"
 #include "core/abts.h"
 
 #define PATH_TEMPLATE "/tmp/open5gs-app-unit-XXXXXX"
@@ -95,11 +96,17 @@ static bool write_file(char *path, const char *content)
 static int app_start(char *config_path, bool expect_ok)
 {
     const char *argv[] = { "app-unit", "-c", config_path, NULL };
+    int rv;
 
     /* Silence only the errors that a rejected file is expected to log */
     ogs_core()->log.level = expect_ok ? OGS_LOG_ERROR : OGS_LOG_NONE;
 
-    return ogs_app_initialize(NULL, NULL, argv);
+    rv = ogs_app_initialize(NULL, NULL, argv);
+    if (rv == OGS_OK)
+        ogs_log_install_domain(
+                &__ogs_dbi_domain, "dbi", ogs_core()->log.level);
+
+    return rv;
 }
 
 static void app_stop(int rv)
@@ -192,7 +199,7 @@ static void no_external_file_test(abts_case *tc, void *data)
         ABTS_PTR_EQUAL(tc, NULL, ogs_app()->subscriber_document);
         ABTS_PTR_EQUAL(tc, NULL, ogs_app()->policy_document);
 
-        rv = ogs_app_parse_policy_file();
+        rv = ogs_dbi_parse_policy_file();
         ABTS_INT_EQUAL(tc, OGS_OK, rv);
         ABTS_INT_EQUAL(tc, 0, ogs_list_count(&ogs_local_conf()->policy_list));
 
@@ -301,7 +308,7 @@ static void policy_lookup_test(abts_case *tc, void *data)
     if (!start_with_policy_file(tc, content, true))
         return;
 
-    rv = ogs_app_parse_policy_file();
+    rv = ogs_dbi_parse_policy_file();
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
     ABTS_INT_EQUAL(tc, 2, ogs_list_count(&ogs_local_conf()->policy_list));
 
@@ -334,29 +341,35 @@ static void invalid_policy_test(abts_case *tc, void *data)
     if (!start_with_policy_file(tc, content, false))
         return;
 
-    rv = ogs_app_parse_policy_file();
+    rv = ogs_dbi_parse_policy_file();
     ABTS_INT_EQUAL(tc, OGS_ERROR, rv);
 
     app_stop(OGS_OK);
 }
 
-/* An NF that already has a policy of its own must reject policy_file */
+/* An NF that already has a policy of its own must reject policy_file, also if
+ * its own list is empty. The key can also be repeated in the configuration of
+ * the NF. Reading policy_file twice gives the same state. */
 static void policy_conflict_test(abts_case *tc, void *data)
 {
-    ogs_plmn_id_t plmn_id;
-    int rv;
+    const char *content = data;
+    ogs_yaml_iter_t iter;
+    int num_of_policy;
 
-    if (!start_with_policy_file(tc,
-                "policy:\n" SUPI_RANGE "    slice:\n" SLICE("1", "true", "9"),
-                false))
+    if (!start_with_policy_file(tc, content, false))
         return;
 
-    ogs_plmn_id_build(&plmn_id, 1, 1, 2);
-    ABTS_PTR_NOTNULL(tc, ogs_app_policy_conf_add(NULL, &plmn_id));
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_dbi_parse_policy_file());
+    num_of_policy = ogs_list_count(&ogs_local_conf()->policy_list);
 
-    rv = ogs_app_parse_policy_file();
-    ABTS_INT_EQUAL(tc, OGS_ERROR, rv);
-    ABTS_INT_EQUAL(tc, 1, ogs_list_count(&ogs_local_conf()->policy_list));
+    ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_dbi_parse_policy_file());
+
+    ogs_yaml_iter_init(&iter, ogs_app()->policy_document);
+    ABTS_TRUE(tc, ogs_yaml_iter_next(&iter));
+    ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_dbi_parse_policy_conf(&iter));
+
+    ABTS_INT_EQUAL(tc, num_of_policy,
+            ogs_list_count(&ogs_local_conf()->policy_list));
 
     app_stop(OGS_OK);
 }
@@ -369,7 +382,7 @@ static void default_qos_candidates_test(abts_case *tc, void *data)
     if (!start_with_policy_file(tc, "policy: []\n", true))
         return;
 
-    ABTS_INT_EQUAL(tc, OGS_OK, ogs_app_parse_policy_file());
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_dbi_parse_policy_file());
 
     ABTS_INT_EQUAL(tc, 1, ogs_app_qos_candidates_from_media_type(
                 OGS_APP_MEDIA_TYPE_AUDIO, qos_index));
@@ -409,7 +422,7 @@ static void qos_profiles_test(abts_case *tc, void *data)
     if (!start_with_policy_file(tc, content, true))
         return;
 
-    ABTS_INT_EQUAL(tc, OGS_OK, ogs_app_parse_policy_file());
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_dbi_parse_policy_file());
     ABTS_INT_EQUAL(tc, 3, ogs_local_conf()->num_of_qos_profile);
 
     qos_profile = ogs_app_qos_profile_find_by_reference("voice");
@@ -435,17 +448,28 @@ static void qos_profiles_test(abts_case *tc, void *data)
 }
 
 /* An NF that already has qos_profiles of its own must reject the ones in
- * policy_file. Reading the file twice gives the same state. */
+ * policy_file. The policies are valid, so only qos_profiles can fail. */
 static void qos_profiles_conflict_test(abts_case *tc, void *data)
 {
+    ogs_yaml_iter_t iter;
+    const char *key = NULL;
+
     if (!start_with_policy_file(tc,
-                "policy: []\n"
                 "qos_profiles:\n"
-                "  - { reference: data, qos_index: 9 }\n", false))
+                "  - { reference: data, qos_index: 9 }\n"
+                "policy: []\n", false))
         return;
 
-    ABTS_INT_EQUAL(tc, OGS_OK, ogs_app_parse_policy_file());
-    ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_app_parse_policy_file());
+    /* Use the same profiles as the ones of the NF */
+    ogs_yaml_iter_init(&iter, ogs_app()->policy_document);
+    ABTS_TRUE(tc, ogs_yaml_iter_next(&iter));
+    key = ogs_yaml_iter_key(&iter);
+    ABTS_TRUE(tc, key && !strcmp(key, "qos_profiles"));
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_app_parse_qos_profiles_conf(&iter));
+    ABTS_INT_EQUAL(tc, 1, ogs_local_conf()->num_of_qos_profile);
+
+    ABTS_TRUE(tc, !ogs_local_conf()->policy_presence);
+    ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_dbi_parse_policy_file());
     ABTS_INT_EQUAL(tc, 1, ogs_local_conf()->num_of_qos_profile);
 
     app_stop(OGS_OK);
@@ -485,6 +509,29 @@ abts_suite *test_app_external_file(abts_suite *suite)
         "policy:\n" SUPI_RANGE "    slice:\n" SLICE("1", "false", "9"),
         "policy:\n" SUPI_RANGE
             "    slice:\n      - sst: 1\n        default_indicator: true\n",
+        /* A range that ends before it starts */
+        "policy:\n  - supi_range: 999700000000010-999700000000001\n"
+            "    slice:\n" SLICE("1", "true", "9"),
+        /* An empty supi_range, which must not match every SUPI */
+        "policy:\n  - supi_range: []\n"
+            "    plmn_id: { mcc: 001, mnc: 01 }\n"
+            "    slice:\n" SLICE("1", "true", "9"),
+        /* An unknown key in the policy, and one in the slice */
+        "policy:\n" SUPI_RANGE
+            "    unknown: 1\n"
+            "    slice:\n" SLICE("1", "true", "9"),
+        "policy:\n" SUPI_RANGE
+            "    slice:\n" SLICE("1", "true", "9")
+            "        unknown: 1\n",
+        /* A key that only a session in subscriber_file can have */
+        "policy:\n" SUPI_RANGE
+            "    slice:\n" SLICE("1", "true", "9")
+            "            ue: { ipv4: 10.45.0.5 }\n",
+        /* A repeated key, and a 5QI/QCI that is not supported */
+        "policy:\n" SUPI_RANGE
+            "    slice:\n" SLICE("1", "true", "9")
+            "    slice:\n" SLICE("1", "true", "9"),
+        "policy:\n" SUPI_RANGE "    slice:\n" SLICE("1", "true", "10"),
         /* The format of pcrf.policy, without slices */
         "policy:\n" SUPI_RANGE "    session:\n      - name: internet\n",
     };
@@ -502,7 +549,9 @@ abts_suite *test_app_external_file(abts_suite *suite)
     for (i = 0; i < OGS_ARRAY_SIZE(invalid_policies); i++)
         abts_run_test(suite,
                 invalid_policy_test, (void *)invalid_policies[i]);
-    abts_run_test(suite, policy_conflict_test, NULL);
+    abts_run_test(suite, policy_conflict_test, (void *)
+            "policy:\n" SUPI_RANGE "    slice:\n" SLICE("1", "true", "9"));
+    abts_run_test(suite, policy_conflict_test, (void *)"policy: []\n");
 
     abts_run_test(suite, default_qos_candidates_test, NULL);
     abts_run_test(suite, qos_profiles_test, NULL);

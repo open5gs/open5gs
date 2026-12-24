@@ -17,573 +17,151 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "ogs-dbi.h"
+#include "yaml-document-private.h"
 
 /*
- * Subscribers in subscriber_file are not parsed into C structures like the
- * policies in policy_file (lib/app/ogs-config.c). They are converted to the
- * documents that MongoDB would return, and read by the same code. To add a
- * key, add it to the tables below and to the code that reads the documents.
+ * Subscribers in subscriber_file are converted to the documents that MongoDB
+ * would return, and read by the same code. To add a key, add it to the tables
+ * below or in yaml-document.c, and to the code that reads the documents.
  */
 
 static OGS_LIST(subscriber_list);
 
-typedef enum {
-    FIELD_STRING,
-    FIELD_BCD,          /* String of 1 to max decimal digits */
-    FIELD_HEX,          /* String of exactly max hexadecimal digits */
-    FIELD_IPV4,
-    FIELD_IPV6,
-    FIELD_IPV4_PREFIX,  /* Such as 10.45.33.0/24 */
-    FIELD_IPV6_PREFIX,
-    FIELD_INT32,        /* min to max */
-    FIELD_INT64,        /* min to max */
-    FIELD_BOOL,
-    FIELD_OBJECT,       /* Mapping with the fields in child */
-} field_type_e;
-
-/*
- * A key in subscriber_file. YAML has no types, but the code that reads the
- * documents expects the types used in MongoDB. This table gives the type of
- * each key, and lets us reject what that code would silently ignore.
- */
-typedef struct field_s {
-    const char *key;
-    const char *stored_key;         /* Key in the document, if not the same */
-    field_type_e type;
-    uint64_t min;
-    uint64_t max;
-    int max_num_of_item;            /* 0 if the value is not a list */
-    bool required;                  /* If a list, at least 1 entry */
-    bool choice;                    /* Exactly one of the keys with this */
-    const char *default_value;      /* If the key is not in the file */
-    const struct field_s *child;
-} field_t;
-
-static const field_t bitrate_fields[] = {
-    { .key = OGS_VALUE_STRING, .type = FIELD_INT32, .min = 1,
-        .max = INT32_MAX, .required = true },
-    { .key = OGS_UNIT_STRING, .type = FIELD_INT32, .max = 4,
-        .required = true },
+static const ogs_dbi_field_t ip_fields[] = {
+    { .key = OGS_IPV4_STRING, .type = OGS_DBI_FIELD_IPV4 },
+    { .key = OGS_IPV6_STRING, .type = OGS_DBI_FIELD_IPV6 },
     { .key = NULL },
 };
 
-/* AMBR, MBR and GBR */
-static const field_t bitrate_pair_fields[] = {
-    { .key = OGS_DOWNLINK_STRING, .type = FIELD_OBJECT,
-        .child = bitrate_fields, .required = true },
-    { .key = OGS_UPLINK_STRING, .type = FIELD_OBJECT,
-        .child = bitrate_fields, .required = true },
-    { .key = NULL },
-};
-
-static const field_t arp_fields[] = {
-    { .key = OGS_PRIORITY_LEVEL_STRING, .type = FIELD_INT32, .min = 1,
-        .max = 15, .required = true },
-    { .key = OGS_PRE_EMPTION_CAPABILITY_STRING, .type = FIELD_INT32,
-        .min = OGS_5GC_PRE_EMPTION_DISABLED,
-        .max = OGS_5GC_PRE_EMPTION_ENABLED, .required = true },
-    { .key = OGS_PRE_EMPTION_VULNERABILITY_STRING, .type = FIELD_INT32,
-        .min = OGS_5GC_PRE_EMPTION_DISABLED,
-        .max = OGS_5GC_PRE_EMPTION_ENABLED, .required = true },
-    { .key = NULL },
-};
-
-static const field_t session_qos_fields[] = {
-    { .key = OGS_INDEX_STRING, .type = FIELD_INT32, .min = 1,
-        .max = UINT8_MAX, .required = true },
-    { .key = OGS_ARP_STRING, .type = FIELD_OBJECT, .child = arp_fields,
-        .required = true },
-    { .key = NULL },
-};
-
-static const field_t pcc_rule_qos_fields[] = {
-    { .key = OGS_INDEX_STRING, .type = FIELD_INT32, .min = 1,
-        .max = UINT8_MAX, .required = true },
-    { .key = OGS_ARP_STRING, .type = FIELD_OBJECT, .child = arp_fields,
-        .required = true },
-    { .key = OGS_MBR_STRING, .type = FIELD_OBJECT,
-        .child = bitrate_pair_fields },
-    { .key = OGS_GBR_STRING, .type = FIELD_OBJECT,
-        .child = bitrate_pair_fields },
-    { .key = NULL },
-};
-
-static const field_t flow_fields[] = {
-    { .key = OGS_DIRECTION_STRING, .type = FIELD_INT32,
-        .min = OGS_FLOW_DOWNLINK_ONLY, .max = OGS_FLOW_BIDIRECTIONAL,
-        .required = true },
-    { .key = OGS_DESCRIPTION_STRING, .type = FIELD_STRING, .required = true },
-    { .key = NULL },
-};
-
-static const field_t pcc_rule_fields[] = {
-    { .key = OGS_QOS_STRING, .type = FIELD_OBJECT,
-        .child = pcc_rule_qos_fields, .required = true },
-    { .key = OGS_FLOW_STRING, .type = FIELD_OBJECT, .child = flow_fields,
-        .max_num_of_item = OGS_MAX_NUM_OF_FLOW_IN_PCC_RULE },
-    { .key = NULL },
-};
-
-static const field_t ip_fields[] = {
-    { .key = OGS_IPV4_STRING, .type = FIELD_IPV4 },
-    { .key = OGS_IPV6_STRING, .type = FIELD_IPV6 },
-    { .key = NULL },
-};
-
-static const field_t session_fields[] = {
-    { .key = OGS_NAME_STRING, .type = FIELD_STRING, .required = true },
-    { .key = OGS_TYPE_STRING, .type = FIELD_INT32, .min = 1,
+static const ogs_dbi_field_t session_fields[] = {
+    { .key = OGS_NAME_STRING, .type = OGS_DBI_FIELD_STRING, .required = true },
+    { .key = OGS_TYPE_STRING, .type = OGS_DBI_FIELD_INT32, .min = 1,
         .max = OGS_PDU_SESSION_TYPE_IPV4V6, .required = true },
-    { .key = OGS_AMBR_STRING, .type = FIELD_OBJECT,
-        .child = bitrate_pair_fields, .required = true },
-    { .key = OGS_QOS_STRING, .type = FIELD_OBJECT,
-        .child = session_qos_fields, .required = true },
-    { .key = OGS_PCC_RULE_STRING, .type = FIELD_OBJECT,
-        .child = pcc_rule_fields, .max_num_of_item = OGS_MAX_NUM_OF_PCC_RULE },
-    { .key = OGS_UE_STRING, .type = FIELD_OBJECT, .child = ip_fields },
-    { .key = OGS_SMF_STRING, .type = FIELD_OBJECT, .child = ip_fields },
-    { .key = OGS_IPV4_FRAMED_ROUTES_STRING, .type = FIELD_IPV4_PREFIX,
+    { .key = OGS_AMBR_STRING, .type = OGS_DBI_FIELD_OBJECT,
+        .child = ogs_dbi_ambr_fields, .required = true },
+    { .key = OGS_QOS_STRING, .type = OGS_DBI_FIELD_OBJECT,
+        .child = ogs_dbi_session_qos_fields, .required = true },
+    { .key = OGS_PCC_RULE_STRING, .type = OGS_DBI_FIELD_OBJECT,
+        .child = ogs_dbi_pcc_rule_fields,
+        .max_num_of_item = OGS_MAX_NUM_OF_PCC_RULE },
+    { .key = OGS_UE_STRING, .type = OGS_DBI_FIELD_OBJECT, .child = ip_fields },
+    { .key = OGS_SMF_STRING, .type = OGS_DBI_FIELD_OBJECT, .child = ip_fields },
+    { .key = OGS_IPV4_FRAMED_ROUTES_STRING, .type = OGS_DBI_FIELD_IPV4_PREFIX,
         .max_num_of_item = OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI },
-    { .key = OGS_IPV6_FRAMED_ROUTES_STRING, .type = FIELD_IPV6_PREFIX,
+    { .key = OGS_IPV6_FRAMED_ROUTES_STRING, .type = OGS_DBI_FIELD_IPV6_PREFIX,
         .max_num_of_item = OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI },
-    { .key = OGS_LBO_ROAMING_ALLOWED_STRING, .type = FIELD_BOOL },
+    { .key = OGS_LBO_ROAMING_ALLOWED_STRING, .type = OGS_DBI_FIELD_BOOL },
     { .key = NULL },
 };
 
-static const field_t slice_fields[] = {
-    { .key = OGS_SST_STRING, .type = FIELD_INT32, .max = UINT8_MAX,
+static const ogs_dbi_field_t slice_fields[] = {
+    { .key = OGS_SST_STRING, .type = OGS_DBI_FIELD_INT32, .max = UINT8_MAX,
         .required = true },
-    { .key = OGS_SD_STRING, .type = FIELD_HEX, .max = 6 },
-    { .key = OGS_DEFAULT_INDICATOR_STRING, .type = FIELD_BOOL },
-    { .key = OGS_SESSION_STRING, .type = FIELD_OBJECT,
+    { .key = OGS_SD_STRING, .type = OGS_DBI_FIELD_HEX, .max = 6 },
+    { .key = OGS_DEFAULT_INDICATOR_STRING, .type = OGS_DBI_FIELD_BOOL },
+    { .key = OGS_SESSION_STRING, .type = OGS_DBI_FIELD_OBJECT,
         .child = session_fields, .max_num_of_item = OGS_MAX_NUM_OF_SESS,
         .required = true },
     { .key = NULL },
 };
 
-static const field_t security_fields[] = {
-    { .key = OGS_K_STRING, .type = FIELD_HEX, .max = OGS_KEY_LEN * 2,
+static const ogs_dbi_field_t security_fields[] = {
+    { .key = OGS_K_STRING, .type = OGS_DBI_FIELD_HEX, .max = OGS_KEY_LEN * 2,
         .required = true },
-    { .key = OGS_OPC_STRING, .type = FIELD_HEX, .max = OGS_KEY_LEN * 2,
+    { .key = OGS_OPC_STRING, .type = OGS_DBI_FIELD_HEX, .max = OGS_KEY_LEN * 2,
         .choice = true },
-    { .key = OGS_OP_STRING, .type = FIELD_HEX, .max = OGS_KEY_LEN * 2,
+    { .key = OGS_OP_STRING, .type = OGS_DBI_FIELD_HEX, .max = OGS_KEY_LEN * 2,
         .choice = true },
-    { .key = OGS_AMF_STRING, .type = FIELD_HEX, .max = OGS_AMF_LEN * 2,
+    { .key = OGS_AMF_STRING, .type = OGS_DBI_FIELD_HEX, .max = OGS_AMF_LEN * 2,
         .required = true },
     /* Always stored, so that it can be updated in place */
-    { .key = OGS_SQN_STRING, .type = FIELD_INT64, .max = OGS_MAX_SQN,
+    { .key = OGS_SQN_STRING, .type = OGS_DBI_FIELD_INT64, .max = OGS_MAX_SQN,
         .default_value = "0" },
     { .key = NULL },
 };
 
-static const field_t sip_header_fields[] = {
-    { .key = "header", .type = FIELD_STRING, .required = true },
-    { .key = "content", .type = FIELD_STRING },
+static const ogs_dbi_field_t sip_header_fields[] = {
+    { .key = "header", .type = OGS_DBI_FIELD_STRING, .required = true },
+    { .key = "content", .type = OGS_DBI_FIELD_STRING },
     { .key = NULL },
 };
 
-static const field_t sdp_line_fields[] = {
-    { .key = "line", .type = FIELD_STRING, .required = true },
-    { .key = "content", .type = FIELD_STRING },
+static const ogs_dbi_field_t sdp_line_fields[] = {
+    { .key = "line", .type = OGS_DBI_FIELD_STRING, .required = true },
+    { .key = "content", .type = OGS_DBI_FIELD_STRING },
     { .key = NULL },
 };
 
 /* Service Point Trigger, with the values in 3GPP TS 29.228 Annex E */
-static const field_t spt_fields[] = {
-    { .key = "condition_negated", .type = FIELD_INT32, .max = 1 },
-    { .key = "group", .type = FIELD_INT32, .max = INT32_MAX },
-    { .key = "method", .type = FIELD_STRING, .choice = true },
-    { .key = "session_case", .type = FIELD_INT32, .max = 4, .choice = true },
-    { .key = "sip_header", .type = FIELD_OBJECT, .child = sip_header_fields,
+static const ogs_dbi_field_t spt_fields[] = {
+    { .key = "condition_negated", .type = OGS_DBI_FIELD_INT32, .max = 1 },
+    { .key = "group", .type = OGS_DBI_FIELD_INT32, .max = INT32_MAX },
+    { .key = "method", .type = OGS_DBI_FIELD_STRING, .choice = true },
+    { .key = "session_case", .type = OGS_DBI_FIELD_INT32, .max = 4,
         .choice = true },
-    { .key = "sdp_line", .type = FIELD_OBJECT, .child = sdp_line_fields,
-        .choice = true },
-    { .key = "request_uri", .type = FIELD_STRING, .choice = true },
+    { .key = "sip_header", .type = OGS_DBI_FIELD_OBJECT,
+        .child = sip_header_fields, .choice = true },
+    { .key = "sdp_line", .type = OGS_DBI_FIELD_OBJECT,
+        .child = sdp_line_fields, .choice = true },
+    { .key = "request_uri", .type = OGS_DBI_FIELD_STRING, .choice = true },
     { .key = NULL },
 };
 
-static const field_t trigger_point_fields[] = {
-    { .key = "condition_type_cnf", .type = FIELD_INT32, .max = 1,
+static const ogs_dbi_field_t trigger_point_fields[] = {
+    { .key = "condition_type_cnf", .type = OGS_DBI_FIELD_INT32, .max = 1,
         .required = true },
-    { .key = "spt", .type = FIELD_OBJECT, .child = spt_fields,
+    { .key = "spt", .type = OGS_DBI_FIELD_OBJECT, .child = spt_fields,
         .max_num_of_item = OGS_MAX_NUM_OF_SPT, .required = true },
     { .key = NULL },
 };
 
-static const field_t application_server_fields[] = {
-    { .key = "server_name", .type = FIELD_STRING, .required = true },
-    { .key = "default_handling", .type = FIELD_INT32, .max = 1 },
-    { .key = "include_register_request", .type = FIELD_BOOL },
-    { .key = "include_register_response", .type = FIELD_BOOL },
+static const ogs_dbi_field_t application_server_fields[] = {
+    { .key = "server_name", .type = OGS_DBI_FIELD_STRING, .required = true },
+    { .key = "default_handling", .type = OGS_DBI_FIELD_INT32, .max = 1 },
+    { .key = "include_register_request", .type = OGS_DBI_FIELD_BOOL },
+    { .key = "include_register_response", .type = OGS_DBI_FIELD_BOOL },
     { .key = NULL },
 };
 
-static const field_t ifc_fields[] = {
-    { .key = "priority", .type = FIELD_INT32, .max = INT32_MAX,
+static const ogs_dbi_field_t ifc_fields[] = {
+    { .key = "priority", .type = OGS_DBI_FIELD_INT32, .max = INT32_MAX,
         .required = true },
-    { .key = "trigger_point", .type = FIELD_OBJECT,
+    { .key = "trigger_point", .type = OGS_DBI_FIELD_OBJECT,
         .child = trigger_point_fields, .required = true },
-    { .key = "application_server", .type = FIELD_OBJECT,
+    { .key = "application_server", .type = OGS_DBI_FIELD_OBJECT,
         .child = application_server_fields, .required = true },
     { .key = NULL },
 };
 
 /* The default values are the same as in the WebUI */
-static const field_t subscriber_fields[] = {
-    { .key = "supi", .stored_key = OGS_IMSI_STRING, .type = FIELD_BCD,
+static const ogs_dbi_field_t subscriber_fields[] = {
+    { .key = "supi", .stored_key = OGS_IMSI_STRING, .type = OGS_DBI_FIELD_BCD,
         .max = OGS_MAX_IMSI_BCD_LEN, .required = true },
-    { .key = OGS_SECURITY_STRING, .type = FIELD_OBJECT,
+    { .key = OGS_SECURITY_STRING, .type = OGS_DBI_FIELD_OBJECT,
         .child = security_fields, .required = true },
-    { .key = OGS_MSISDN_STRING, .type = FIELD_BCD,
+    { .key = OGS_MSISDN_STRING, .type = OGS_DBI_FIELD_BCD,
         .max = OGS_MAX_MSISDN_BCD_LEN,
         .max_num_of_item = OGS_MAX_NUM_OF_MSISDN },
-    { .key = OGS_AMBR_STRING, .type = FIELD_OBJECT,
-        .child = bitrate_pair_fields, .required = true },
-    { .key = OGS_SLICE_STRING, .type = FIELD_OBJECT, .child = slice_fields,
-        .max_num_of_item = OGS_MAX_NUM_OF_SLICE, .required = true },
-    { .key = "ifc", .type = FIELD_OBJECT, .child = ifc_fields,
+    { .key = OGS_AMBR_STRING, .type = OGS_DBI_FIELD_OBJECT,
+        .child = ogs_dbi_ambr_fields, .required = true },
+    { .key = OGS_SLICE_STRING, .type = OGS_DBI_FIELD_OBJECT,
+        .child = slice_fields, .max_num_of_item = OGS_MAX_NUM_OF_SLICE,
+        .required = true },
+    { .key = "ifc", .type = OGS_DBI_FIELD_OBJECT, .child = ifc_fields,
         .max_num_of_item = OGS_MAX_NUM_OF_IFC },
-    { .key = OGS_ACCESS_RESTRICTION_DATA_STRING, .type = FIELD_INT32,
+    { .key = OGS_ACCESS_RESTRICTION_DATA_STRING, .type = OGS_DBI_FIELD_INT32,
         .max = INT32_MAX, .default_value = "32" },
-    { .key = OGS_SUBSCRIBER_STATUS_STRING, .type = FIELD_INT32,
+    { .key = OGS_SUBSCRIBER_STATUS_STRING, .type = OGS_DBI_FIELD_INT32,
         .max = INT32_MAX, .default_value = "0" },
-    { .key = OGS_OPERATOR_DETERMINED_BARRING_STRING, .type = FIELD_INT32,
+    { .key = OGS_OPERATOR_DETERMINED_BARRING_STRING,
+        .type = OGS_DBI_FIELD_INT32, .max = INT32_MAX, .default_value = "0" },
+    { .key = OGS_NETWORK_ACCESS_MODE_STRING, .type = OGS_DBI_FIELD_INT32,
         .max = INT32_MAX, .default_value = "0" },
-    { .key = OGS_NETWORK_ACCESS_MODE_STRING, .type = FIELD_INT32,
-        .max = INT32_MAX, .default_value = "0" },
-    { .key = OGS_SUBSCRIBED_RAU_TAU_TIMER_STRING, .type = FIELD_INT32,
+    { .key = OGS_SUBSCRIBED_RAU_TAU_TIMER_STRING, .type = OGS_DBI_FIELD_INT32,
         .max = INT32_MAX, .default_value = "12" },
     { .key = NULL },
 };
 
-static bool hex_is_valid(const char *value, size_t len)
-{
-    ogs_assert(value);
-
-    return strlen(value) == len &&
-        strspn(value, "0123456789abcdefABCDEF") == len;
-}
-
-static bool ip_is_valid(const char *value, int family)
-{
-    uint8_t addr[OGS_IPV6_LEN];
-
-    ogs_assert(value);
-
-    /* ogs_ipsubnet() would accept a short IPv4 address such as 10.45 */
-    return inet_pton(family, value, addr) == 1;
-}
-
-/* An address, a slash, and the number of bits */
-static bool ip_prefix_is_valid(const char *value, int family)
-{
-    char addr[OGS_ADDRSTRLEN];
-    const char *slash = NULL;
-    uint64_t bits;
-
-    ogs_assert(value);
-
-    slash = strchr(value, '/');
-    if (!slash || (size_t)(slash - value) >= sizeof(addr))
-        return false;
-
-    ogs_cpystrn(addr, value, slash - value + 1);
-
-    return ip_is_valid(addr, family) &&
-        ogs_uint64_from_string_decimal(&bits, slash + 1) &&
-        bits <= (family == AF_INET ? 32 : 128);
-}
-
-static bool bool_from_string(bool *result, const char *value)
-{
-    ogs_assert(result);
-    ogs_assert(value);
-
-    if (!strcmp(value, "true") || !strcmp(value, "yes")) {
-        *result = true;
-        return true;
-    }
-    if (!strcmp(value, "false") || !strcmp(value, "no")) {
-        *result = false;
-        return true;
-    }
-
-    return false;
-}
-
-/* Check a scalar value and append it with the type of the field. Do not log
- * the value, because it can be a secret key. */
-static int append_scalar(bson_t *bson,
-        const field_t *field, const char *stored_key, const char *value)
-{
-    bool valid = false, appended = false;
-    uint64_t number = 0;
-    bool boolean = false;
-
-    ogs_assert(bson);
-    ogs_assert(field);
-    ogs_assert(stored_key);
-    ogs_assert(value);
-
-    switch (field->type) {
-    case FIELD_STRING:
-        valid = value[0] != 0;
-        break;
-    case FIELD_BCD:
-        valid = ogs_bcd_string_is_valid(value, field->max);
-        break;
-    case FIELD_HEX:
-        valid = hex_is_valid(value, field->max);
-        break;
-    case FIELD_IPV4:
-        valid = ip_is_valid(value, AF_INET);
-        break;
-    case FIELD_IPV6:
-        valid = ip_is_valid(value, AF_INET6);
-        break;
-    case FIELD_IPV4_PREFIX:
-        valid = ip_prefix_is_valid(value, AF_INET);
-        break;
-    case FIELD_IPV6_PREFIX:
-        valid = ip_prefix_is_valid(value, AF_INET6);
-        break;
-    case FIELD_INT32:
-    case FIELD_INT64:
-        valid = ogs_uint64_from_string_decimal(&number, value) &&
-            number >= field->min && number <= field->max;
-        break;
-    case FIELD_BOOL:
-        valid = bool_from_string(&boolean, value);
-        break;
-    default:
-        ogs_assert_if_reached();
-    }
-
-    if (!valid) {
-        ogs_error("Invalid value of `%s`", field->key);
-        return OGS_ERROR;
-    }
-
-    switch (field->type) {
-    case FIELD_INT32:
-        appended = BSON_APPEND_INT32(bson, stored_key, (int32_t)number);
-        break;
-    case FIELD_INT64:
-        appended = BSON_APPEND_INT64(bson, stored_key, (int64_t)number);
-        break;
-    case FIELD_BOOL:
-        appended = BSON_APPEND_BOOL(bson, stored_key, boolean);
-        break;
-    default:
-        appended = BSON_APPEND_UTF8(bson, stored_key, value);
-        break;
-    }
-
-    if (!appended) {
-        ogs_error("Cannot store `%s`", field->key);
-        return OGS_ERROR;
-    }
-
-    return OGS_OK;
-}
-
-static int append_object(
-        bson_t *bson, const field_t *fields, ogs_yaml_iter_t *iter);
-
-/* Append the value that parent points to, which is not a list */
-static int append_value(bson_t *bson,
-        const field_t *field, const char *stored_key, ogs_yaml_iter_t *parent)
-{
-    int rv;
-    bson_t child;
-    ogs_yaml_iter_t iter;
-    const char *value = NULL;
-
-    if (field->type != FIELD_OBJECT) {
-        value = ogs_yaml_iter_value(parent);
-        if (!value) {
-            ogs_error("Cannot read `%s`", field->key);
-            return OGS_ERROR;
-        }
-
-        rv = append_scalar(bson, field, stored_key, value);
-        if (rv != OGS_OK)
-            ogs_error("append_scalar() failed for `%s`", field->key);
-        return rv;
-    }
-
-    ogs_yaml_iter_recurse(parent, &iter);
-    if (ogs_yaml_iter_require_type(
-                &iter, field->key, YAML_MAPPING_NODE) != OGS_OK) {
-        ogs_error("Expected a mapping for `%s`", field->key);
-        return OGS_ERROR;
-    }
-
-    if (!BSON_APPEND_DOCUMENT_BEGIN(bson, stored_key, &child)) {
-        ogs_error("Cannot store `%s`", field->key);
-        return OGS_ERROR;
-    }
-
-    rv = append_object(&child, field->child, &iter);
-
-    /* Always end the child, or the parent cannot be destroyed */
-    if (!bson_append_document_end(bson, &child)) {
-        ogs_error("Cannot store the end of `%s`", field->key);
-        return OGS_ERROR;
-    }
-
-    if (rv != OGS_OK)
-        ogs_error("Invalid `%s`", field->key);
-    return rv;
-}
-
-static int append_items(
-        bson_t *array, const field_t *field, ogs_yaml_iter_t *list)
-{
-    int rv;
-    int index = 0;
-    char index_string[16];
-
-    while (ogs_yaml_iter_next(list)) {
-        if (index >= field->max_num_of_item) {
-            ogs_error("Too many entries in `%s`, up to %d",
-                    field->key, field->max_num_of_item);
-            return OGS_ERROR;
-        }
-
-        /* The keys of a BSON array are "0", "1", and so on */
-        ogs_snprintf(index_string, sizeof(index_string), "%d", index);
-
-        rv = append_value(array, field, index_string, list);
-        if (rv != OGS_OK) {
-            ogs_error("Invalid `%s[%d]`", field->key, index);
-            return rv;
-        }
-
-        index++;
-    }
-
-    if (field->required && !index) {
-        ogs_error("At least 1 entry is required in `%s`", field->key);
-        return OGS_ERROR;
-    }
-
-    return OGS_OK;
-}
-
-static int append_list(bson_t *bson,
-        const field_t *field, const char *stored_key, ogs_yaml_iter_t *parent)
-{
-    int rv;
-    bson_t array;
-    ogs_yaml_iter_t list;
-
-    ogs_yaml_iter_recurse(parent, &list);
-    if (ogs_yaml_iter_require_type(
-                &list, field->key, YAML_SEQUENCE_NODE) != OGS_OK) {
-        ogs_error("Expected a list for `%s`", field->key);
-        return OGS_ERROR;
-    }
-
-    if (!BSON_APPEND_ARRAY_BEGIN(bson, stored_key, &array)) {
-        ogs_error("Cannot store `%s`", field->key);
-        return OGS_ERROR;
-    }
-
-    rv = append_items(&array, field, &list);
-
-    /* Always end the array, or the parent cannot be destroyed */
-    if (!bson_append_array_end(bson, &array)) {
-        ogs_error("Cannot store the end of `%s`", field->key);
-        return OGS_ERROR;
-    }
-
-    if (rv != OGS_OK)
-        ogs_error("Invalid `%s`", field->key);
-    return rv;
-}
-
-static const char *stored_key_of(const field_t *field)
-{
-    return field->stored_key ? field->stored_key : field->key;
-}
-
-static int append_object(
-        bson_t *bson, const field_t *fields, ogs_yaml_iter_t *iter)
-{
-    int rv, i;
-    uint32_t found = 0; /* Bit i is set if fields[i] is in the file */
-    bool choice = false;
-
-    while (ogs_yaml_iter_next(iter)) {
-        const field_t *field = NULL;
-        const char *key = ogs_yaml_iter_key(iter);
-
-        if (!key) {
-            ogs_error("Invalid key");
-            return OGS_ERROR;
-        }
-
-        for (i = 0; fields[i].key; i++) {
-            if (!strcmp(fields[i].key, key))
-                break;
-        }
-        field = &fields[i];
-
-        if (!field->key) {
-            ogs_error("Unknown key `%s`", key);
-            return OGS_ERROR;
-        }
-        if (found & (1U << i)) {
-            ogs_error("Duplicate key `%s`", key);
-            return OGS_ERROR;
-        }
-        found |= (1U << i);
-
-        if (field->choice && choice) {
-            ogs_error("`%s` cannot be used with another choice", key);
-            return OGS_ERROR;
-        }
-        if (field->choice)
-            choice = true;
-
-        if (field->max_num_of_item)
-            rv = append_list(bson, field, stored_key_of(field), iter);
-        else
-            rv = append_value(bson, field, stored_key_of(field), iter);
-        if (rv != OGS_OK) {
-            ogs_error("Cannot parse `%s`", key);
-            return rv;
-        }
-    }
-
-    for (i = 0; fields[i].key; i++) {
-        const field_t *field = &fields[i];
-
-        if (found & (1U << i))
-            continue;
-
-        if (field->required) {
-            ogs_error("No `%s`", field->key);
-            return OGS_ERROR;
-        }
-        if (field->choice && !choice) {
-            ogs_error("No `%s` or another choice", field->key);
-            return OGS_ERROR;
-        }
-        if (field->default_value) {
-            rv = append_scalar(bson,
-                    field, stored_key_of(field), field->default_value);
-            if (rv != OGS_OK) {
-                ogs_error("Cannot set the default of `%s`", field->key);
-                return rv;
-            }
-        }
-    }
-
-    return OGS_OK;
-}
 
 /* Check what the table of fields cannot express. The subscriber must be in
  * subscriber_list, because it is read back like at runtime. */
@@ -662,14 +240,15 @@ static int subscriber_add(ogs_yaml_iter_t *iter)
     }
     subscriber->document = bson_new();
 
-    rv = append_object(subscriber->document, subscriber_fields, iter);
+    rv = ogs_dbi_append_yaml_mapping(
+            subscriber->document, subscriber_fields, iter);
     if (rv != OGS_OK) {
-        ogs_error("append_object() failed");
+        ogs_error("ogs_dbi_append_yaml_mapping() failed");
         subscriber_free(subscriber);
         return rv;
     }
 
-    /* append_object() requires supi, so this is always found */
+    /* ogs_dbi_append_yaml_mapping() requires supi, so this is always found */
     ogs_assert(bson_iter_init_find(
                 &imsi_iter, subscriber->document, OGS_IMSI_STRING));
     subscriber->imsi = ogs_strdup(bson_iter_utf8(&imsi_iter, NULL));

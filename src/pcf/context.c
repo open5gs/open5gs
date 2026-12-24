@@ -243,9 +243,9 @@ int pcf_context_parse_config(void)
                         return rv;
                     }
                 } else if (!strcmp(pcf_key, OGS_POLICY_STRING)) {
-                    rv = ogs_app_parse_policy_conf(&pcf_iter);
+                    rv = ogs_dbi_parse_policy_conf(&pcf_iter);
                     if (rv != OGS_OK) {
-                        ogs_error("ogs_app_parse_policy_conf() failed");
+                        ogs_error("ogs_dbi_parse_policy_conf() failed");
                         return rv;
                     }
                 } else
@@ -255,9 +255,9 @@ int pcf_context_parse_config(void)
     }
 
     /* After pcf.yaml, so that anything set in both is an error */
-    rv = ogs_app_parse_policy_file();
+    rv = ogs_dbi_parse_policy_file();
     if (rv != OGS_OK) {
-        ogs_error("ogs_app_parse_policy_file() failed");
+        ogs_error("ogs_dbi_parse_policy_file() failed");
         return rv;
     }
 
