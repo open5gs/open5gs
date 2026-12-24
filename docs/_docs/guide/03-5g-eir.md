@@ -362,8 +362,8 @@ the equipment of the test UEs is already in `configs/equipment.yaml`.
 This makes the EIR-enabled sample and roaming examples usable by ordinary
 tests without changing the AMF policy between runs. Those runs now exercise
 registration with an accepted EIR record; they are no longer EIR-disabled
-baseline runs. Other test defaults, including `vonr.yaml` and `slice.yaml`,
-remain unchanged.
+baseline runs. The other test defaults, including `vonr.yaml` and `slice.yaml`,
+do not enable EIR.
 
 The test binary uses the usual ABTS positional test names; no mode or policy
 environment variable is needed. Meson selects the following groups:

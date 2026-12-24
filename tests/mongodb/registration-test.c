@@ -250,14 +250,24 @@ static void reset_func(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
     /* Receive Registration reject */
+    test_ue->registration_reject_cause = 0;
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            OGS_NAS_5GS_REGISTRATION_REJECT, test_ue->gmm_message_type);
+    /* The UDR answers 404 because the subscriber is not found */
+    ABTS_INT_EQUAL(tc,
+            OGS_5GMM_CAUSE_5GS_SERVICES_NOT_ALLOWED,
+            test_ue->registration_reject_cause);
 
     /* Receive UEContextReleaseCommand */
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            NGAP_ProcedureCode_id_UEContextRelease,
+            test_ue->ngap_procedure_code);
 
     /* Send ErrorIndication */
     sendbuf = ogs_ngap_build_error_indication(
@@ -287,7 +297,10 @@ static void reset_func(abts_case *tc, void *data)
     /* Receive NGResetAcknowledge */
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
-    ogs_pkbuf_free(recvbuf);
+    testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            NGAP_ProcedureCode_id_NGReset,
+            test_ue->ngap_procedure_code);
 
     ogs_msleep(300);
 

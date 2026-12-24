@@ -6,27 +6,6 @@ jobs:
     name: Build and Test on MacOS Latest
     runs-on: macos-latest
     steps:
-    - name: Install and start MongoDB
-      run: |
-          brew tap mongodb/brew
-          brew trust mongodb/brew
-          brew install mongodb/brew/mongodb-community@8.0
-          brew services start mongodb/brew/mongodb-community@8.0
-          for attempt in {1..30}; do
-              if mongosh --quiet \
-                  'mongodb://127.0.0.1:27017/?serverSelectionTimeoutMS=1000' \
-                  --eval 'quit(db.adminCommand({ping: 1}).ok === 1 ? 0 : 1)' \
-                  >/dev/null 2>&1; then
-                  exit 0
-              fi
-              sleep 1
-          done
-          echo "::error::MongoDB did not become ready"
-          mongo_log="$(brew --prefix)/var/log/mongodb/mongo.log"
-          if [ -f "$mongo_log" ]; then
-              tail -n 100 "$mongo_log"
-          fi
-          exit 1
     - name: Configure loopback addresses for tests
       run: |
           sudo ifconfig lo0 alias 127.0.0.2 netmask 255.255.255.255
@@ -69,17 +48,37 @@ jobs:
         CC: gcc
     - name : Build Open5GS
       run: ninja -C build
-    - name: Test Open5GS
-      run: sudo meson test -C build -v -t 3
+    # MongoDB is not running yet, so a test that needs it fails here unless it
+    # is in the suite `mongodb`.
+    - name: Test Open5GS without MongoDB
+      run: sudo meson test -C build -v -t 3 --no-suite mongodb
+    - name: Install and start MongoDB
+      run: |
+          brew tap mongodb/brew
+          brew trust mongodb/brew
+          brew install mongodb/brew/mongodb-community@8.0
+          brew services start mongodb/brew/mongodb-community@8.0
+          for attempt in {1..30}; do
+              if mongosh --quiet \
+                  'mongodb://127.0.0.1:27017/?serverSelectionTimeoutMS=1000' \
+                  --eval 'quit(db.adminCommand({ping: 1}).ok === 1 ? 0 : 1)' \
+                  >/dev/null 2>&1; then
+                  exit 0
+              fi
+              sleep 1
+          done
+          echo "::error::MongoDB did not become ready"
+          mongo_log="$(brew --prefix)/var/log/mongodb/mongo.log"
+          if [ -f "$mongo_log" ]; then
+              tail -n 100 "$mongo_log"
+          fi
+          exit 1
+    - name: Test Open5GS with MongoDB
+      run: sudo meson test -C build -v -t 3 --suite mongodb
 
   ubuntu-latest:
     name: Build and Test on Ubuntu Latest
     runs-on: ubuntu-latest
-    services:
-      mongodb:
-        image: mongo
-        ports:
-          - 27017:27017
     steps:
     - name: Create the TUN device with the interface name `ogstun`.
       run: |
@@ -99,5 +98,24 @@ jobs:
         CC: gcc
     - name : Build Open5GS
       run: ninja -C build
-    - name: Test Open5GS
-      run: meson test -C build -v -t 3
+    # MongoDB is not running yet, so a test that needs it fails here unless it
+    # is in the suite `mongodb`.
+    - name: Test Open5GS without MongoDB
+      run: meson test -C build -v -t 3 --no-suite mongodb
+    - name: Start MongoDB
+      run: |
+          docker run --detach --name mongodb --publish 27017:27017 mongo
+          for attempt in {1..30}; do
+              if docker exec mongodb mongosh --quiet \
+                  'mongodb://127.0.0.1:27017/?serverSelectionTimeoutMS=1000' \
+                  --eval 'quit(db.adminCommand({ping: 1}).ok === 1 ? 0 : 1)' \
+                  >/dev/null 2>&1; then
+                  exit 0
+              fi
+              sleep 1
+          done
+          echo "::error::MongoDB did not become ready"
+          docker logs --tail 100 mongodb
+          exit 1
+    - name: Test Open5GS with MongoDB
+      run: meson test -C build -v -t 3 --suite mongodb
