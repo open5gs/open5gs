@@ -888,69 +888,112 @@ void amf_sbi_send_deactivate_stale_user_plane(ran_ue_t *ran_ue)
     }
 }
 
-static void amf_sbi_release_ran_ue_on_gnb_remove(
-        amf_ue_t *amf_ue, ran_ue_t *ran_ue)
+/*
+ * Release one NG connection that the gNB no longer has: the association
+ * was lost, the gNB reset it, or the gNB reported an error on it.
+ *
+ * The RAN UE is removed without waiting for the SMF. Whatever the SMF
+ * answers, this connection cannot be used again, and the gNB may reuse its
+ * NGAP IDs. The answer is only logged (AMF_UPDATE_SM_CONTEXT_STALE_USER_PLANE).
+ *
+ * The AMF UE is never removed here: a deregistration may still be waiting
+ * for the SMF or the UDM. 'ran_ue' is freed when this function returns.
+ */
+void amf_local_release_ran_ue(ran_ue_t *ran_ue, int group, int cause)
 {
-    ogs_assert(amf_ue);
+    amf_ue_t *amf_ue = NULL;
+
     ogs_assert(ran_ue);
+
+    amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
+
+    /*
+     * [Issue #1928] A held NG context has no AMF UE. Deactivate only
+     * the sessions the UE did not take to its new NG connection.
+     */
+    if (!amf_ue) {
+        ogs_warn("Release NG context without AMF UE "
+                "RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]",
+                (long long)ran_ue->ran_ue_ngap_id,
+                (long long)ran_ue->amf_ue_ngap_id);
+        amf_sbi_send_deactivate_stale_user_plane(ran_ue);
+        ran_ue_remove(ran_ue);
+        return;
+    }
+
+    /*
+     * During an N2 handover, the source and the target share one AMF UE.
+     * If the other one serves the UE, its sessions must stay active.
+     */
+    if (amf_ue->ran_ue_id != ran_ue->id) {
+        source_ue_deassociate_target_ue(ran_ue);
+        ran_ue_remove(ran_ue);
+        return;
+    }
+
+    amf_sbi_send_deactivate_all_sessions(ran_ue, amf_ue,
+            AMF_UPDATE_SM_CONTEXT_STALE_USER_PLANE, group, cause);
 
     amf_ue_deassociate_ran_ue(amf_ue, ran_ue);
     ran_ue_remove(ran_ue);
 
     /*
-     * If the UE has already been registered, keep the AMF UE context
-     * and let the mobile reachable timer handle implicit deregistration.
+     * When AMF release the NAS signalling connection,
+     * ran_ue context is removed by ran_ue_remove() and
+     * amf_ue/ran_ue is de-associated by amf_ue_deassociate().
      *
-     * If the UE is still in registration procedure, there is no valid
-     * registered NAS context to keep. Since no SMF transaction is created
-     * in this path, remove the AMF UE context immediately.
+     * In this case, implicit deregistration is attempted
+     * by the mobile reachable timer according to the standard document,
+     * and amf_ue will be removed by amf_ue_remove().
+     *
+     * TS 24.501
+     * 5.3.7 Handling of the periodic registration update timer and
+     *
+     * Start AMF_TIMER_MOBILE_REACHABLE
+     * mobile reachable timer
+     * The network supervises the periodic registration update procedure
+     * of the UE by means of the mobile reachable timer.
+     * If the UE is not registered for emergency services,
+     * the mobile reachable timer shall be longer than the value of timer
+     * T3512. In this case, by default, the mobile reachable timer is
+     * 4 minutes greater than the value of timer T3512.
+     * The mobile reachable timer shall be reset and started with the
+     * value as indicated above, when the AMF releases the NAS signalling
+     * connection for the UE.
+     *
+     * TODO: If the UE is registered for emergency services, the AMF shall
+     * set the mobile reachable timer with a value equal to timer T3512.
      */
-    if (OGS_FSM_CHECK(&amf_ue->sm, gmm_state_registered)) {
-        ogs_timer_start(amf_ue->mobile_reachable.timer,
-                ogs_time_from_sec(amf_self()->time.t3512.value + 240));
-    } else {
-        amf_ue_remove(amf_ue);
-    }
+    ogs_timer_start(amf_ue->mobile_reachable.timer,
+            ogs_time_from_sec(amf_self()->time.t3512.value + 240));
 }
 
-void amf_sbi_send_deactivate_all_ue_in_gnb(amf_gnb_t *gnb, int state)
+/*
+ * Release all NG connections of a gNB. gnb->ran_ue_list is empty when this
+ * function returns.
+ */
+void amf_sbi_send_deactivate_all_ue_in_gnb(amf_gnb_t *gnb)
 {
-    amf_ue_t *amf_ue = NULL;
-    ran_ue_t *ran_ue = NULL, *ran_ue_next;
+    ran_ue_t *ran_ue = NULL, *next_ran_ue = NULL;
 
-    ogs_list_for_each_safe(&gnb->ran_ue_list, ran_ue_next, ran_ue) {
-        int old_xact_count = 0, new_xact_count = 0;
+    ogs_assert(gnb);
 
-        amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
+    ogs_list_for_each_safe(&gnb->ran_ue_list, next_ran_ue, ran_ue) {
+        amf_ue_t *amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
+        int old_xact_count = amf_ue ? amf_sess_xact_count(amf_ue) : 0;
 
-        if (amf_ue) {
-            old_xact_count = amf_sess_xact_count(amf_ue);
-
-            amf_sbi_send_deactivate_all_sessions(
-                ran_ue, amf_ue, state, NGAP_Cause_PR_radioNetwork,
+        amf_local_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
                 NGAP_CauseRadioNetwork_failure_in_radio_interface_procedure);
 
-            new_xact_count = amf_sess_xact_count(amf_ue);
-
-            if (old_xact_count == new_xact_count)
-                amf_sbi_release_ran_ue_on_gnb_remove(amf_ue, ran_ue);
-        } else {
-            ogs_warn("amf_sbi_send_deactivate_all_ue_in_gnb()");
-            ogs_warn("    RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld] State[%d]",
-                (long long)ran_ue->ran_ue_ngap_id,
-                (long long)ran_ue->amf_ue_ngap_id,
-                state);
-
-            if (state == AMF_REMOVE_S1_CONTEXT_BY_LO_CONNREFUSED ||
-                state == AMF_REMOVE_S1_CONTEXT_BY_RESET_ALL) {
-                amf_sbi_send_deactivate_stale_user_plane(ran_ue);
-                ran_ue_remove(ran_ue);
-            } else {
-                /* At this point, it does not support other action */
-                ogs_fatal("Invalid state [%d]", state);
-                ogs_assert_if_reached();
-            }
-        }
+        /*
+         * If the UE is still in registration procedure, there is no valid
+         * registered NAS context to keep. Remove the AMF UE unless another
+         * NG connection serves it or a request was just sent to the SMF.
+         */
+        if (amf_ue && CM_IDLE(amf_ue) &&
+            !OGS_FSM_CHECK(&amf_ue->sm, gmm_state_registered) &&
+            amf_sess_xact_count(amf_ue) == old_xact_count)
+            amf_ue_remove(amf_ue);
     }
 }
 

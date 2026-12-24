@@ -941,8 +941,7 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
         gnb = amf_gnb_find_by_addr(addr);
         if (gnb) {
             ogs_info("gNB-N2[%s] connection refused!!!", OGS_ADDR(addr, buf));
-            amf_sbi_send_deactivate_all_ue_in_gnb(
-                    gnb, AMF_REMOVE_S1_CONTEXT_BY_LO_CONNREFUSED);
+            amf_sbi_send_deactivate_all_ue_in_gnb(gnb);
             amf_gnb_remove(gnb);
         } else {
             ogs_warn("gNB-N2[%s] connection refused, Already Removed!",

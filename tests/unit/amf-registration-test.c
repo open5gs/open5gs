@@ -301,7 +301,6 @@ void gmm_state_ue_context_will_remove(ogs_fsm_t *s, amf_event_t *e);
 void gmm_state_exception(ogs_fsm_t *s, amf_event_t *e);
 
 #define amf_nsmf_pdusession_handle_create_sm_context registration_create_context
-#define amf_nsmf_complete_partial_ng_reset registration_complete_partial_ng_reset
 #define amf_nsmf_pdusession_handle_update_sm_context registration_update_context
 #define amf_nsmf_pdusession_handle_release_sm_context registration_release_context
 #undef AMF_NSMF_HANDLER_H
@@ -325,6 +324,7 @@ void gmm_state_exception(ogs_fsm_t *s, amf_event_t *e);
 #define amf_sbi_send_activating_session registration_activate
 #define amf_sbi_send_deactivate_session registration_deactivate
 #define amf_sbi_send_deactivate_all_sessions registration_deactivate_all
+#define amf_local_release_ran_ue registration_local_release
 #define amf_sbi_send_deactivate_all_ue_in_gnb registration_deactivate_gnb
 #define amf_sbi_send_deactivate_stale_user_plane registration_deactivate_stale
 #define amf_sbi_send_release_session registration_real_release_session

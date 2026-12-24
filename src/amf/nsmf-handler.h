@@ -29,7 +29,6 @@ extern "C" {
 int amf_nsmf_pdusession_handle_create_sm_context(
         amf_ue_t *amf_ue, ran_ue_t *ran_ue, amf_sess_t *sess,
         ogs_sbi_message_t *recvmsg);
-void amf_nsmf_complete_partial_ng_reset(amf_ue_t *amf_ue, ran_ue_t *ran_ue);
 int amf_nsmf_pdusession_handle_update_sm_context(
         amf_ue_t *amf_ue, ran_ue_t *ran_ue, amf_sess_t *sess,
         int state, ogs_pool_id_t target_ue_id, ogs_sbi_message_t *recvmsg);

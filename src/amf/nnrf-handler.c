@@ -292,21 +292,6 @@ void amf_nnrf_handle_nf_discover(
                 break;
             }
 
-            if (state == AMF_REMOVE_S1_CONTEXT_BY_RESET_PARTIAL) {
-                /*
-                 * [Issue #5337] No SMF to deactivate the session for a
-                 * partial NG Reset. The gNB has already reset this NG
-                 * connection, so release it locally instead of reporting
-                 * a session failure on it.
-                 */
-                ogs_error("[%s:%d] No SMF found for partial NG Reset [%s]",
-                        amf_ue->supi, sess->psi,
-                        OpenAPI_service_name_ToString(service_name));
-                amf_nsmf_complete_partial_ng_reset(
-                        amf_ue, ran_ue_find_by_id(ran_ue_id));
-                break;
-            }
-
             ogs_warn("[%d:%d] (NF discover) No [%s]", sess->psi, sess->pti,
                         OpenAPI_service_name_ToString(service_name));
 
@@ -472,21 +457,6 @@ void amf_nnrf_handle_failed_amf_discovery(
                     "HANDOVER FAILURE (discovery failed or timed out); "
                     "SMF may keep resources prepared for the target",
                     amf_ue->supi, sess->psi);
-            break;
-        }
-
-        if (state == AMF_REMOVE_S1_CONTEXT_BY_RESET_PARTIAL) {
-            /*
-             * [Issue #5337] No SMF answer to the deactivation for a partial
-             * NG Reset. The gNB has already reset this NG connection, so
-             * release it locally instead of reporting a session failure
-             * on it. The SMF state is unconfirmed.
-             */
-            ogs_error("[%s:%d] No SMF answer to partial NG Reset "
-                    "(discovery failed or timed out)",
-                    amf_ue->supi, sess->psi);
-            amf_nsmf_complete_partial_ng_reset(
-                    amf_ue, ran_ue_find_by_id(ran_ue_id));
             break;
         }
 

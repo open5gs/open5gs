@@ -96,10 +96,6 @@ bool amf_sbi_send_request(
 #define AMF_RELEASE_SM_CONTEXT_REGISTRATION_ACCEPT      33
 #define AMF_RELEASE_SM_CONTEXT_SERVICE_ACCEPT           34
 #define AMF_RELEASE_SM_CONTEXT_AUTHENTICATED_REGISTRATION 35
-#define AMF_REMOVE_S1_CONTEXT_BY_LO_CONNREFUSED         51
-#define AMF_REMOVE_S1_CONTEXT_BY_RESET_ALL              52
-#define AMF_REMOVE_S1_CONTEXT_BY_RESET_PARTIAL          53
-#define AMF_REMOVE_N2_CONTEXT_BY_ERROR_INDICATION       54
 
 /*
  * TS23.502
@@ -134,10 +130,13 @@ void amf_sbi_send_deactivate_session(
         ran_ue_t *ran_ue, amf_sess_t *sess, int state, int group, int cause);
 void amf_sbi_send_deactivate_all_sessions(
         ran_ue_t *ran_ue, amf_ue_t *amf_ue, int state, int group, int cause);
-void amf_sbi_send_deactivate_all_ue_in_gnb(amf_gnb_t *gnb, int state);
 
 /* Clean up after an NG context that was removed while held */
 void amf_sbi_send_deactivate_stale_user_plane(ran_ue_t *ran_ue);
+
+/* Release NG connections that the gNB no longer has */
+void amf_local_release_ran_ue(ran_ue_t *ran_ue, int group, int cause);
+void amf_sbi_send_deactivate_all_ue_in_gnb(amf_gnb_t *gnb);
 
 int amf_sbi_send_release_session(
         ran_ue_t *ran_ue, amf_sess_t *sess, int state, void *data);

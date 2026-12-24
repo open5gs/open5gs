@@ -152,36 +152,6 @@ typedef struct amf_supported_ta_s {
     amf_broadcast_plmn_t bplmn_list[OGS_MAX_NUM_OF_BPLMN];
 } amf_supported_ta_t;
 
-/*
- * [Issue #5337] One pending partial NG Reset (partOfNG_Interface).
- *
- * The NG RESET ACKNOWLEDGE for a partial NG Reset is built when the request
- * is received, but it may only be sent after every listed RAN UE context has
- * been removed (TS 38.413 8.7.4.2.2), which can wait for asynchronous
- * session deactivation towards the SMF. A gNB may send another partial
- * NG Reset in the meantime, so each request keeps its own acknowledgement
- * and is matched to its RAN UE contexts by 'id' (see ran_ue->ng_reset_id).
- */
-/*
- * [Issue #5337] Upper bound of pending partial NG Resets per gNB.
- * Each one keeps an NG RESET ACKNOWLEDGE buffer until its RAN UE contexts
- * are released, so the gNB must not be able to grow the list without limit.
- */
-#define AMF_MAX_NUM_OF_PENDING_NG_RESET 64
-
-/*
- * [Issue #5337] ran_ue->ng_reset_id value of a RAN UE that no pending
- * partial NG Reset has listed. amf_ng_reset_add() never assigns it.
- */
-#define AMF_NG_RESET_ID_NONE 0
-
-typedef struct amf_ng_reset_s {
-    ogs_lnode_t     lnode;
-
-    uint64_t        id;     /* Non-zero, unique within the gNB */
-    ogs_pkbuf_t     *ack;   /* NG RESET ACKNOWLEDGE to be sent */
-} amf_ng_reset_t;
-
 typedef struct amf_gnb_s {
     ogs_lnode_t     lnode;
 
@@ -209,14 +179,6 @@ typedef struct amf_gnb_s {
     amf_supported_ta_t supported_ta_list[OGS_MAX_NUM_OF_SUPPORTED_TA];
 
     OpenAPI_rat_type_e rat_type;
-
-    /*
-     * [Issue #5337] Pending partial NG Resets in arrival order.
-     * A single acknowledgement slot was overwritten by a second partial
-     * NG Reset, so the first request was never acknowledged.
-     */
-    ogs_list_t      ng_reset_list;
-    uint64_t        ng_reset_last_id; /* amf_ng_reset_t ID generator */
 
     /* Earliest monotonic time at which the AMF Configuration Update
      * procedure may be re-initiated towards this gNB. Set from the
@@ -297,15 +259,6 @@ struct ran_ue_s {
 #define RAN_UE_IS_SERVING(__aMF, __rAN) \
     ((__rAN)->id == (__aMF)->ran_ue_id && \
      (__rAN)->ue_ctx_rel_action == NGAP_UE_CTX_REL_INVALID_ACTION)
-
-    /*
-     * [Issue #5337] ID of the pending partial NG Reset (amf_ng_reset_t)
-     * that listed this RAN UE context, or AMF_NG_RESET_ID_NONE.
-     * The pool allocation zeroes it, so a new context starts as NONE.
-     * The acknowledgement of that NG Reset waits until this context
-     * is removed.
-     */
-    uint64_t        ng_reset_id;
 
     struct {
         uint16_t    activated; /* Activated PSI Mask */
@@ -1190,8 +1143,6 @@ int amf_context_nf_info(void);
 amf_gnb_t *amf_gnb_add(ogs_sock_t *sock, ogs_sockaddr_t *addr);
 void amf_gnb_mark_setup_complete(amf_gnb_t *gnb);
 void amf_gnb_remove(amf_gnb_t *gnb);
-amf_ng_reset_t *amf_ng_reset_add(amf_gnb_t *gnb, ogs_pkbuf_t *ack);
-void amf_ng_reset_remove(amf_gnb_t *gnb, amf_ng_reset_t *ng_reset);
 void amf_gnb_remove_all(void);
 amf_gnb_t *amf_gnb_find_by_addr(ogs_sockaddr_t *addr);
 amf_gnb_t *amf_gnb_find_by_gnb_id(uint32_t gnb_id);

@@ -3022,13 +3022,9 @@ void ngap_handle_path_switch_request(
     }
 
     /*
-     * When the NG association of the source gNB is lost,
-     * amf_gnb_remove() frees the gNB at once, but ran_ue stays
-     * until the SMF confirms the user-plane deactivation started by
-     * amf_sbi_send_deactivate_all_ue_in_gnb(). A PathSwitchRequest
-     * arriving in this window refers to an NG context that is being
-     * released, so it is not switched to the target gNB.
-     * ran_ue_switch_to_gnb() also requires the source gNB.
+     * amf_sbi_send_deactivate_all_ue_in_gnb() removes every RAN UE before
+     * its gNB is freed, so this is not expected. Check it anyway, because
+     * ran_ue_switch_to_gnb() requires the source gNB.
      */
     if (!amf_gnb_find_by_id(ran_ue->gnb_id)) {
         ogs_error("[%d] gNB has already been removed : "
@@ -5271,7 +5267,7 @@ void ngap_handle_ng_reset(
         amf_gnb_t *gnb, ogs_ngap_message_t *message)
 {
     char buf[OGS_ADDRSTRLEN];
-    int i, r, old_xact_count = 0, new_xact_count = 0;
+    int i, r;
 
     NGAP_InitiatingMessage_t *initiatingMessage = NULL;
     NGAP_NGReset_t *NGReset = NULL;
@@ -5280,9 +5276,6 @@ void ngap_handle_ng_reset(
     NGAP_Cause_t *Cause = NULL;
     NGAP_ResetType_t *ResetType = NULL;
     NGAP_UE_associatedLogicalNG_connectionList_t *partOfNG_Interface = NULL;
-
-    amf_ng_reset_t *ng_reset = NULL;
-    ogs_pkbuf_t *ngapbuf = NULL;
 
     ogs_assert(gnb);
     ogs_assert(gnb->sctp.sock);
@@ -5337,8 +5330,7 @@ void ngap_handle_ng_reset(
     case NGAP_ResetType_PR_nG_Interface:
         ogs_warn("    NGAP_ResetType_PR_nG_Interface");
 
-        amf_sbi_send_deactivate_all_ue_in_gnb(
-                gnb, AMF_REMOVE_S1_CONTEXT_BY_RESET_ALL);
+        amf_sbi_send_deactivate_all_ue_in_gnb(gnb);
 
     /*
      * TS38.413
@@ -5369,11 +5361,9 @@ void ngap_handle_ng_reset(
      * for new UE-associated logical NG-connections over the NG interface,
      * the AMF shall respond with the NG RESET ACKNOWLEDGE message.
      */
-        if (ogs_list_count(&gnb->ran_ue_list) == 0) {
-            r = ngap_send_ng_reset_ack(gnb, NULL);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-        }
+        r = ngap_send_ng_reset_ack(gnb, NULL);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
 
         break;
 
@@ -5383,46 +5373,11 @@ void ngap_handle_ng_reset(
         partOfNG_Interface = ResetType->choice.partOfNG_Interface;
         ogs_assert(partOfNG_Interface);
 
-        /*
-         * [Issue #5337] Keep a separate acknowledgement for each partial
-         * NG Reset. An earlier partial NG Reset may still be waiting for
-         * session deactivation, and replacing its acknowledgement here
-         * would leave that request without NG RESET ACKNOWLEDGE.
-         *
-         * Reject a new request when too many are already pending, before
-         * releasing any RAN UE context it lists. Earlier requests are kept.
-         */
-        if (ogs_list_count(&gnb->ng_reset_list) >=
-                AMF_MAX_NUM_OF_PENDING_NG_RESET) {
-            ogs_error("Too many pending partial NG Resets [%d] [gNB-ID:%llu]",
-                    ogs_list_count(&gnb->ng_reset_list),
-                    (unsigned long long)gnb->id);
-            return;
-        }
-
-        ngapbuf = ogs_ngap_build_ng_reset_ack(partOfNG_Interface);
-        if (!ngapbuf) {
-            ogs_error("ogs_ngap_build_ng_reset_ack() failed");
-            return;
-        }
-
-        ng_reset = amf_ng_reset_add(gnb, ngapbuf);
-        if (!ng_reset) {
-            ogs_error("amf_ng_reset_add() failed [gNB-ID:%llu]",
-                    (unsigned long long)gnb->id);
-            ogs_pkbuf_free(ngapbuf);
-            return;
-        }
-
         for (i = 0; i < OGS_ASN_LIST_COUNT(partOfNG_Interface); i++) {
             NGAP_UE_associatedLogicalNG_connectionItem_t *item = NULL;
             uint64_t amf_ue_ngap_id;
 
             ran_ue_t *ran_ue = NULL;
-            amf_ue_t *amf_ue = NULL;
-
-            old_xact_count = 0;
-            new_xact_count = 0;
 
             item = (NGAP_UE_associatedLogicalNG_connectionItem_t *)
                         OGS_ASN_LIST_GET(partOfNG_Interface, i);
@@ -5488,67 +5443,17 @@ void ngap_handle_ng_reset(
                 continue;
             }
 
-            /*
-             * [Issue #5337] An earlier partial NG Reset already listed this
-             * RAN UE and its release is in progress. Leave it to that
-             * release: do not send the SMF deactivation again.
-             *
-             * The RAN UE keeps the earlier ID. Because
-             * ngap_send_completed_ng_reset_ack() acknowledges NG Resets in
-             * arrival order, this NG Reset is still not acknowledged before
-             * the RAN UE context is removed.
-             */
-            if (ran_ue->ng_reset_id != AMF_NG_RESET_ID_NONE) {
-                ogs_warn("RAN UE already in partial NG Reset "
-                        "AMF_UE_NGAP_ID[%lld] RAN_UE_NGAP_ID[%lld]",
-                        (long long)ran_ue->amf_ue_ngap_id,
-                        (long long)ran_ue->ran_ue_ngap_id);
-                continue;
-            }
-
-            /* RAN_UE Context where PartOfNG_interface was requested */
-            ran_ue->ng_reset_id = ng_reset->id;
-
-            amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
-            /*
-             * Issues #1928
-             *
-             * By ran_ue_deassociate(amf_ue->ran_ue),
-             * 'ran_ue->amf_ue' could be NULL.
-             *
-             * As such, we should not use the ogs_assert() like the following.
-             * ogs_assert(ran_ue->amf_ue);
-             */
-            if (amf_ue) {
-                old_xact_count = amf_sess_xact_count(amf_ue);
-
-                amf_sbi_send_deactivate_all_sessions(
-                    ran_ue, amf_ue, AMF_REMOVE_S1_CONTEXT_BY_RESET_PARTIAL,
-                    NGAP_Cause_PR_radioNetwork,
+            amf_local_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
                     NGAP_CauseRadioNetwork_failure_in_radio_interface_procedure);
-
-                new_xact_count = amf_sess_xact_count(amf_ue);
-            } else {
-                ogs_warn("UE(amf-ue) context has already been removed");
-                ogs_warn("   AMF_UE_NGAP_ID[%lld] RAN_UE_NGAP_ID[%lld]",
-                            (long long)ran_ue->amf_ue_ngap_id,
-                            (long long)ran_ue->ran_ue_ngap_id);
-            }
-
-            if (old_xact_count == new_xact_count) {
-                amf_sbi_send_deactivate_stale_user_plane(ran_ue);
-                ran_ue_remove(ran_ue);
-            }
         }
 
         /*
-         * Send NG RESET ACKNOWLEDGE now if no listed RAN UE context remains.
-         * Otherwise it is sent when session deactivation of the last one
-         * completes (AMF_REMOVE_S1_CONTEXT_BY_RESET_PARTIAL).
+         * [Issue #5337] Every listed RAN UE is removed now, so each partial
+         * NG Reset is acknowledged at once, with its own list.
          */
-        r = ngap_send_completed_ng_reset_ack(gnb);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        r = ngap_send_ng_reset_ack(gnb, partOfNG_Interface);
+        if (r != OGS_OK)
+            ogs_error("ngap_send_ng_reset_ack() failed [%d]", r);
         break;
     default:
         ogs_warn("Invalid ResetType[%d]", ResetType->present);
@@ -5685,7 +5590,6 @@ void ngap_handle_error_indication(amf_gnb_t *gnb, ogs_ngap_message_t *message)
 
     if (ran_ue) {
         amf_ue_t *amf_ue = NULL;
-        int xact_count = 0;
         NGAP_Cause_PR group = NGAP_Cause_PR_protocol;
         long cause = NGAP_CauseProtocol_unspecified;
 
@@ -5723,29 +5627,11 @@ void ngap_handle_error_indication(amf_gnb_t *gnb, ogs_ngap_message_t *message)
             break;
         }
 
+        /* Keep the NAS timers if another NG connection serves the UE */
         amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
-        if (amf_ue) {
+        if (amf_ue && amf_ue->ran_ue_id == ran_ue->id)
             CLEAR_AMF_UE_ALL_TIMERS(amf_ue);
 
-            xact_count = amf_sess_xact_count(amf_ue);
-
-            amf_sbi_send_deactivate_all_sessions(
-                    ran_ue, amf_ue,
-                    AMF_REMOVE_N2_CONTEXT_BY_ERROR_INDICATION,
-                    group, cause);
-
-            if (amf_sess_xact_count(amf_ue) == xact_count) {
-                ogs_debug("    SUPI[%s]", amf_ue->supi);
-                amf_ue_deassociate_ran_ue(amf_ue, ran_ue);
-                ran_ue_remove(ran_ue);
-                ogs_timer_start(amf_ue->mobile_reachable.timer,
-                        ogs_time_from_sec(
-                            amf_self()->time.t3512.value + 240));
-            }
-        } else {
-            /* A held NG context: no AMF-UE is associated with it */
-            amf_sbi_send_deactivate_stale_user_plane(ran_ue);
-            ran_ue_remove(ran_ue);
-        }
+        amf_local_release_ran_ue(ran_ue, group, cause);
     }
 }
