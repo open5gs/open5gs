@@ -537,11 +537,24 @@ test_bearer_t *test_bearer_find_by_ue_ebi(test_ue_t *test_ue, uint8_t ebi);
 
 test_bearer_t *test_qos_flow_find_by_qfi(test_sess_t *sess, uint8_t qfi);
 
+/* Open subscriber_file and MongoDB, as they are set in the configuration. The
+ * tests need at least one of them. */
+void test_db_init(void);
+void test_db_final(void);
+
+/*
+ * Make sure that the network functions can find the subscriber. If it is in
+ * subscriber_file, do nothing. They use the file before MongoDB, and read it
+ * only when they start. The subscription in the file must be the same as in
+ * the document. Otherwise, insert the document into MongoDB.
+ *
+ * test_db_remove_ue() does not remove a subscriber in subscriber_file.
+ */
 int test_db_insert_ue(test_ue_t *test_ue, bson_t *doc);
 /* EIR verdict tests manage equipment records independently. */
 int test_db_insert_subscriber(test_ue_t *test_ue, bson_t *doc);
 int test_db_remove_ue(test_ue_t *test_ue);
-/* Call before closing the database, including after an early test failure. */
+/* test_db_final() calls this, including after an early test failure. */
 int test_db_cleanup_eir(void);
 
 bson_t *test_db_new_simple(test_ue_t *test_ue);

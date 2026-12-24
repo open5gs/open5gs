@@ -1746,6 +1746,23 @@ static int test_db_insert_eir_fixture(test_ue_t *test_ue)
     return OGS_OK;
 }
 
+void test_db_init(void)
+{
+    ogs_assert(ogs_config()->subscriber_file || ogs_config()->db_uri);
+
+    ogs_assert(ogs_dbi_subscriber_file_init(
+                ogs_config()->subscriber_file) == OGS_OK);
+    ogs_assert(ogs_dbi_mongodb_init(ogs_config()->db_uri) == OGS_OK);
+}
+
+void test_db_final(void)
+{
+    ogs_assert(test_db_cleanup_eir() == OGS_OK);
+
+    ogs_dbi_mongodb_final();
+    ogs_dbi_subscriber_file_final();
+}
+
 int test_db_insert_subscriber(test_ue_t *test_ue, bson_t *doc)
 {
     mongoc_collection_t *collection = NULL;
@@ -1761,6 +1778,16 @@ int test_db_insert_subscriber(test_ue_t *test_ue, bson_t *doc)
             test_ue->k_string, test_ue->k, sizeof(test_ue->k));
     ogs_hex_from_string(
             test_ue->opc_string, test_ue->opc, sizeof(test_ue->opc));
+
+    if (ogs_dbi_file_subscriber_find(test_ue->supi)) {
+        rv = OGS_OK;
+        goto cleanup;
+    }
+
+    if (!ogs_config()->db_uri) {
+        ogs_error("[%s] Not in subscriber_file, and no db_uri", test_ue->supi);
+        goto cleanup;
+    }
 
     collection = mongoc_client_get_collection(
         ogs_mongoc()->client, ogs_mongoc()->name, "subscribers");
@@ -1819,6 +1846,14 @@ int test_db_remove_ue(test_ue_t *test_ue)
 
     ogs_assert(test_ue);
     rv = test_db_remove_eir_fixture(test_ue);
+
+    if (ogs_dbi_file_subscriber_find(test_ue->supi))
+        return rv;
+
+    if (!ogs_config()->db_uri) {
+        ogs_error("[%s] Not in subscriber_file, and no db_uri", test_ue->supi);
+        return OGS_ERROR;
+    }
 
     collection = mongoc_client_get_collection(
         ogs_mongoc()->client, ogs_mongoc()->name, "subscribers");

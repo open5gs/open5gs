@@ -30,7 +30,8 @@ ogs_pkbuf_t *test_sgsap_location_update_accept(int i)
         "0a01089999073746 000006040509f107 09260e05f49ee88e 66",
 
         "0a01087942120000 000030040527f412 c9580e05f437ab9c c5",
-        "",
+        /* IMSI 999707364000061, and otherwise the same as the first */
+        "0a01089999073746 000016040509f107 09260e05f49ee88e 64",
         "",
 
     };
@@ -40,7 +41,7 @@ ogs_pkbuf_t *test_sgsap_location_update_accept(int i)
         25,
 
         25,
-        0,
+        25,
         0,
     };
     char hexbuf[OGS_HUGE_LEN];

@@ -636,7 +636,7 @@ static void test2_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "3746000006");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "3746000026");
     ogs_assert(test_ue);
 
     test_ue->e_cgi.cell_id = 0x1079baf0;
@@ -809,7 +809,7 @@ static void test3_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "3746000006");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "3746000026");
     ogs_assert(test_ue);
 
     test_ue->e_cgi.cell_id = 0x1079baf0;
@@ -993,8 +993,13 @@ abts_suite *test_auth(abts_suite *suite)
     suite = ADD_SUITE(suite)
 
     abts_run_test(suite, test1_func, NULL);
-    abts_run_test(suite, test2_func, NULL);
-    abts_run_test(suite, test3_func, NULL);
+
+    /* These remove the subscriber while the UE is attached, which is not
+     * possible with subscriber_file. Their subscriber is not in the file. */
+    if (ogs_config()->db_uri) {
+        abts_run_test(suite, test2_func, NULL);
+        abts_run_test(suite, test3_func, NULL);
+    }
 
     return suite;
 }

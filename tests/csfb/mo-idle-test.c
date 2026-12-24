@@ -336,7 +336,7 @@ static void test_issues3072_func(abts_case *tc, void *data)
     mobile_identity_suci.protection_scheme_id = OGS_PROTECTION_SCHEME_NULL;
     mobile_identity_suci.home_network_pki_value = 0;
 
-    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "3746000006");
+    test_ue = test_ue_add_by_suci(&mobile_identity_suci, "3746000016");
     ogs_assert(test_ue);
 
     test_ue->e_cgi.cell_id = 0x19b010;
@@ -473,7 +473,7 @@ static void test_issues3072_func(abts_case *tc, void *data)
     ogs_msleep(100);
 
     /* Send SGsAP-Location-Update-Accept */
-    sendbuf = test_sgsap_location_update_accept(0);
+    sendbuf = test_sgsap_location_update_accept(4);
     ABTS_PTR_NOTNULL(tc, sendbuf);
     rv = testvlr_sgsap_send(sgsap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);

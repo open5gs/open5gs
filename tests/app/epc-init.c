@@ -105,15 +105,12 @@ void test_epc_init(void)
 
     ogs_sctp_init(ogs_config()->usrsctp.udp_port);
 
-    /* The tests add their subscribers to MongoDB */
-    ogs_assert(ogs_config()->db_uri);
-    ogs_assert(ogs_dbi_mongodb_init(ogs_config()->db_uri) == OGS_OK);
+    test_db_init();
 }
 
 void test_epc_final(void)
 {
-    ogs_assert(test_db_cleanup_eir() == OGS_OK);
-    ogs_dbi_mongodb_final();
+    test_db_final();
     ogs_sctp_final();
 
     test_context_final();

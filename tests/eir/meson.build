@@ -16,11 +16,11 @@ testapp_eir_exe = executable('eir',
 
 integration_tests += [
     ['eir-4g', testapp_eir_exe, ['attach-test'],
-        ['eir', 'epc'], test_app_runtime],
+        ['eir', 'epc', 'mongodb'], test_app_runtime],
     ['eir-5g', testapp_eir_exe, ['dbi-test', 'service-test', 'registration-test'],
-        ['eir', '5gc'], test_app_runtime],
+        ['eir', '5gc', 'mongodb'], test_app_runtime],
     ['eir-s13', testapp_eir_exe, ['epc-guti-test'],
-        ['eir', 'epc'], test_app_runtime],
+        ['eir', 'epc', 'mongodb'], test_app_runtime],
     ['eir-n5g', testapp_eir_exe, ['amf-guti-test'],
-        ['eir', '5gc'], test_app_runtime],
+        ['eir', '5gc', 'mongodb'], test_app_runtime],
 ]
