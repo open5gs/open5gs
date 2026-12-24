@@ -486,7 +486,7 @@ int pcrf_context_parse_config(void)
         }
     }
 
-    /* After pcrf.yaml, so that a policy found in both is an error */
+    /* After pcrf.yaml, so that anything set in both is an error */
     rv = ogs_app_parse_policy_file();
     if (rv != OGS_OK) {
         ogs_error("ogs_app_parse_policy_file() failed");

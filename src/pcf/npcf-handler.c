@@ -23,53 +23,46 @@
 
 /*
  * 5QI candidates for a media component, most preferred first: the
- * configured qosReference profile, or the example derivation from the
- * media type in TS 29.513 clause 7.3.3. The PCC rule is taken from the
- * first candidate the subscriber has a rule for.
- * CONTROL keeps 5QI 5, the default flow used for IMS signalling.
+ * qosReference profile, or the candidates for the media type. The PCC rule
+ * is taken from the first candidate the subscriber has a rule for.
  * Returns the number of candidates, or 0 with *err_out set.
  */
-#define PCF_MAX_NUM_OF_QOS_CANDIDATE 2
 static int pcf_qos_candidates_from_media(
         const char *qos_reference,
         OpenAPI_media_type_e media_type,
         uint8_t *qos_index,
         const char **err_out)
 {
-    int i;
+    const ogs_app_qos_profile_t *qos_profile = NULL;
 
     ogs_assert(qos_index);
     ogs_assert(err_out);
     *err_out = NULL;
 
     if (qos_reference) {
-        for (i = 0; i < pcf_self()->num_of_qos_profile; i++) {
-            if (!strcmp(pcf_self()->qos_profile[i].reference,
-                        qos_reference)) {
-                qos_index[0] = pcf_self()->qos_profile[i].qos_index;
-                return 1;
-            }
+        qos_profile = ogs_app_qos_profile_find_by_reference(qos_reference);
+        if (!qos_profile) {
+            *err_out = "Unknown qosReference - check qos_profiles config";
+            return 0;
         }
 
-        *err_out = "Unknown qosReference - check PCF qos_profiles config";
-        return 0;
+        qos_index[0] = qos_profile->qos_index;
+        return 1;
     }
 
     switch (media_type) {
     case OpenAPI_media_type_AUDIO:
-        qos_index[0] = OGS_QOS_INDEX_1;
-        return 1;
+        return ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_AUDIO, qos_index);
     case OpenAPI_media_type_VIDEO:
-        qos_index[0] = OGS_QOS_INDEX_2;
-        return 1;
+        return ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_VIDEO, qos_index);
     case OpenAPI_media_type_CONTROL:
-        qos_index[0] = OGS_QOS_INDEX_5;
-        return 1;
+        return ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_CONTROL, qos_index);
     case OpenAPI_media_type_APPLICATION:
-        /* 5QI 1 or 2; 2 first, as on Rx (TS 29.213 Table 6.3.1 NOTE 6) */
-        qos_index[0] = OGS_QOS_INDEX_2;
-        qos_index[1] = OGS_QOS_INDEX_1;
-        return 2;
+        return ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_APPLICATION, qos_index);
     case OpenAPI_media_type_NULL:
         *err_out = "Media-Type is Required";
         return 0;
@@ -1111,7 +1104,7 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
         ogs_pcc_rule_t *pcc_rule = NULL;
         ogs_pcc_rule_t *db_pcc_rule = NULL;
         uint8_t qos_index = 0;
-        uint8_t qos_candidate[PCF_MAX_NUM_OF_QOS_CANDIDATE];
+        uint8_t qos_candidate[OGS_APP_MAX_NUM_OF_QOS_CANDIDATE];
         int num_of_qos_candidate = 0;
         ogs_media_component_t *media_component = &ims_data.media_component[i];
         const char *reference = qos_reference[i];
@@ -1143,9 +1136,9 @@ bool pcf_npcf_policyauthorization_handle_create(pcf_sess_t *sess,
             (media_component->media_type == OpenAPI_media_type_CONTROL)) {
             /*
              * Check for default bearer for IMS signalling
-             * QCI 5 and ARP 1
+             * 5QI for CONTROL (5 unless configured) and ARP 1
              */
-            if (session_data.session.qos.index != OGS_QOS_INDEX_5 ||
+            if (session_data.session.qos.index != qos_index ||
                 session_data.session.qos.arp.priority_level != 1) {
                 strerror = ogs_msprintf("[%s:%d] CHECK WEBUI : "
                     "Even the Default Bearer(QCI:%d,ARP:%d) "
@@ -1636,7 +1629,7 @@ bool pcf_npcf_policyauthorization_handle_update(
         ogs_pcc_rule_t *pcc_rule = NULL;
         ogs_pcc_rule_t *db_pcc_rule = NULL;
         uint8_t qos_index = 0;
-        uint8_t qos_candidate[PCF_MAX_NUM_OF_QOS_CANDIDATE];
+        uint8_t qos_candidate[OGS_APP_MAX_NUM_OF_QOS_CANDIDATE];
         int num_of_qos_candidate = 0;
         ogs_media_component_t *media_component = &ims_data.media_component[i];
         const char *reference = qos_reference[i];
@@ -1668,9 +1661,9 @@ bool pcf_npcf_policyauthorization_handle_update(
             (media_component->media_type == OpenAPI_media_type_CONTROL)) {
             /*
              * Check for default bearer for IMS signalling
-             * QCI 5 and ARP 1
+             * 5QI for CONTROL (5 unless configured) and ARP 1
              */
-            if (session_data.session.qos.index != OGS_QOS_INDEX_5 ||
+            if (session_data.session.qos.index != qos_index ||
                 session_data.session.qos.arp.priority_level != 1) {
                 strerror = ogs_msprintf("[%s:%d] CHECK WEBUI : "
                     "Even the Default Bearer(QCI:%d,ARP:%d) "

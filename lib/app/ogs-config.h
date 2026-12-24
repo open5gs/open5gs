@@ -102,6 +102,22 @@ typedef struct ogs_global_conf_s {
 
 } ogs_app_global_conf_t;
 
+/* The media types in qos_profiles. Rx and N5 have their own values. */
+typedef enum {
+    OGS_APP_MEDIA_TYPE_NONE = 0,
+    OGS_APP_MEDIA_TYPE_AUDIO,
+    OGS_APP_MEDIA_TYPE_VIDEO,
+    OGS_APP_MEDIA_TYPE_CONTROL,
+    OGS_APP_MEDIA_TYPE_APPLICATION,
+} ogs_app_media_type_e;
+
+/* One entry of qos_profiles, with a reference, a media_type, or both */
+typedef struct ogs_app_qos_profile_s {
+    char *reference;                    /* qosReference on N5, or NULL */
+    ogs_app_media_type_e media_type;    /* or OGS_APP_MEDIA_TYPE_NONE */
+    uint8_t qos_index;                  /* 5QI in the PCF, QCI in the PCRF */
+} ogs_app_qos_profile_t;
+
 typedef struct ogs_local_conf_s {
     struct {
         struct {
@@ -150,6 +166,10 @@ typedef struct ogs_local_conf_s {
     int num_of_serving_plmn_id;
 
     ogs_list_t policy_list;
+
+#define OGS_APP_MAX_NUM_OF_QOS_PROFILE 64
+    ogs_app_qos_profile_t qos_profile[OGS_APP_MAX_NUM_OF_QOS_PROFILE];
+    int num_of_qos_profile;
 
 } ogs_app_local_conf_t;
 
@@ -241,14 +261,31 @@ int ogs_app_parse_supi_range_conf(
  * slices. The policies are added to ogs_local_conf()->policy_list. */
 int ogs_app_parse_policy_conf(ogs_yaml_iter_t *parent);
 
+/* Parse a list of QoS profiles into ogs_local_conf()->qos_profile. An entry
+ * that is incomplete, invalid or repeated is ignored with a warning. */
+int ogs_app_parse_qos_profiles_conf(ogs_yaml_iter_t *parent);
+
 /*
- * Parse the policies in policy_file, for the PCF and PCRF. Do nothing if
- * policy_file is not configured.
+ * Parse the policies and QoS profiles in policy_file, for the PCF and PCRF.
+ * Do nothing if policy_file is not configured.
  *
  * Call this after the NF has parsed its own configuration. If that already
- * has policies, return OGS_ERROR instead of mixing the two.
+ * has the same section, return OGS_ERROR instead of mixing the two.
  */
 int ogs_app_parse_policy_file(void);
+
+/* Return NULL if no profile has this reference */
+const ogs_app_qos_profile_t *ogs_app_qos_profile_find_by_reference(
+        const char *reference);
+
+/*
+ * Store the 5QI/QCI candidates for a media type in qos_index, most preferred
+ * first, and return how many there are. A profile with this media_type gives
+ * the only candidate. Otherwise, use the default mapping.
+ */
+#define OGS_APP_MAX_NUM_OF_QOS_CANDIDATE 2
+int ogs_app_qos_candidates_from_media_type(
+        ogs_app_media_type_e media_type, uint8_t *qos_index);
 
 int ogs_app_check_policy_conf(void);
 int ogs_app_parse_session_conf(

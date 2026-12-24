@@ -28,6 +28,8 @@ static OGS_POOL(session_conf_pool, ogs_app_session_conf_t);
 
 static int initialized = 0;
 
+static void qos_profile_remove_all(void);
+
 int ogs_app_config_init(void)
 {
     ogs_assert(initialized == 0);
@@ -50,6 +52,7 @@ void ogs_app_config_final(void)
     ogs_assert(initialized == 1);
 
     ogs_app_policy_conf_remove_all();
+    qos_profile_remove_all();
 
     ogs_pool_final(&policy_conf_pool);
     ogs_pool_final(&slice_conf_pool);
@@ -1995,6 +1998,223 @@ int ogs_app_parse_policy_conf(ogs_yaml_iter_t *parent)
     return OGS_OK;
 }
 
+static void qos_profile_remove_all(void)
+{
+    int i;
+
+    for (i = 0; i < local_conf.num_of_qos_profile; i++) {
+        if (local_conf.qos_profile[i].reference)
+            ogs_free(local_conf.qos_profile[i].reference);
+    }
+
+    memset(local_conf.qos_profile, 0, sizeof(local_conf.qos_profile));
+    local_conf.num_of_qos_profile = 0;
+}
+
+static ogs_app_media_type_e media_type_from_string(const char *string)
+{
+    ogs_assert(string);
+
+    if (!strcmp(string, "audio"))
+        return OGS_APP_MEDIA_TYPE_AUDIO;
+    if (!strcmp(string, "video"))
+        return OGS_APP_MEDIA_TYPE_VIDEO;
+    if (!strcmp(string, "control"))
+        return OGS_APP_MEDIA_TYPE_CONTROL;
+    if (!strcmp(string, "application"))
+        return OGS_APP_MEDIA_TYPE_APPLICATION;
+
+    return OGS_APP_MEDIA_TYPE_NONE;
+}
+
+const ogs_app_qos_profile_t *ogs_app_qos_profile_find_by_reference(
+        const char *reference)
+{
+    int i;
+
+    ogs_assert(reference);
+
+    for (i = 0; i < local_conf.num_of_qos_profile; i++) {
+        if (local_conf.qos_profile[i].reference &&
+            !strcmp(local_conf.qos_profile[i].reference, reference))
+            return &local_conf.qos_profile[i];
+    }
+
+    return NULL;
+}
+
+static const ogs_app_qos_profile_t *qos_profile_find_by_media_type(
+        ogs_app_media_type_e media_type)
+{
+    int i;
+
+    ogs_assert(media_type != OGS_APP_MEDIA_TYPE_NONE);
+
+    for (i = 0; i < local_conf.num_of_qos_profile; i++) {
+        if (local_conf.qos_profile[i].media_type == media_type)
+            return &local_conf.qos_profile[i];
+    }
+
+    return NULL;
+}
+
+int ogs_app_qos_candidates_from_media_type(
+        ogs_app_media_type_e media_type, uint8_t *qos_index)
+{
+    const ogs_app_qos_profile_t *qos_profile = NULL;
+
+    ogs_assert(qos_index);
+
+    qos_profile = qos_profile_find_by_media_type(media_type);
+    if (qos_profile) {
+        qos_index[0] = qos_profile->qos_index;
+        return 1;
+    }
+
+    /*
+     * The example derivation in TS 29.213 Table 6.3.1 for the QCI and
+     * TS 29.513 clause 7.3.3 for the 5QI. CONTROL keeps 5, the default
+     * bearer or flow used for IMS signalling.
+     */
+    switch (media_type) {
+    case OGS_APP_MEDIA_TYPE_AUDIO:
+        qos_index[0] = OGS_QOS_INDEX_1;
+        return 1;
+    case OGS_APP_MEDIA_TYPE_VIDEO:
+        qos_index[0] = OGS_QOS_INDEX_2;
+        return 1;
+    case OGS_APP_MEDIA_TYPE_CONTROL:
+        qos_index[0] = OGS_QOS_INDEX_5;
+        return 1;
+    case OGS_APP_MEDIA_TYPE_APPLICATION:
+        /* 1 or 2; 2 when the SSD is unknown (TS 29.213 NOTE 6) */
+        qos_index[0] = OGS_QOS_INDEX_2;
+        qos_index[1] = OGS_QOS_INDEX_1;
+        return 2;
+    default:
+        /* The callers pass only the media types above */
+        ogs_assert_if_reached();
+        return 0;
+    }
+}
+
+int ogs_app_parse_qos_profiles_conf(ogs_yaml_iter_t *parent)
+{
+    ogs_yaml_iter_t profile_array, profile_iter;
+
+    ogs_assert(parent);
+
+    ogs_yaml_iter_recurse(parent, &profile_array);
+    do {
+        const char *reference = NULL;
+        const char *media_type_string = NULL;
+        const char *qos_index_string = NULL;
+        const char *name = NULL; /* Identifies the entry in the logs */
+        ogs_app_media_type_e media_type = OGS_APP_MEDIA_TYPE_NONE;
+        ogs_app_qos_profile_t *qos_profile = NULL;
+        char *end = NULL;
+        long qos_index = 0;
+
+        OGS_YAML_ARRAY_NEXT(&profile_array, &profile_iter);
+        while (ogs_yaml_iter_next(&profile_iter)) {
+            const char *profile_key = ogs_yaml_iter_key(&profile_iter);
+            if (!profile_key) {
+                ogs_error("Invalid key in qos_profiles");
+                return OGS_ERROR;
+            }
+
+            if (!strcmp(profile_key, "reference")) {
+                reference = ogs_yaml_iter_value(&profile_iter);
+                if (!reference) {
+                    ogs_error("Cannot read qos_profiles.reference");
+                    return OGS_ERROR;
+                }
+            } else if (!strcmp(profile_key, "media_type")) {
+                media_type_string = ogs_yaml_iter_value(&profile_iter);
+                if (!media_type_string) {
+                    ogs_error("Cannot read qos_profiles.media_type");
+                    return OGS_ERROR;
+                }
+            } else if (!strcmp(profile_key, "qos_index")) {
+                qos_index_string = ogs_yaml_iter_value(&profile_iter);
+                if (!qos_index_string) {
+                    ogs_error("Cannot read qos_profiles.qos_index");
+                    return OGS_ERROR;
+                }
+            } else {
+                ogs_warn("unknown qos_profiles key `%s`", profile_key);
+            }
+        }
+
+        /* A key without a value is read as an empty string */
+        if (reference && !reference[0])
+            reference = NULL;
+
+        if (!reference && !media_type_string) {
+            ogs_warn("Ignore qos_profiles entry "
+                    "without reference or media_type");
+            goto next;
+        }
+        name = reference ? reference : media_type_string;
+
+        if (media_type_string) {
+            media_type = media_type_from_string(media_type_string);
+            if (media_type == OGS_APP_MEDIA_TYPE_NONE) {
+                ogs_warn("Ignore qos_profiles[%s] invalid media_type [%s]",
+                        name, media_type_string);
+                goto next;
+            }
+        }
+
+        if (!qos_index_string || !qos_index_string[0]) {
+            ogs_warn("Ignore qos_profiles[%s] without qos_index", name);
+            goto next;
+        }
+
+        qos_index = strtol(qos_index_string, &end, 10);
+        if (*end || qos_index <= 0 || qos_index > UINT8_MAX) {
+            ogs_warn("Ignore qos_profiles[%s] invalid qos_index [%s]",
+                    name, qos_index_string);
+            goto next;
+        }
+
+        if (reference && ogs_app_qos_profile_find_by_reference(reference)) {
+            ogs_warn("Ignore duplicate qos_profiles reference [%s]", reference);
+            goto next;
+        }
+
+        if (media_type != OGS_APP_MEDIA_TYPE_NONE &&
+            qos_profile_find_by_media_type(media_type)) {
+            ogs_warn("Ignore qos_profiles[%s] duplicate media_type [%s]",
+                    name, media_type_string);
+            goto next;
+        }
+
+        if (local_conf.num_of_qos_profile >= OGS_APP_MAX_NUM_OF_QOS_PROFILE) {
+            ogs_warn("Ignore qos_profiles[%s] beyond max [%d]",
+                    name, OGS_APP_MAX_NUM_OF_QOS_PROFILE);
+            goto next;
+        }
+
+        qos_profile = &local_conf.qos_profile[local_conf.num_of_qos_profile];
+        if (reference) {
+            qos_profile->reference = ogs_strdup(reference);
+            if (!qos_profile->reference) {
+                ogs_error("No memory for qos_profiles[%s]", reference);
+                return OGS_ERROR;
+            }
+        }
+        qos_profile->media_type = media_type;
+        qos_profile->qos_index = (uint8_t)qos_index;
+        local_conf.num_of_qos_profile++;
+
+next:
+        ;
+    } while (ogs_yaml_iter_type(&profile_array) == YAML_SEQUENCE_NODE);
+
+    return OGS_OK;
+}
+
 int ogs_app_parse_policy_file(void)
 {
     int rv;
@@ -2024,9 +2244,19 @@ int ogs_app_parse_policy_file(void)
                         ogs_app()->policy_file);
                 return rv;
             }
-        } else {
-            ogs_warn("`%s` in '%s' is not supported yet",
-                    root_key, ogs_app()->policy_file);
+        } else if (!strcmp(root_key, "qos_profiles")) {
+            if (local_conf.num_of_qos_profile) {
+                ogs_error("qos_profiles are configured in both '%s' and '%s'",
+                        ogs_app()->file, ogs_app()->policy_file);
+                return OGS_ERROR;
+            }
+
+            rv = ogs_app_parse_qos_profiles_conf(&root_iter);
+            if (rv != OGS_OK) {
+                ogs_error("Cannot parse qos_profiles in '%s'",
+                        ogs_app()->policy_file);
+                return rv;
+            }
         }
     }
 

@@ -30,7 +30,6 @@ static OGS_POOL(pcf_app_pool, pcf_app_t);
 
 static int context_initialized = 0;
 
-static void pcf_qos_profile_clear(void);
 static void clear_ipv4addr(pcf_sess_t *sess);
 static void clear_ipv6prefix(pcf_sess_t *sess);
 
@@ -71,8 +70,6 @@ void pcf_context_final(void)
     pcf_ue_am_remove_all();
     pcf_ue_sm_remove_all();
 
-    pcf_qos_profile_clear();
-
     ogs_assert(self.supi_am_hash);
     ogs_hash_destroy(self.supi_am_hash);
     ogs_assert(self.supi_sm_hash);
@@ -95,120 +92,14 @@ pcf_context_t *pcf_self(void)
     return &self;
 }
 
-static void pcf_qos_profile_clear(void)
-{
-    int i;
-
-    for (i = 0; i < self.num_of_qos_profile; i++)
-        ogs_free(self.qos_profile[i].reference);
-
-    memset(self.qos_profile, 0, sizeof(self.qos_profile));
-    self.num_of_qos_profile = 0;
-}
-
 static int pcf_context_prepare(void)
 {
-    pcf_qos_profile_clear();
     memset(self.arp_priority_level, 0, sizeof(self.arp_priority_level));
     return OGS_OK;
 }
 
 static int pcf_context_validation(void)
 {
-    return OGS_OK;
-}
-
-static bool pcf_qos_profile_reference_exists(const char *reference)
-{
-    int i;
-
-    ogs_assert(reference);
-
-    for (i = 0; i < self.num_of_qos_profile; i++) {
-        if (!strcmp(self.qos_profile[i].reference, reference))
-            return true;
-    }
-
-    return false;
-}
-
-static int parse_qos_profiles_conf(ogs_yaml_iter_t *parent)
-{
-    ogs_yaml_iter_t profile_array, profile_iter;
-
-    ogs_assert(parent);
-
-    ogs_yaml_iter_recurse(parent, &profile_array);
-    do {
-        const char *reference = NULL;
-        const char *qos_index_string = NULL;
-        char *end = NULL;
-        long qos_index = 0;
-
-        OGS_YAML_ARRAY_NEXT(&profile_array, &profile_iter);
-        while (ogs_yaml_iter_next(&profile_iter)) {
-            const char *profile_key = ogs_yaml_iter_key(&profile_iter);
-            if (!profile_key) {
-                ogs_error("Invalid key in pcf.qos_profiles");
-                return OGS_ERROR;
-            }
-
-            if (!strcmp(profile_key, "reference")) {
-                reference = ogs_yaml_iter_value(&profile_iter);
-                if (!reference) {
-                    ogs_error("Cannot read pcf.qos_profiles.reference");
-                    return OGS_ERROR;
-                }
-            } else if (!strcmp(profile_key, "qos_index")) {
-                qos_index_string = ogs_yaml_iter_value(&profile_iter);
-                if (!qos_index_string) {
-                    ogs_error("Cannot read pcf.qos_profiles.qos_index");
-                    return OGS_ERROR;
-                }
-            } else {
-                ogs_warn("unknown qos_profiles key `%s`", profile_key);
-            }
-        }
-
-        if (!reference || !reference[0]) {
-            ogs_warn("Ignore qos_profiles entry without reference");
-            goto next;
-        }
-
-        if (!qos_index_string || !qos_index_string[0]) {
-            ogs_warn("Ignore qos_profiles[%s] without qos_index", reference);
-            goto next;
-        }
-
-        qos_index = strtol(qos_index_string, &end, 10);
-        if (*end || qos_index <= 0 || qos_index > UINT8_MAX) {
-            ogs_warn("Ignore qos_profiles[%s] invalid qos_index [%s]",
-                    reference, qos_index_string);
-            goto next;
-        }
-
-        if (pcf_qos_profile_reference_exists(reference)) {
-            ogs_warn("Ignore duplicate qos_profiles reference [%s]", reference);
-            goto next;
-        }
-
-        if (self.num_of_qos_profile >= OGS_PCF_MAX_NUM_OF_QOS_PROFILE) {
-            ogs_warn("Ignore qos_profiles[%s] beyond max [%d]",
-                    reference, OGS_PCF_MAX_NUM_OF_QOS_PROFILE);
-            goto next;
-        }
-
-        self.qos_profile[self.num_of_qos_profile].reference =
-            ogs_strdup(reference);
-        ogs_assert(self.qos_profile[self.num_of_qos_profile].reference);
-        self.qos_profile[self.num_of_qos_profile].qos_index =
-            (uint8_t)qos_index;
-        self.num_of_qos_profile++;
-
-next:
-        ;
-    } while (ogs_yaml_iter_type(&profile_array) == YAML_SEQUENCE_NODE);
-
     return OGS_OK;
 }
 
@@ -339,9 +230,9 @@ int pcf_context_parse_config(void)
                 } else if (!strcmp(pcf_key, "metrics")) {
                     /* handle config in metrics library */
                 } else if (!strcmp(pcf_key, "qos_profiles")) {
-                    rv = parse_qos_profiles_conf(&pcf_iter);
+                    rv = ogs_app_parse_qos_profiles_conf(&pcf_iter);
                     if (rv != OGS_OK) {
-                        ogs_error("parse_qos_profiles_conf() failed");
+                        ogs_error("ogs_app_parse_qos_profiles_conf() failed");
                         return rv;
                     }
                 } else if (!strcmp(pcf_key, "reservation_priorities")) {
@@ -363,7 +254,7 @@ int pcf_context_parse_config(void)
         }
     }
 
-    /* After pcf.yaml, so that a policy found in both is an error */
+    /* After pcf.yaml, so that anything set in both is an error */
     rv = ogs_app_parse_policy_file();
     if (rv != OGS_OK) {
         ogs_error("ogs_app_parse_policy_file() failed");

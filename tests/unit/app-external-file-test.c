@@ -361,6 +361,96 @@ static void policy_conflict_test(abts_case *tc, void *data)
     app_stop(OGS_OK);
 }
 
+/* Without qos_profiles, each media type has a default mapping */
+static void default_qos_candidates_test(abts_case *tc, void *data)
+{
+    uint8_t qos_index[OGS_APP_MAX_NUM_OF_QOS_CANDIDATE];
+
+    if (!start_with_policy_file(tc, "policy: []\n", true))
+        return;
+
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_app_parse_policy_file());
+
+    ABTS_INT_EQUAL(tc, 1, ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_AUDIO, qos_index));
+    ABTS_INT_EQUAL(tc, 1, qos_index[0]);
+    ABTS_INT_EQUAL(tc, 1, ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_VIDEO, qos_index));
+    ABTS_INT_EQUAL(tc, 2, qos_index[0]);
+    ABTS_INT_EQUAL(tc, 1, ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_CONTROL, qos_index));
+    ABTS_INT_EQUAL(tc, 5, qos_index[0]);
+    ABTS_INT_EQUAL(tc, 2, ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_APPLICATION, qos_index));
+    ABTS_INT_EQUAL(tc, 2, qos_index[0]);
+    ABTS_INT_EQUAL(tc, 1, qos_index[1]);
+
+    app_stop(OGS_OK);
+}
+
+static void qos_profiles_test(abts_case *tc, void *data)
+{
+    static const char *content =
+        "policy: []\n"
+        "qos_profiles:\n"
+        "  - { reference: voice, media_type: audio, qos_index: 65 }\n"
+        "  - { reference: data, qos_index: 9 }\n"
+        "  - { media_type: application, qos_index: 69 }\n"
+        /* Each of these entries is ignored */
+        "  - { qos_index: 3 }\n"
+        "  - { reference: unknown, media_type: text, qos_index: 3 }\n"
+        "  - { reference: missing }\n"
+        "  - { reference: range, qos_index: 256 }\n"
+        "  - { reference: data, qos_index: 3 }\n"
+        "  - { reference: repeated, media_type: audio, qos_index: 3 }\n";
+    const ogs_app_qos_profile_t *qos_profile = NULL;
+    uint8_t qos_index[OGS_APP_MAX_NUM_OF_QOS_CANDIDATE];
+
+    if (!start_with_policy_file(tc, content, true))
+        return;
+
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_app_parse_policy_file());
+    ABTS_INT_EQUAL(tc, 3, ogs_local_conf()->num_of_qos_profile);
+
+    qos_profile = ogs_app_qos_profile_find_by_reference("voice");
+    ABTS_TRUE(tc, qos_profile && qos_profile->qos_index == 65);
+    qos_profile = ogs_app_qos_profile_find_by_reference("data");
+    ABTS_TRUE(tc, qos_profile && qos_profile->qos_index == 9);
+    ABTS_TRUE(tc, !ogs_app_qos_profile_find_by_reference("repeated"));
+
+    /* A profile replaces the default, including both for APPLICATION */
+    ABTS_INT_EQUAL(tc, 1, ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_AUDIO, qos_index));
+    ABTS_INT_EQUAL(tc, 65, qos_index[0]);
+    ABTS_INT_EQUAL(tc, 1, ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_APPLICATION, qos_index));
+    ABTS_INT_EQUAL(tc, 69, qos_index[0]);
+
+    /* A media type without a profile keeps its default */
+    ABTS_INT_EQUAL(tc, 1, ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_VIDEO, qos_index));
+    ABTS_INT_EQUAL(tc, 2, qos_index[0]);
+
+    app_stop(OGS_OK);
+}
+
+/* An NF that already has qos_profiles of its own must reject the ones in
+ * policy_file. Reading the file twice gives the same state. */
+static void qos_profiles_conflict_test(abts_case *tc, void *data)
+{
+    if (!start_with_policy_file(tc,
+                "policy: []\n"
+                "qos_profiles:\n"
+                "  - { reference: data, qos_index: 9 }\n", false))
+        return;
+
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_app_parse_policy_file());
+    ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_app_parse_policy_file());
+    ABTS_INT_EQUAL(tc, 1, ogs_local_conf()->num_of_qos_profile);
+
+    app_stop(OGS_OK);
+}
+
 abts_suite *test_app_external_file(abts_suite *suite)
 {
     static const char *const invalid_paths[] = {
@@ -413,6 +503,10 @@ abts_suite *test_app_external_file(abts_suite *suite)
         abts_run_test(suite,
                 invalid_policy_test, (void *)invalid_policies[i]);
     abts_run_test(suite, policy_conflict_test, NULL);
+
+    abts_run_test(suite, default_qos_candidates_test, NULL);
+    abts_run_test(suite, qos_profiles_test, NULL);
+    abts_run_test(suite, qos_profiles_conflict_test, NULL);
 
     return suite;
 }

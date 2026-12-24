@@ -27,11 +27,21 @@ pcf:
 ################################################################################
 # QoS Profile Mapping (Npcf_PolicyAuthorization / TS 29.514)
 ################################################################################
-# Maps AF-supplied qosReference strings to configured 5QI/QoS index values.
-# Required only when AFs send qosReference in MediaComponent.
-# If absent, the PCF falls back to media-type mapping (AUDIO->1, VIDEO->2,
-# CONTROL->5, APPLICATION->2, or 1 if the subscriber has no 5QI 2 rule).
-# Unknown qosReference values result in 403 Forbidden.
+# Maps what the AF sends in MediaComponent to a 5QI (qos_index).
+#
+#  o reference: used if the AF sends qosReference. Required for each
+#    qosReference; an unknown value results in 403 Forbidden.
+#
+#  o media_type: used if the AF does not send qosReference. One of audio,
+#    video, control or application. If it is not configured, the PCF uses
+#    AUDIO->1, VIDEO->2, CONTROL->5, and APPLICATION->2, or 1 if the
+#    subscriber has no 5QI 2 rule.
+#
+# Use a different qos_index for each media component of one AF session.
+# Components with the same qos_index share one PCC rule, and only the flows
+# and bit rates of the last one are kept.
+#
+# An entry can have both. Do not set qos_profiles both here and in policy_file.
 #
 #  qos_profiles:
 #    - reference: "conversational-voice"
@@ -44,6 +54,8 @@ pcf:
 #      qos_index: 9
 #    - reference: "low-latency"
 #      qos_index: 3
+#    - media_type: video
+#      qos_index: 4
 
 # Maps AF-supplied resPrio (PRIO_1..PRIO_16) in MediaComponent to the ARP
 # priority level (1..15) of the PCC rule. There is no standard mapping;

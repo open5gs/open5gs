@@ -66,31 +66,26 @@ static int encode_pcc_rule_definition(
         struct avp *avp, ogs_pcc_rule_t *pcc_rule, int flow_presence);
 
 /*
- * QCI candidates for an Rx Media-Type, most preferred first, following
- * the example derivation in TS 29.213 Table 6.3.1. The PCC rule is taken
- * from the first candidate the subscriber has a rule for. CONTROL keeps
- * QCI 5, the default bearer used for IMS signalling.
+ * QCI candidates for an Rx Media-Type, most preferred first. The PCC rule
+ * is taken from the first candidate the subscriber has a rule for.
  * Returns the number of candidates, or 0 for a media type not mapped.
  */
-#define MAX_NUM_OF_QOS_CANDIDATE 2
 static int qos_candidates_from_media_type(
         uint32_t media_type, uint8_t *qos_index)
 {
     switch (media_type) {
     case OGS_DIAM_RX_MEDIA_TYPE_AUDIO:
-        qos_index[0] = OGS_QOS_INDEX_1;
-        return 1;
+        return ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_AUDIO, qos_index);
     case OGS_DIAM_RX_MEDIA_TYPE_VIDEO:
-        qos_index[0] = OGS_QOS_INDEX_2;
-        return 1;
+        return ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_VIDEO, qos_index);
     case OGS_DIAM_RX_MEDIA_TYPE_CONTROL:
-        qos_index[0] = OGS_QOS_INDEX_5;
-        return 1;
+        return ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_CONTROL, qos_index);
     case OGS_DIAM_RX_MEDIA_TYPE_APPLICATION:
-        /* QCI 1 or 2; 2 when the SSD is unknown (NOTE 6) */
-        qos_index[0] = OGS_QOS_INDEX_2;
-        qos_index[1] = OGS_QOS_INDEX_1;
-        return 2;
+        return ogs_app_qos_candidates_from_media_type(
+                OGS_APP_MEDIA_TYPE_APPLICATION, qos_index);
     default:
         return 0;
     }
@@ -1244,7 +1239,7 @@ int pcrf_gx_send_rar(
             ogs_pcc_rule_t *pcc_rule = NULL;
             ogs_pcc_rule_t *db_pcc_rule = NULL;
             uint8_t qos_index = 0;
-            uint8_t qos_candidate[MAX_NUM_OF_QOS_CANDIDATE];
+            uint8_t qos_candidate[OGS_APP_MAX_NUM_OF_QOS_CANDIDATE];
             int num_of_qos_candidate = 0, k;
             ogs_media_component_t *media_component =
                 &rx_message->ims_data.media_component[i];
@@ -1281,11 +1276,12 @@ int pcrf_gx_send_rar(
                     == OGS_DIAM_RX_MEDIA_TYPE_CONTROL)) {
                 /*
                  * Check for default bearer for IMS signalling
-                 * QCI 5 and ARP 1 only in case of 3GPP RAT.
+                 * QCI for CONTROL (5 unless configured) and ARP 1
+                 * only in case of 3GPP RAT.
                  */
                 if (sess_data->rat_type != OGS_DIAM_RAT_TYPE_WLAN &&
                     (gx_message.session_data.
-                        session.qos.index != OGS_QOS_INDEX_5 ||
+                        session.qos.index != qos_index ||
                     gx_message.session_data.
                         session.qos.arp.priority_level != 1)) {
                     ogs_error("CHECK WEBUI : Even the Default "
@@ -1389,6 +1385,15 @@ int pcrf_gx_send_rar(
                 pcc_rule->qos.gbr.downlink = db_pcc_rule->qos.gbr.downlink;
             if (pcc_rule->qos.gbr.uplink == 0)
                 pcc_rule->qos.gbr.uplink = db_pcc_rule->qos.gbr.uplink;
+
+            /*
+             * A non-GBR QCI has no guaranteed bitrate, but the requested
+             * bandwidth was copied to it above. Clear it, as the PCF does.
+             */
+            if (ogs_qos_index_is_non_gbr(pcc_rule->qos.index)) {
+                pcc_rule->qos.gbr.downlink = 0;
+                pcc_rule->qos.gbr.uplink = 0;
+            }
 
             if (charging_rule == 0) {
                 ret = fd_msg_avp_new(
