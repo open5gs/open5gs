@@ -187,41 +187,5 @@ void ogs_dbi_final(void)
         mongoc_collection_destroy(self.collection.eir);
     }
 
-#if MONGOC_CHECK_VERSION(1, 9, 0)
-    if (self.stream) {
-        mongoc_change_stream_destroy(self.stream);
-    }
-#endif
-
     ogs_mongoc_final();
-}
-
-int ogs_dbi_collection_watch_init(void)
-{
-#if MONGOC_CHECK_VERSION(1, 9, 0)
-    bson_t empty = BSON_INITIALIZER;    
-    const bson_t *err_doc;
-    bson_error_t error;
-    bson_t *options = BCON_NEW("fullDocument", "updateLookup");
-   
-    ogs_mongoc()->stream = mongoc_collection_watch(self.collection.subscriber,
-        &empty, options);
-
-    if (mongoc_change_stream_error_document(ogs_mongoc()->stream, &error,
-            &err_doc)) {
-        if (!bson_empty (err_doc)) {
-            ogs_error("Change Stream Error.  Enable replica sets to "
-                "enable database updates to be sent to MME.");
-        } else {
-            ogs_error("Client Error: %s\n", error.message);
-        }
-        return OGS_ERROR;
-    } else {
-        ogs_info("Change Streams are Enabled.");
-    }
-
-    return OGS_OK;
-# else
-    return OGS_ERROR;
-#endif
 }

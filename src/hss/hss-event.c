@@ -68,11 +68,6 @@ const char *hss_event_get_name(hss_event_t *e)
     case OGS_FSM_EXIT_SIG:
         return OGS_FSM_NAME_EXIT_SIG;
 
-    case HSS_EVENT_DBI_POLL_TIMER:
-        return "HSS_EVENT_DBI_POLL_TIMER";
-    case HSS_EVENT_DBI_MESSAGE:
-        return "HSS_EVENT_DBI_MESSAGE";
-
     default:
        break;
     }

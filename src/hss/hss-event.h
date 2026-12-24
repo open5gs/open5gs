@@ -29,19 +29,11 @@ extern "C" {
 typedef enum {
     HSS_EVT_BASE = OGS_MAX_NUM_OF_PROTO_EVENT,
 
-    HSS_EVENT_DBI_POLL_TIMER,
-    HSS_EVENT_DBI_MESSAGE,
-
     HSS_EVT_TOP,
 } hss_event_e;
 
 typedef struct hss_event_s {
     int id;
-    int timer_id;
-
-    struct {
-        void *document;
-    } dbi;
 } hss_event_t;
 
 void hss_event_init(void);

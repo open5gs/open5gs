@@ -40,7 +40,6 @@ typedef struct _hss_context_t {
     const char          *diam_conf_path;/* HSS Diameter conf path */
     ogs_diam_config_t   *diam_config;   /* HSS Diameter config */
     const char          *sms_over_ims;  /* SMS over IMS */
-    int                 use_mongodb_change_stream;
 
     ogs_thread_mutex_t  db_lock;
     /* Protects Cx maps, lists, associations and replaceable strings. */
@@ -107,10 +106,6 @@ void hss_cx_associate_msisdn(
 
 /* Returns caller-owned XML; caller must ogs_free() it. */
 char *hss_cx_download_user_data(char *user_name, ogs_ims_data_t *ims_data);
-
-int hss_db_poll_change_stream(void);
-int hss_handle_change_event(const bson_t *document);
-
 
 #ifdef __cplusplus
 }

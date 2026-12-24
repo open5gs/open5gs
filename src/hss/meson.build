@@ -20,14 +20,12 @@ libhss_sources = files('''
     hss-fd-path.h
     hss-s6a-path.h
     hss-event.h
-    hss-timer.h
     hss-sm.h
     metrics.h
 
     hss-init.c
     hss-context.c
     hss-event.c
-    hss-timer.c
     hss-sm.c
 
     hss-s6a-path.c
