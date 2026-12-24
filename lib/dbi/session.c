@@ -19,7 +19,8 @@
 
 #include "ogs-dbi.h"
 
-int ogs_dbi_session_data(
+/* Find the session in the document of the subscriber */
+static int subscriber_session_data(
         const char *supi, const ogs_s_nssai_t *s_nssai, const char *dnn,
         ogs_session_data_t *session_data)
 {
@@ -133,6 +134,34 @@ done:
 
 out:
     if (document) bson_destroy(document);
+
+    return rv;
+}
+
+int ogs_dbi_session_data(
+        const char *supi, const ogs_plmn_id_t *plmn_id,
+        const ogs_s_nssai_t *s_nssai, const char *dnn,
+        ogs_session_data_t *session_data)
+{
+    int rv;
+
+    ogs_assert(supi);
+    ogs_assert(dnn);
+    ogs_assert(session_data);
+
+    rv = ogs_dbi_policy_session_data(
+            supi, plmn_id, s_nssai, dnn, session_data);
+    if (rv == OGS_NOTFOUND) {
+        /* No policy matches. A subscriber that is not found is only a
+         * warning, as it can be removed while the UE is attached. */
+        rv = subscriber_session_data(supi, s_nssai, dnn, session_data);
+        if (rv != OGS_OK)
+            ogs_warn("[%s] subscriber_session_data() failed", supi);
+    } else if (rv != OGS_OK) {
+        /* The policy replaces the subscription. Do not look further, even if
+         * the policy does not have the slice or the DNN. */
+        ogs_error("[%s] ogs_dbi_policy_session_data() failed", supi);
+    }
 
     return rv;
 }

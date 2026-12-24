@@ -255,11 +255,9 @@ int pcf_instance_get_load(void);
 #define PCF_SESSION_DATA_FLAG_NO_ERROR_LOG 0x01
 
 /*------------------------------------------------------------------
- * pcf_get_session_data - Retrieve session data from policy config or DB.
+ * pcf_get_session_data - Retrieve session data of a subscriber.
  *
- * This function retrieves session data for the given subscriber by
- * first checking for a policy configuration; if none is found, it
- * falls back to querying the database.
+ * See ogs_dbi_session_data() for where the session is looked up.
  *
  * Parameters:
  *   supi         - Subscriber identifier (read-only).

@@ -870,8 +870,7 @@ int pcf_get_session_data(const char *supi,
                          ogs_session_data_t *session_data,
                          int flags)
 {
-    int rv = OGS_OK;
-    ogs_dbi_policy_t *policy = NULL;
+    int rv;
 
     /* Validate input parameters */
     ogs_assert(supi);
@@ -882,33 +881,13 @@ int pcf_get_session_data(const char *supi,
     /* Initialize the session data structure */
     memset(session_data, 0, sizeof(*session_data));
 
-    /* Attempt to locate a policy configuration */
-    policy = ogs_dbi_policy_find(supi, plmn_id);
-    if (policy) {
-        rv = ogs_dbi_policy_session_data(
-                supi, plmn_id, s_nssai, dnn, session_data);
-        if (rv != OGS_OK) {
-            if (!(flags & PCF_SESSION_DATA_FLAG_NO_ERROR_LOG))
-                /* plmn_id is NULL if the SMF did not send servingNetwork */
-                ogs_error("ogs_dbi_policy_session_data() failed - "
-                        "SUPI[%s] SST[%d] SD[0x%x] DNN[%s]",
-                        supi, s_nssai->sst, s_nssai->sd.v, dnn);
-        }
-    } else if (!ogs_config()->db_uri) {
-        /* MongoDB is not initialized without db_uri */
-        rv = OGS_ERROR;
+    /* plmn_id is NULL if the SMF did not send servingNetwork */
+    rv = ogs_dbi_session_data(supi, plmn_id, s_nssai, dnn, session_data);
+    if (rv != OGS_OK) {
         if (!(flags & PCF_SESSION_DATA_FLAG_NO_ERROR_LOG))
-            ogs_error("No policy and no db_uri - "
+            ogs_error("ogs_dbi_session_data() failed - "
                     "SUPI[%s] SST[%d] SD[0x%x] DNN[%s]",
                     supi, s_nssai->sst, s_nssai->sd.v, dnn);
-    } else {
-        rv = ogs_dbi_session_data(supi, s_nssai, dnn, session_data);
-        if (rv != OGS_OK) {
-            if (!(flags & PCF_SESSION_DATA_FLAG_NO_ERROR_LOG))
-                ogs_error("ogs_dbi_session_data() failed - "
-                        "SUPI[%s] SST[%d] SD[0x%x] DNN[%s]",
-                        supi, s_nssai->sst, s_nssai->sd.v, dnn);
-        }
     }
 
     return rv;

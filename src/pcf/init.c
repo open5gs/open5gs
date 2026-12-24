@@ -52,6 +52,20 @@ int pcf_initialize(void)
 
     ogs_metrics_context_open(ogs_metrics_self());
 
+    if (!ogs_dbi_policy_self()->policy_presence &&
+            !ogs_config()->subscriber_file && !ogs_config()->db_uri) {
+        ogs_error("No policies and no subscribers: "
+                "set policy_file, subscriber_file or db_uri in '%s'",
+                ogs_config()->file);
+        return OGS_ERROR;
+    }
+
+    rv = ogs_dbi_subscriber_file_init(ogs_config()->subscriber_file);
+    if (rv != OGS_OK) {
+        ogs_error("ogs_dbi_subscriber_file_init() failed");
+        return rv;
+    }
+
     rv = ogs_dbi_mongodb_init(ogs_config()->db_uri);
     if (rv != OGS_OK) {
         ogs_error("ogs_dbi_mongodb_init() failed");
@@ -82,6 +96,7 @@ void pcf_terminate(void)
     ogs_metrics_context_close(ogs_metrics_self());
 
     ogs_dbi_mongodb_final();
+    ogs_dbi_subscriber_file_final();
 
     pcf_context_final();
     ogs_sbi_context_final();

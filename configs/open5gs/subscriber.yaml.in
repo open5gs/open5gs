@@ -33,20 +33,21 @@ subscriber:
                 pre_emption_capability: 1
 
 ################################################################################
-# Subscriber file for the HSS (EPC) and UDR (5GC)
+# Subscriber file for the HSS and PCRF (EPC), and the UDR and PCF (5GC)
 ################################################################################
 #
-# The HSS and UDR can share this file. Neither reads it by default. To use it,
-# set subscriber_file at the top level of hss.yaml and udr.yaml:
+# These NFs can share this file. None of them reads it by default. To use it,
+# set subscriber_file at the top level of hss.yaml and pcrf.yaml for EPC, and
+# of udr.yaml and pcf.yaml for 5GC:
 #
 #   subscriber_file: @sysconfdir@/open5gs/subscriber.yaml
 #
-# The HSS or UDR does not start if the file is missing or invalid, or if it has
-# an unknown key. Write a single YAML document. Anything after a "---" line is
-# not read.
+# An NF with subscriber_file does not start if the file is missing or invalid,
+# or if it has an unknown key. Write a single YAML document. Anything after a
+# "---" line is not read.
 #
 # The file has the secret keys of the subscribers. Let only the user that runs
-# the HSS and UDR read it.
+# these NFs read it.
 #
 ################################################################################
 # Lookup order
@@ -57,7 +58,10 @@ subscriber:
 #
 # If a subscriber is in both, only this file is used. The WebUI shows and
 # changes only the subscribers in MongoDB. To use this file without MongoDB,
-# remove db_uri from hss.yaml and udr.yaml.
+# remove db_uri from the files of these NFs.
+#
+# The PCF and PCRF look for a policy first. If one matches the subscriber, they
+# take the session from the policy, not from this file. See policy.yaml.
 #
 ################################################################################
 # Values that change at runtime
@@ -130,8 +134,7 @@ subscriber:
 #   flow.description   : IPFilterRule from the network to the UE, for all
 #                        directions. "assigned" is the address of the UE.
 #
-# The HSS and UDR do not use PCC rules. The PCF and PCRF do not read this file
-# yet. They read PCC rules from their policy or from MongoDB.
+# Only the PCF and PCRF use PCC rules.
 #
 ################################################################################
 # ifc: Initial Filter Criteria of IMS (3GPP TS 29.228), up to 20

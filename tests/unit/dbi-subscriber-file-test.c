@@ -34,16 +34,18 @@
     indent "  downlink: { value: 1, unit: 3 }\n" \
     indent "  uplink: { value: 2, unit: 2 }\n"
 
-#define SESSION(name) \
+#define SESSION_WITH_QOS(name, index) \
     "          - name: " name "\n" \
     "            type: 3\n" \
     AMBR("            ") \
     "            qos:\n" \
-    "              index: 9\n" \
+    "              index: " index "\n" \
     "              arp:\n" \
     "                priority_level: 8\n" \
     "                pre_emption_vulnerability: 1\n" \
     "                pre_emption_capability: 1\n"
+
+#define SESSION(name) SESSION_WITH_QOS(name, "9")
 
 #define SLICE \
     "    slice:\n" \
@@ -213,7 +215,8 @@ static void session_data_test(abts_case *tc, void *data)
 
     memset(&session_data, 0, sizeof(session_data));
     ABTS_INT_EQUAL(tc, OGS_OK,
-            ogs_dbi_session_data(supi, &s_nssai, "internet", &session_data));
+            ogs_dbi_session_data(
+                supi, NULL, &s_nssai, "internet", &session_data));
     ABTS_STR_EQUAL(tc, "internet", session_data.session.name);
     ABTS_INT_EQUAL(tc, 9, session_data.session.qos.index);
 
@@ -297,6 +300,108 @@ static void ims_data_test(abts_case *tc, void *data)
     ogs_dbi_subscriber_file_final();
 }
 
+/* Return the 5QI/QCI of the session that is found, or 0 if there is none */
+static int find_qos_index(const char *supi, const ogs_plmn_id_t *plmn_id,
+        const ogs_s_nssai_t *s_nssai, const char *dnn)
+{
+    ogs_session_data_t session_data;
+    int qos_index = 0;
+
+    memset(&session_data, 0, sizeof(session_data));
+    if (ogs_dbi_session_data(
+                supi, plmn_id, s_nssai, dnn, &session_data) == OGS_OK)
+        qos_index = session_data.session.qos.index;
+    OGS_SESSION_DATA_FREE(&session_data);
+
+    return qos_index;
+}
+
+/* A policy is used before subscriber_file. The 5QI/QCI is 9 in the file, 8 in
+ * the policy for one SUPI, and 7 in the policy for one PLMN. */
+static void policy_before_file_test(abts_case *tc, void *data)
+{
+    static const char *policies =
+        "policy:\n"
+        "  - supi_range: 999700000000001-999700000000001\n"
+        "    slice:\n"
+        "      - sst: 1\n"
+        "        default_indicator: true\n"
+        "        session:\n"
+        SESSION_WITH_QOS("internet", "8")
+        "  - plmn_id: { mcc: 001, mnc: 01 }\n"
+        "    slice:\n"
+        "      - sst: 1\n"
+        "        default_indicator: true\n"
+        "        session:\n"
+        SESSION_WITH_QOS("internet", "7");
+    const char *with_policy = "imsi-999700000000001";
+    const char *without_policy = "imsi-999700000000002";
+    ogs_log_level_e level = ogs_log_get_domain_level(__ogs_dbi_domain);
+    yaml_parser_t parser;
+    yaml_document_t document;
+    ogs_yaml_iter_t iter;
+    ogs_plmn_id_t plmn_id;
+    ogs_s_nssai_t s_nssai;
+    ogs_session_data_t session_data;
+    int rv;
+
+    if (load(tc, "subscriber:\n"
+                SUBSCRIBER("999700000000001") SESSION("ims")
+                SUBSCRIBER("999700000000002") SESSION("ims"),
+                OGS_OK) != OGS_OK)
+        return;
+
+    ABTS_TRUE(tc, yaml_parser_initialize(&parser));
+    yaml_parser_set_input_string(&parser,
+            (const unsigned char *)policies, strlen(policies));
+    rv = yaml_parser_load(&parser, &document);
+    yaml_parser_delete(&parser);
+    ABTS_TRUE(tc, rv);
+    if (!rv) {
+        ogs_dbi_subscriber_file_final();
+        return;
+    }
+
+    ogs_dbi_policy_init();
+    ogs_yaml_iter_init(&iter, &document);
+    ABTS_TRUE(tc, ogs_yaml_iter_next(&iter));
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_dbi_parse_policy_conf(&iter));
+    yaml_document_delete(&document);
+
+    memset(&s_nssai, 0, sizeof(s_nssai));
+    s_nssai.sst = 1;
+    s_nssai.sd.v = OGS_S_NSSAI_NO_SD_VALUE;
+
+    /* The PCF has a slice, and the PCRF does not */
+    ABTS_INT_EQUAL(tc, 8,
+            find_qos_index(with_policy, NULL, &s_nssai, "internet"));
+    ABTS_INT_EQUAL(tc, 8, find_qos_index(with_policy, NULL, NULL, "internet"));
+
+    /* No policy matches */
+    memset(&session_data, 0, sizeof(session_data));
+    ABTS_INT_EQUAL(tc, OGS_NOTFOUND, ogs_dbi_policy_session_data(
+                without_policy, NULL, NULL, "internet", &session_data));
+    ABTS_INT_EQUAL(tc, 9,
+            find_qos_index(without_policy, NULL, &s_nssai, "internet"));
+    ABTS_INT_EQUAL(tc, 9,
+            find_qos_index(without_policy, NULL, NULL, "internet"));
+
+    /* The policy for this PLMN matches any SUPI */
+    ogs_plmn_id_build(&plmn_id, 1, 1, 2);
+    ABTS_INT_EQUAL(tc, 7,
+            find_qos_index(without_policy, &plmn_id, &s_nssai, "internet"));
+
+    /* The file has this DNN. It must not be used if the policy does not. */
+    ABTS_INT_EQUAL(tc, 9, find_qos_index(without_policy, NULL, NULL, "ims"));
+    ogs_log_set_domain_level(__ogs_dbi_domain, OGS_LOG_NONE);
+    ABTS_INT_EQUAL(tc, 0, find_qos_index(with_policy, NULL, NULL, "ims"));
+    ABTS_INT_EQUAL(tc, 0, find_qos_index(with_policy, NULL, &s_nssai, "ims"));
+    ogs_log_set_domain_level(__ogs_dbi_domain, level);
+
+    ogs_dbi_policy_final();
+    ogs_dbi_subscriber_file_final();
+}
+
 /* Without db_uri, a subscriber that is not in the file is not found. MongoDB
  * is not initialized, so it must not be used. */
 static void not_found_test(abts_case *tc, void *data)
@@ -319,6 +424,7 @@ static void not_found_test(abts_case *tc, void *data)
         ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_dbi_update_imeisv(supi, imeisv));
         ABTS_INT_EQUAL(tc, OGS_ERROR,
                 ogs_dbi_update_mme(supi, host, realm, false));
+        ABTS_INT_EQUAL(tc, 0, find_qos_index(supi, NULL, NULL, "internet"));
         ogs_log_set_domain_level(__ogs_dbi_domain, level);
     }
 
@@ -511,6 +617,7 @@ abts_suite *test_dbi_subscriber_file(abts_suite *suite)
     abts_run_test(suite, subscriber_data_test, NULL);
     abts_run_test(suite, session_data_test, NULL);
     abts_run_test(suite, ims_data_test, NULL);
+    abts_run_test(suite, policy_before_file_test, NULL);
     abts_run_test(suite, not_found_test, NULL);
     abts_run_test(suite, hidden_document_test, NULL);
     abts_run_test(suite, runtime_update_test, NULL);

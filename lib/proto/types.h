@@ -1028,8 +1028,8 @@ typedef struct ogs_session_data_s {
  * Framed routes are copied here for completeness, but policy.yaml does
  * not carry them: policy entries are matched by supi_range and framed
  * routes are per-subscriber, so there is no sensible place for them in a
- * range profile. As a result framed routes in EPC currently require
- * MongoDB (the PCRF reads them via ogs_dbi_session_data()).
+ * range profile. As a result framed routes in EPC require subscriber_file
+ * or MongoDB (the PCRF reads them via ogs_dbi_session_data()).
  */
 #define OGS_STORE_SESSION_DATA(__dST, __sRC) \
     do { \

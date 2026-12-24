@@ -42,11 +42,12 @@ policy:
 ################################################################################
 #
 #   1. The first policy in this file that matches the subscriber
-#   2. MongoDB, if no policy matches and db_uri is set
+#   2. subscriber_file, if no policy matches and it is set
+#   3. MongoDB, if the subscriber is in neither and db_uri is set
 #
 # Policies are not merged, so put a more specific policy before a broader one.
 # If a policy matches but does not have the slice or the DNN/APN, the session
-# is rejected. MongoDB is not used in this case.
+# is rejected. subscriber_file and MongoDB are not used in this case.
 #
 ################################################################################
 # policy

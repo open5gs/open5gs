@@ -274,6 +274,10 @@ ogs_dbi_policy_t *ogs_dbi_policy_find(
 
     ogs_assert(supi);
 
+    /* Do not log an error for a SUPI that is not decimal without a policy */
+    if (!ogs_list_first(&self.policy_list))
+        return NULL;
+
     supi_type = ogs_id_get_type(supi);
     ogs_assert(supi_type);
     supi_id = ogs_id_get_value(supi);
@@ -343,16 +347,11 @@ int ogs_dbi_policy_session_data(
     ogs_assert(dnn);
     ogs_assert(session_data);
 
+    /* This is not an error. The subscriber can be in subscriber_file or in
+     * MongoDB. */
     policy = ogs_dbi_policy_find(supi, plmn_id);
-    if (!policy) {
-        if (plmn_id)
-            ogs_error("No POLICY [SUPI:%s] [MCC:%03d,MNC:%03d]",
-                    supi, ogs_plmn_id_mcc(plmn_id), ogs_plmn_id_mnc(plmn_id));
-        else
-            ogs_error("No POLICY [SUPI:%s]", supi);
-
-        return OGS_ERROR;
-    }
+    if (!policy)
+        return OGS_NOTFOUND;
 
     if (s_nssai) {
         slice = slice_find_by_s_nssai(policy, s_nssai);

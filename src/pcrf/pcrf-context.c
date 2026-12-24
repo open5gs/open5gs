@@ -405,9 +405,6 @@ int pcrf_db_qos_data(
     int rv, i;
     char *supi = NULL;
 
-    ogs_dbi_policy_t *policy = NULL;
-    ogs_dbi_policy_slice_t *slice = NULL;
-
     ogs_assert(imsi_bcd);
     ogs_assert(apn);
     ogs_assert(session_data);
@@ -419,38 +416,24 @@ int pcrf_db_qos_data(
     supi = ogs_msprintf("%s-%s", OGS_ID_SUPI_TYPE_IMSI, imsi_bcd);
     ogs_assert(supi);
 
-    policy = ogs_dbi_policy_find(supi, NULL);
-    if (policy)
-        slice = ogs_list_first(&policy->slice_list);
-
-    if (slice) {
-        rv = ogs_dbi_policy_session_data(supi, NULL, NULL, apn, session_data);
-        if (rv != OGS_OK)
-            ogs_error("ogs_dbi_policy_session_data() failed for APN(%s)", apn);
-    } else if (!ogs_config()->db_uri) {
-        /* MongoDB is not initialized without db_uri */
-        rv = OGS_ERROR;
-        ogs_warn("No policy and no db_uri for IMSI(%s)+APN(%s)",
+    /* EPC has neither a PLMN here nor an S-NSSAI */
+    rv = ogs_dbi_session_data(supi, NULL, NULL, apn, session_data);
+    if (rv != OGS_OK)
+        ogs_warn("ogs_dbi_session_data() failed for IMSI(%s)+APN(%s)",
                 imsi_bcd, apn);
-    } else {
-        rv = ogs_dbi_session_data(supi, NULL, apn, session_data);
-        if (rv != OGS_OK)
-            ogs_warn("ogs_dbi_session_data() failed for IMSI(%s)+APN(%s)",
-                    imsi_bcd, apn);
-    }
 
     /*
-     * Framed routes are only available from MongoDB. policy.yaml
-     * (ogs_dbi_policy_session_data() above) is matched by supi_range and
-     * cannot hold per-subscriber routes, so nothing is logged here in the
-     * DB-less case. See OGS_STORE_SESSION_DATA in lib/proto/types.h.
+     * Framed routes are only available from subscriber_file and MongoDB. A
+     * policy is matched by supi_range and cannot hold per-subscriber routes,
+     * so there are none in that case. See OGS_STORE_SESSION_DATA in
+     * lib/proto/types.h.
      */
     if (rv == OGS_OK) {
         for (i = 0; i < OGS_MAX_NUM_OF_FRAMED_ROUTES_IN_PDI; i++) {
             if (!session_data->session.ipv4_framed_routes ||
                 !session_data->session.ipv4_framed_routes[i])
                 break;
-            ogs_info("DB IPv4 framed route IMSI[%s] APN[%s]: %s",
+            ogs_info("IPv4 framed route IMSI[%s] APN[%s]: %s",
                     imsi_bcd, apn,
                     session_data->session.ipv4_framed_routes[i]);
         }
@@ -458,7 +441,7 @@ int pcrf_db_qos_data(
             if (!session_data->session.ipv6_framed_routes ||
                 !session_data->session.ipv6_framed_routes[i])
                 break;
-            ogs_info("DB IPv6 framed route IMSI[%s] APN[%s]: %s",
+            ogs_info("IPv6 framed route IMSI[%s] APN[%s]: %s",
                     imsi_bcd, apn,
                     session_data->session.ipv6_framed_routes[i]);
         }

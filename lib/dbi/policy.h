@@ -117,6 +117,9 @@ ogs_dbi_policy_session_t *ogs_dbi_policy_session_find_by_dnn(
  * Copy the session of the first policy that matches. Without s_nssai, use the
  * default slice of the policy. The caller frees session_data with
  * OGS_SESSION_DATA_FREE().
+ *
+ * Return OGS_NOTFOUND if no policy matches, and OGS_ERROR if the policy that
+ * matches does not have the slice or the DNN.
  */
 int ogs_dbi_policy_session_data(
         const char *supi, const ogs_plmn_id_t *plmn_id,
