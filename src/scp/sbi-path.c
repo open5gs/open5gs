@@ -874,6 +874,7 @@ static int nf_discover_handler(
 {
     int rv, res_status;
     char *strerror = NULL;
+    const char *cause = NULL;
     ogs_sbi_message_t message;
 
     scp_assoc_t *assoc = data;
@@ -1001,7 +1002,8 @@ static int nf_discover_handler(
         strerror = ogs_msprintf("(NF discover) No NF-Instance [%s:%s]",
                     OpenAPI_service_name_ToString(service_name),
                     OpenAPI_nf_type_ToString(requester_nf_type));
-        res_status = OGS_SBI_HTTP_STATUS_GATEWAY_TIMEOUT;
+        res_status = OGS_SBI_HTTP_STATUS_BAD_REQUEST;
+        cause = "NF_DISCOVERY_FAILURE";
         goto cleanup;
     }
 
@@ -1060,7 +1062,7 @@ cleanup:
 
     if (stream) {
         ogs_assert(true == ogs_sbi_server_send_error(
-                stream, res_status, NULL, strerror, NULL, NULL));
+                stream, res_status, NULL, strerror, NULL, cause));
     } else
         ogs_error("STREAM has already been removed [%d]", stream_id);
 
