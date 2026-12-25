@@ -252,11 +252,24 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
             }
 
         } else {
+            bool releasing;
+
             /*********************************************
              * 4.2.3.3 Network Triggered Service Request *
              *********************************************/
 
-            if (CM_IDLE(amf_ue)) {
+            /* Keep setup requests for the UE while its serving NG context
+             * is being released. */
+            ran_ue = CM_IDLE(amf_ue) ? NULL :
+                ran_ue_find_by_id(amf_ue->ran_ue_id);
+            releasing = ran_ue &&
+                (ran_ue->ue_ctx_rel_action ==
+                    NGAP_UE_CTX_REL_NG_REMOVE_AND_UNLINK ||
+                 (ran_ue->ue_ctx_rel_action == NGAP_UE_CTX_REL_INVALID_ACTION &&
+                  ran_ue->deactivation.group &&
+                  !AMF_SESSION_SYNC_DONE(amf_ue,
+                        AMF_UPDATE_SM_CONTEXT_DEACTIVATED)));
+            if (!ran_ue || releasing) {
                 ogs_sbi_server_t *server = NULL;
                 ogs_sbi_header_t header;
 
@@ -306,10 +319,13 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
                 AMF_SESS_STORE_N2_TRANSFER(
                         sess, pdu_session_resource_setup_request, n2buf);
 
-                r = ngap_send_paging(amf_ue);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
-
+                if (releasing) {
+                    ran_ue->page_after_release = true;
+                } else {
+                    r = ngap_send_paging(amf_ue);
+                    ogs_expect(r == OGS_OK);
+                    ogs_assert(r != OGS_ERROR);
+                }
             } else if (CM_CONNECTED(amf_ue)) {
                 r = nas_send_pdu_session_setup_request(sess, NULL, n2buf);
                 if (r != OGS_OK) {
