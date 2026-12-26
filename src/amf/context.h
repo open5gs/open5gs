@@ -243,6 +243,7 @@ struct ran_ue_s {
     uint8_t         ue_ctx_rel_action;
     /* A UEContextReleaseCommand has been sent for this NG context. */
     bool            ue_ctx_rel_command_sent;
+    bool            page_after_release;
 
 /*
  * A RAN-NG context may outlive the procedure that created it. During

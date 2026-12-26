@@ -1854,7 +1854,14 @@ void ngap_handle_ue_context_release_action(ran_ue_t *ran_ue)
          * set the mobile reachable timer with a value equal to timer T3512.
          */
         if (amf_ue) {
+            bool page = ran_ue->page_after_release &&
+                amf_ue->ran_ue_id == ran_ue->id && PAGING_ONGOING(amf_ue);
+
             amf_ue_deassociate_ran_ue(amf_ue, ran_ue);
+            if (page) {
+                r = ngap_send_paging(amf_ue);
+                ogs_expect(r == OGS_OK);
+            }
             ogs_timer_start(amf_ue->mobile_reachable.timer,
                     ogs_time_from_sec(amf_self()->time.t3512.value + 240));
         } else
