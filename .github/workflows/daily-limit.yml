@@ -1,30 +1,19 @@
 name: Daily submission limit
 
-# When an issue or pull request is opened, count how many issues and
-# pull requests the same author opened in the last 24 hours. When the
-# count reaches three, post a single warning comment asking for at most
-# one issue or pull request per day. If the author opens another one
-# after that warning, close it right away with a short comment.
-#
-# pull_request_target is used so that the workflow can comment on pull
-# requests from forks. It never checks out or runs code from the pull
-# request; it only calls the GitHub REST API.
+# Post a notice when an author opens many issues in a short time.
 
 on:
   issues:
     types: [opened]
-  pull_request_target:
-    types: [opened]
 
-# Run one job at a time per author, so that two items opened at the
-# same moment do not both post the warning.
+# Run one job at a time per author, so that two issues opened at the
+# same moment do not both post the notice.
 concurrency:
-  group: daily-limit-${{ github.event.issue.user.login || github.event.pull_request.user.login }}
+  group: daily-limit-${{ github.event.issue.user.login }}
   cancel-in-progress: false
 
 permissions:
   issues: write
-  pull-requests: write
 
 jobs:
   check:
@@ -33,33 +22,32 @@ jobs:
     - uses: actions/github-script@v7
       with:
         script: |
-          const WINDOW_HOURS = 24;
-          const WARN_AT_COUNT = 3;
-          const WARNING_MARKER = '<!-- open5gs-daily-limit-warning -->';
-          const CLOSE_MARKER = '<!-- open5gs-daily-limit-closed -->';
+          const WINDOW_HOURS = 2;
+          const NOTICE_AT_COUNT = 4;
+          const MARKER = '<!-- open5gs-daily-limit-warning -->';
           const EXEMPT_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
-          // The opened issue or pull request.
-          const item = context.payload.issue || context.payload.pull_request;
-          const author = item.user.login;
+          const issue = context.payload.issue;
+          const author = issue.user.login;
           const owner = context.repo.owner;
           const repo = context.repo.repo;
 
-          // Maintainers and bots are not limited.
-          if (EXEMPT_ASSOCIATIONS.includes(item.author_association)) {
-            core.info(`${author} is ${item.author_association}; skipping.`);
+          // Maintainers and bots are skipped.
+          if (EXEMPT_ASSOCIATIONS.includes(issue.author_association)) {
+            core.info(`${author} is ${issue.author_association}; skipping.`);
             return;
           }
-          if (item.user.type === 'Bot') {
+          if (issue.user.type === 'Bot') {
             core.info(`${author} is a bot; skipping.`);
             return;
           }
 
-          // List the author's issues and pull requests created in the
-          // window. The issues endpoint returns both. "since" filters on
-          // the update time, so the creation time is checked again below.
+          // List the author's issues opened in the window. The issues
+          // endpoint also returns pull requests, so drop them. "since"
+          // filters on the update time, so the creation time is checked
+          // again below.
           const windowStart = new Date(Date.now() - WINDOW_HOURS * 60 * 60 * 1000);
-          const recentItems = await github.paginate(github.rest.issues.listForRepo, {
+          const listed = await github.paginate(github.rest.issues.listForRepo, {
             owner,
             repo,
             creator: author,
@@ -67,94 +55,48 @@ jobs:
             since: windowStart.toISOString(),
             per_page: 100,
           });
-          const itemsInWindow = recentItems.filter(
-            (recent) => new Date(recent.created_at) >= windowStart);
+          const recentIssues = listed.filter(
+            (recent) => !recent.pull_request &&
+                        new Date(recent.created_at) >= windowStart);
 
-          // The list may not include the item that was just opened yet.
-          if (!itemsInWindow.some((recent) => recent.number === item.number)) {
-            itemsInWindow.push(item);
+          // The list may not include the issue that was just opened yet.
+          if (!recentIssues.some((recent) => recent.number === issue.number)) {
+            recentIssues.push(issue);
           }
 
-          const count = itemsInWindow.length;
-          if (count < WARN_AT_COUNT) {
-            core.info(`${author} opened ${count} item(s) in the last ${WINDOW_HOURS} hours; nothing to do.`);
+          if (recentIssues.length < NOTICE_AT_COUNT) {
+            core.info(`${author}: ${recentIssues.length} issue(s); nothing to do.`);
             return;
           }
 
-          // Find out whether the author was already warned on one of
-          // the other items in the window.
-          let warnedOn = null;
-          for (const recent of itemsInWindow) {
-            if (recent.number === item.number) {
-              continue;
-            }
+          // Post the notice only once: skip if any of these issues
+          // already has it.
+          for (const recent of recentIssues) {
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner,
               repo,
               issue_number: recent.number,
               per_page: 100,
             });
-            const hasWarning = comments.some(
-              (comment) => comment.body && comment.body.includes(WARNING_MARKER));
-            if (hasWarning) {
-              warnedOn = recent.number;
-              break;
+            if (comments.some((comment) => comment.body && comment.body.includes(MARKER))) {
+              core.info(`${author} already has the notice on #${recent.number}; skipping.`);
+              return;
             }
           }
 
-          // Not warned yet: post the warning on this item.
-          if (warnedOn === null) {
-            const numbers = itemsInWindow
-              .map((recent) => recent.number)
-              .sort((a, b) => a - b)
-              .map((number) => `#${number}`)
-              .join(', ');
-
-            const warningBody = [
-              WARNING_MARKER,
-              `Thanks for the reports. You opened ${count} issues/PRs today (${numbers}). ` +
-              'Please submit no more than 1 issue or PR per day, so each one can get a proper review. ' +
-              'If this continues, you may be blocked from the repository.',
-            ].join('\n');
-
-            await github.rest.issues.createComment({
-              owner,
-              repo,
-              issue_number: item.number,
-              body: warningBody,
-            });
-            core.info(`Warned ${author} on #${item.number} (${count} items: ${numbers}).`);
-            return;
-          }
-
-          // Already warned: close this item with a short comment.
-          const closeBody = [
-            CLOSE_MARKER,
-            `Closed automatically: you have already opened ${count - 1} issues/PRs ` +
-            `in the last ${WINDOW_HOURS} hours. Please wait before submitting more.`,
+          const body = [
+            MARKER,
+            'Your recent activity here has drawn our attention as possible ' +
+            'automated or AI-assisted bulk submission. To keep reviews fair ' +
+            'for everyone, please open no more than 1 issue or PR per day ' +
+            'from now on. This applies only to your account. If this ' +
+            'continues, you may be blocked from the repository.',
           ].join('\n');
 
           await github.rest.issues.createComment({
             owner,
             repo,
-            issue_number: item.number,
-            body: closeBody,
+            issue_number: issue.number,
+            body,
           });
-
-          if (context.payload.pull_request) {
-            await github.rest.pulls.update({
-              owner,
-              repo,
-              pull_number: item.number,
-              state: 'closed',
-            });
-          } else {
-            await github.rest.issues.update({
-              owner,
-              repo,
-              issue_number: item.number,
-              state: 'closed',
-              state_reason: 'not_planned',
-            });
-          }
-          core.info(`Closed #${item.number} by ${author} (warned on #${warnedOn}).`);
+          core.info(`Posted the notice for ${author} on #${issue.number}.`);
