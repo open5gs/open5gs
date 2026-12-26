@@ -381,6 +381,11 @@ struct amf_ue_s {
         ogs_nas_de_registration_type_t de_registration;
 
         struct {
+            uint16_t failed;
+            ogs_nas_5gmm_cause_t cause[OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX+1];
+        } reactivation;
+
+        struct {
         ED4(uint8_t uplink_data_status:1;,
             uint8_t pdu_session_status:1;,
             uint8_t allowed_pdu_session_status:1;,

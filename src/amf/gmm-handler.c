@@ -619,6 +619,7 @@ ogs_nas_5gmm_cause_t gmm_handle_registration_update(
         }
     }
 
+    memset(&amf_ue->nas.reactivation, 0, sizeof(amf_ue->nas.reactivation));
     if ((registration_request->presencemask &
         OGS_NAS_5GS_REGISTRATION_REQUEST_UPLINK_DATA_STATUS_PRESENT) == 0) {
         amf_ue->nas.present.uplink_data_status = 0;
@@ -953,6 +954,7 @@ ogs_nas_5gmm_cause_t gmm_handle_service_update(
         ogs_error("Not implemented for Allowed PDU Session Status IE");
     }
 
+    memset(&amf_ue->nas.reactivation, 0, sizeof(amf_ue->nas.reactivation));
     if ((service_request->presencemask &
             OGS_NAS_5GS_SERVICE_REQUEST_UPLINK_DATA_STATUS_PRESENT) == 0) {
         amf_ue->nas.present.uplink_data_status = 0;
