@@ -257,11 +257,85 @@ static bool update_sm_context_supersedes_stale_user_plane(int state)
     }
 }
 
+/* Both successful and failed activations must wait for the other
+ * sessions, including any SM context releases, before sending Accept. */
+static int complete_reactivation(amf_ue_t *amf_ue, ran_ue_t *ran_ue, int state)
+{
+    int r;
+    bool registration = state == AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST;
+    int release = registration ? AMF_RELEASE_SM_CONTEXT_REGISTRATION_ACCEPT :
+        AMF_RELEASE_SM_CONTEXT_SERVICE_ACCEPT;
+
+    if (!AMF_SESSION_SYNC_DONE(amf_ue, state) ||
+            !AMF_SESSION_SYNC_DONE(amf_ue, release))
+        return OGS_OK;
+
+    if (registration) {
+        if (!ran_ue) {
+            ogs_warn("[%s] RAN-NG Context has already been removed",
+                    amf_ue->supi);
+            return OGS_OK;
+        }
+        if (!PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
+            r = amf_ue_sbi_discover_and_send(
+                    OpenAPI_service_name_npcf_am_policy_control,
+                    NULL, amf_npcf_am_policy_control_build_create,
+                    amf_ue, 0, NULL);
+            if (r != OGS_OK)
+                ogs_error("[%s] Cannot create PCF AM policy association [%d]",
+                        amf_ue->supi, r);
+            return r;
+        }
+        CLEAR_AMF_UE_TIMER(amf_ue->t3550);
+        r = nas_5gs_send_registration_accept(amf_ue);
+    } else {
+        r = nas_5gs_send_service_accept(amf_ue);
+    }
+
+    if (r != OGS_OK)
+        ogs_error("[%s] Cannot send %s Accept after reactivation",
+                amf_ue->supi, registration ? "Registration" : "Service");
+    if (r == OGS_OK || !registration)
+        AMF_UE_CLEAR_N2_TRANSFER(amf_ue, pdu_session_resource_setup_request);
+    return OGS_OK;
+}
+
+/* TS 24.501 5.5.1.3.4 and 5.6.1.4.1. Report other SMF errors
+ * in the result bitmap without adding a 5GMM cause. */
+static ogs_nas_5gmm_cause_t reactivation_cause(const char *cause)
+{
+    if (!cause)
+        return 0;
+    switch (ogs_sbi_app_errno(cause)) {
+    case OGS_SBI_APP_ERRNO_OUT_OF_LADN_SERVICE_AREA:
+        return OGS_5GMM_CAUSE_LADN_NOT_AVAILABLE;
+    case OGS_SBI_APP_ERRNO_PRIORITIZED_SERVICES_ONLY:
+        return OGS_5GMM_CAUSE_RESTRICTED_SERVICE_AREA;
+    case OGS_SBI_APP_ERRNO_S_NSSAI_UNAVAILABLE_DUE_TO_NSAC:
+        return OGS_5GMM_CAUSE_INSUFFICIENT_RESOURCES_FOR_SPECIFIC_SLICE;
+    default:
+        return 0;
+    }
+}
+
+static int fail_reactivation(amf_ue_t *amf_ue, ran_ue_t *ran_ue,
+        amf_sess_t *sess, int state, ogs_nas_5gmm_cause_t cause)
+{
+    if (sess->psi && sess->psi <= OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX) {
+        amf_ue->nas.reactivation.failed |= 1U << sess->psi;
+        amf_ue->nas.reactivation.cause[sess->psi] = cause;
+    }
+    AMF_SESS_CLEAR_N2_TRANSFER(sess, pdu_session_resource_setup_request);
+    return complete_reactivation(amf_ue, ran_ue, state);
+}
+
 int amf_nsmf_pdusession_handle_update_sm_context(
         amf_ue_t *amf_ue, ran_ue_t *ran_ue, amf_sess_t *sess,
         int state, ogs_pool_id_t target_ue_id, ogs_sbi_message_t *recvmsg)
 {
     int r, rv = OGS_OK;
+    bool reactivating = state == AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST ||
+                        state == AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST;
 
     ogs_assert(recvmsg);
 
@@ -359,61 +433,11 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                     return OGS_ERROR;
                 }
 
-                if (state == AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST) {
+                if (reactivating) {
                     AMF_SESS_STORE_N2_TRANSFER(
                             sess, pdu_session_resource_setup_request,
                             ogs_pkbuf_copy(n2smbuf));
-
-                    if (AMF_SESSION_SYNC_DONE(amf_ue,
-                            AMF_RELEASE_SM_CONTEXT_REGISTRATION_ACCEPT) &&
-                        AMF_SESSION_SYNC_DONE(amf_ue,
-                            AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST)) {
-                        if (ran_ue) {
-                            if (!PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                                rv = amf_ue_sbi_discover_and_send(
-                                        OpenAPI_service_name_npcf_am_policy_control,
-                                        NULL,
-                                        amf_npcf_am_policy_control_build_create,
-                                        amf_ue, 0, NULL);
-                                if (rv != OGS_OK)
-                                    ogs_error("[%s] Cannot create PCF AM policy association [%d]",
-                                            amf_ue->supi, rv);
-                            } else {
-                                CLEAR_AMF_UE_TIMER(amf_ue->t3550);
-                                r = nas_5gs_send_registration_accept(amf_ue);
-                                if (r != OGS_OK) {
-                                    ogs_error("[%s:%d] Cannot send "
-                                            "Registration Accept after "
-                                            "SM context update",
-                                            amf_ue->supi, sess->psi);
-                                } else {
-                                    AMF_UE_CLEAR_N2_TRANSFER(amf_ue,
-                                            pdu_session_resource_setup_request);
-                                }
-                            }
-                        } else {
-                            ogs_warn("[%s] RAN-NG Context has already "
-                                    "been removed", amf_ue->supi);
-                        }
-                    }
-                } else if (state == AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST) {
-                    AMF_SESS_STORE_N2_TRANSFER(
-                            sess, pdu_session_resource_setup_request,
-                            ogs_pkbuf_copy(n2smbuf));
-
-                    if (AMF_SESSION_SYNC_DONE(amf_ue,
-                                AMF_RELEASE_SM_CONTEXT_SERVICE_ACCEPT) &&
-                        AMF_SESSION_SYNC_DONE(amf_ue,
-                                AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST)) {
-                        r = nas_5gs_send_service_accept(amf_ue);
-                        if (r != OGS_OK)
-                            ogs_error("[%s:%d] Cannot send Service Accept "
-                                    "after SM context update",
-                                    amf_ue->supi, sess->psi);
-
-                        AMF_UE_CLEAR_N2_TRANSFER(
-                                amf_ue, pdu_session_resource_setup_request);
-                    }
+                    rv = complete_reactivation(amf_ue, ran_ue, state);
                 } else if (state == AMF_UPDATE_SM_CONTEXT_HANDOVER_REQUIRED) {
                     AMF_SESS_STORE_N2_TRANSFER(
                             sess, handover_request, ogs_pkbuf_copy(n2smbuf));
@@ -699,30 +723,19 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                     }
                 }
 
-            } else if (state == AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST) {
-    /*
-     * [Issue #4409]
-     * avoid abort on SMF /modify success response missing n2SmInfo
-     * during Registration Request activation.
-     *
-     * Replace ogs_assert_if_reached() with ogs_error to log the invalid state
-     * and keep AMF running; logs error for debugging and improves availability.
-     */
-                ogs_error("[%s:%d] No N2 SM information in registration "
-                        "request update", amf_ue->supi, sess->psi);
-                return OGS_ERROR;
+            } else if (reactivating) {
+                if (SmContextUpdatedData && !n1SmMsg &&
+                        SmContextUpdatedData->up_cnx_state ==
+                            OpenAPI_up_cnx_state_DEACTIVATED &&
+                        SmContextUpdatedData->cause ==
+                            OpenAPI_cause_INSUFFICIENT_UP_RESOURCES) {
+                    return fail_reactivation(amf_ue, ran_ue, sess, state,
+                        OGS_5GMM_CAUSE_INSUFFICIENT_USER_PLANE_RESOURCES_FOR_THE_PDU_SESSION);
+                }
 
-            } else if (state == AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST) {
-    /*
-     * [Issue #4409]
-     * avoid abort on SMF /modify success response missing n2SmInfo
-     * during Service Request activation.
-     *
-     * Replace ogs_assert_if_reached() with ogs_error to log the invalid state
-     * and keep AMF running; logs error for debugging and improves availability.
-     */
-                ogs_error("[%s:%d] No N2 SM information in service "
-                        "request update", amf_ue->supi, sess->psi);
+                /* Issue #4409: a malformed success is not a rejection. */
+                ogs_error("[%s:%d] No N2 SM information during reactivation",
+                        amf_ue->supi, sess->psi);
                 return OGS_ERROR;
 
             } else if (state == AMF_UPDATE_SM_CONTEXT_N2_RELEASED) {
@@ -994,50 +1007,17 @@ int amf_nsmf_pdusession_handle_update_sm_context(
             return OGS_ERROR;
         }
 
-        if (state == AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST) {
-            /*
-             * In a situation where the UPF is changed through High Availability
-             * it is implemented to send the Service-Accept to the UE
-             * even if reactivation for user-resource fails.
-             *
-             * This is because it cannot be predicted whether a UE will
-             * retransmit or leave it as it is, depending on the manufacturer,
-             * in case of including reactivation error IE
-             * such as Insufficient Resource.
-             *
-             * TS24.501
-             * 5.6 5GMM connection management procedures
-             * 5.6.1 Service request procedure
-             * 5.6.1.4 Service request procedure accepted by the network
-             * 5.6.1.4.1 UE is not using 5GS services
-             *           with control plane CIoT 5GS optimization
-             *
-             * NOTE 1: It is up to UE implementation when to re-send a request
-             * for user-plane re-establishment for the associated PDU session
-             * after receiving a PDU session reactivation result error cause IE
-             * with a 5GMM cause set to #92 "insufficient user-plane resources
-             * for the PDU session".
-             */
-            ogs_error("Service-Request: ACTIVATING FAILED [%d:%s:%s]",
-                    recvmsg->res_status,
-                    OpenAPI_up_cnx_state_ToString(
-                        SmContextUpdateError->up_cnx_state),
-                    ProblemDetails->cause ?  ProblemDetails->cause : "Unknown");
-
-            if (AMF_SESSION_SYNC_DONE(amf_ue,
-                        AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST)) {
-                r = nas_5gs_send_service_accept(amf_ue);
-                if (r != OGS_OK)
-                    ogs_error("[%s:%d] Cannot send Service Accept "
-                            "after SM context update failure",
-                            amf_ue->supi, sess->psi);
-
-                /* Reactivation may have succeeded for other sessions. */
-                AMF_UE_CLEAR_N2_TRANSFER(
-                        amf_ue, pdu_session_resource_setup_request);
-            }
-
-            return OGS_OK;
+        if (state == AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST ||
+                (state == AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST &&
+                 !SmContextUpdateError->n1_sm_msg &&
+                 !SmContextUpdateError->n2_sm_info &&
+                 SmContextUpdateError->up_cnx_state ==
+                    OpenAPI_up_cnx_state_DEACTIVATED)) {
+            ogs_error("[%s:%d] Reactivation failed [%d:%s]",
+                    amf_ue->supi, sess->psi, recvmsg->res_status,
+                    ProblemDetails->cause ? ProblemDetails->cause : "Unknown");
+            return fail_reactivation(amf_ue, ran_ue, sess, state,
+                    reactivation_cause(ProblemDetails->cause));
         }
 
         n1SmMsg = SmContextUpdateError->n1_sm_msg;
@@ -1205,78 +1185,14 @@ int amf_nsmf_pdusession_handle_release_sm_context(
     }
 
     if (state == AMF_RELEASE_SM_CONTEXT_REGISTRATION_ACCEPT) {
-        /*
-         * 1. Registration request
-         * 2. Release All SM contexts
-         * 3. Registration accept
-         */
-        if (AMF_SESSION_SYNC_DONE(
-                amf_ue, AMF_RELEASE_SM_CONTEXT_REGISTRATION_ACCEPT) &&
-            AMF_SESSION_SYNC_DONE(
-                amf_ue, AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST)) {
-            if (ran_ue) {
-                if (!PCF_AM_POLICY_ASSOCIATED(amf_ue)) {
-                    r = amf_ue_sbi_discover_and_send(
-                            OpenAPI_service_name_npcf_am_policy_control, NULL,
-                            amf_npcf_am_policy_control_build_create,
-                            amf_ue, 0, NULL);
-                    if (r != OGS_OK)
-                        ogs_error("[%s] Cannot create PCF AM policy association [%d]",
-                                amf_ue->supi, r);
-                    return r;
-                } else {
-                    CLEAR_AMF_UE_TIMER(amf_ue->t3550);
-                    r = nas_5gs_send_registration_accept(amf_ue);
-                    if (r != OGS_OK) {
-                        ogs_error("[%s] Cannot send Registration Accept "
-                                "after SM context release",
-                                amf_ue->supi);
-                    } else {
-                        AMF_UE_CLEAR_N2_TRANSFER(
-                                amf_ue, pdu_session_resource_setup_request);
-                    }
-                }
-            } else {
-                ogs_warn("[%s] RAN-NG Context has already been removed",
-                        amf_ue->supi);
-            }
-        }
-
+        return complete_reactivation(amf_ue, ran_ue,
+                AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST);
     } else if (state == AMF_RELEASE_SM_CONTEXT_SERVICE_ACCEPT) {
-        /*
-         * 1. Service request
-         * 2. Release All SM contexts
-         * 3. Service accept
-         */
-        if (AMF_SESSION_SYNC_DONE(amf_ue,
-                AMF_RELEASE_SM_CONTEXT_SERVICE_ACCEPT) &&
-            AMF_SESSION_SYNC_DONE(amf_ue,
-                AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST)) {
-            r = nas_5gs_send_service_accept(amf_ue);
-            if (r != OGS_OK)
-                ogs_error("[%s] Cannot send Service Accept "
-                        "after SM context release", amf_ue->supi);
-
-            AMF_UE_CLEAR_N2_TRANSFER(
-                    amf_ue, pdu_session_resource_setup_request);
-        }
-
+        return complete_reactivation(amf_ue, ran_ue,
+                AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST);
     } else {
-
         if (AMF_SESSION_SYNC_DONE(amf_ue, state)) {
-
-            if (state == AMF_RELEASE_SM_CONTEXT_REGISTRATION_ACCEPT) {
-
-                /* Not reached here */
-                ogs_assert_if_reached();
-
-            } else if (state == AMF_RELEASE_SM_CONTEXT_SERVICE_ACCEPT) {
-
-                /* Not reached here */
-                ogs_assert_if_reached();
-
-            } else if (state == AMF_UE_INITIATED_DE_REGISTERED) {
-
+            if (state == AMF_UE_INITIATED_DE_REGISTERED) {
                 if (OGS_FSM_CHECK(&amf_ue->sm, gmm_state_de_registered)) {
                     /*
                      * 1. PDU session establishment request

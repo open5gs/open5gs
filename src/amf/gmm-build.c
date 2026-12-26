@@ -27,11 +27,30 @@
 static uint16_t get_pdu_session_status(amf_ue_t *amf_ue);
 static uint16_t get_pdu_session_reactivation_result(amf_ue_t *amf_ue);
 
+/* TS 24.501 9.11.3.43: one PSI and 5GMM cause per reported error. */
+static bool build_reactivation_error_cause(amf_ue_t *amf_ue,
+        ogs_nas_pdu_session_reactivation_result_error_cause_t *ie,
+        uint8_t *buffer)
+{
+    uint8_t psi;
+
+    ie->length = 0;
+    for (psi = 1; psi <= OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX; psi++) {
+        if (!amf_ue->nas.reactivation.cause[psi])
+            continue;
+        buffer[ie->length++] = psi;
+        buffer[ie->length++] = amf_ue->nas.reactivation.cause[psi];
+    }
+    ie->buffer = buffer;
+    return ie->length != 0;
+}
+
 ogs_pkbuf_t *gmm_build_registration_accept(amf_ue_t *amf_ue)
 {
     int rv, served_tai_index = 0;
     ogs_pkbuf_t *pkbuf = NULL;
 
+    uint8_t causes[2 * OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX];
     ogs_nas_5gs_message_t message;
     ogs_nas_5gs_registration_accept_t *registration_accept =
         &message.gmm.registration_accept;
@@ -163,6 +182,11 @@ ogs_pkbuf_t *gmm_build_registration_accept(amf_ue_t *amf_ue)
         pdu_session_reactivation_result->length = 2;
         pdu_session_reactivation_result->psi =
             get_pdu_session_reactivation_result(amf_ue);
+        if (build_reactivation_error_cause(amf_ue,
+                &registration_accept->pdu_session_reactivation_result_error_cause,
+                causes))
+            registration_accept->presencemask |=
+                OGS_NAS_5GS_REGISTRATION_ACCEPT_PDU_SESSION_REACTIVATION_RESULT_ERROR_CAUSE_PRESENT;
         ogs_debug("[%s]    PDU Session Reactivation Result : %04x",
                 amf_ue->supi, pdu_session_reactivation_result->psi);
     }
@@ -203,6 +227,7 @@ ogs_pkbuf_t *gmm_build_registration_reject(
 
 ogs_pkbuf_t *gmm_build_service_accept(amf_ue_t *amf_ue)
 {
+    uint8_t causes[2 * OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX];
     ogs_nas_5gs_message_t message;
     ogs_nas_5gs_service_accept_t *service_accept = &message.gmm.service_accept;
     ogs_nas_pdu_session_status_t *pdu_session_status = NULL;
@@ -241,6 +266,11 @@ ogs_pkbuf_t *gmm_build_service_accept(amf_ue_t *amf_ue)
         pdu_session_reactivation_result->length = 2;
         pdu_session_reactivation_result->psi =
             get_pdu_session_reactivation_result(amf_ue);
+        if (build_reactivation_error_cause(amf_ue,
+                &service_accept->pdu_session_reactivation_result_error_cause,
+                causes))
+            service_accept->presencemask |=
+                OGS_NAS_5GS_SERVICE_ACCEPT_PDU_SESSION_REACTIVATION_RESULT_ERROR_CAUSE_PRESENT;
         ogs_debug("[%s]    PDU Session Reactivation Result : %04x",
                 amf_ue->supi, pdu_session_reactivation_result->psi);
     }
@@ -722,6 +752,7 @@ static uint16_t get_pdu_session_reactivation_result(amf_ue_t *amf_ue)
     uint16_t status = 0;
 
     ogs_assert(amf_ue);
+    psimask = amf_ue->nas.reactivation.failed;
 
     ogs_list_for_each(&amf_ue->sess_list, sess) {
         if (!SESSION_CONTEXT_IN_SMF(sess))
