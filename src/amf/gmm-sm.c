@@ -1779,7 +1779,7 @@ static void common_register_state(ogs_fsm_t *s, amf_event_t *e,
             ogs_info("Registration request");
             gmm_cause = gmm_handle_registration_request(
                     amf_ue, h, e->ngap.code,
-                    &nas_message->gmm.registration_request);
+                    &nas_message->gmm.registration_request, e->pkbuf);
 
             switch (amf_ue->nas.registration.value) {
             case OGS_NAS_5GS_REGISTRATION_TYPE_INITIAL:
@@ -2501,10 +2501,43 @@ void gmm_state_authentication(ogs_fsm_t *s, amf_event_t *e)
             break;
 
         case OGS_NAS_5GS_REGISTRATION_REQUEST:
+            /*
+             * TS 24.501 5.5.1.2.8 (initial registration) and 5.5.1.3.8
+             * (mobility and periodic update): if the UE repeats the same
+             * REGISTRATION REQUEST before the AMF has accepted or rejected
+             * the first one, continue the first procedure and ignore the
+             * second request. A new challenge would make the answer to the
+             * first one fail. Other registration types are handled in the
+             * same way.
+             *
+             * Ignore it only while the AMF waits for the AUSF (xact_id) or
+             * for the answer to the challenge (pending_uri). When the AUSF
+             * does not answer, the AMF sends REGISTRATION REJECT but the UE
+             * stays in this state. It may then retry with the same request.
+             *
+             * A different request starts a new procedure. So does the same
+             * request in an INITIAL UE MESSAGE, because the first challenge
+             * was sent on the previous NG connection.
+             */
+            if (e->ngap.code == NGAP_ProcedureCode_id_UplinkNASTransport &&
+                (amf_ue->confirmation_for_5g_aka.xact_id !=
+                    OGS_INVALID_POOL_ID ||
+                 amf_ue->confirmation_for_5g_aka.pending_uri)) {
+                uint8_t digest[OGS_SHA256_DIGEST_SIZE];
+
+                ogs_sha256(e->pkbuf->data, e->pkbuf->len, digest);
+                if (memcmp(amf_ue->registration_request_digest,
+                            digest, sizeof(digest)) == 0) {
+                    ogs_warn("[UE:%d] Ignore repeated Registration request "
+                            "during authentication", amf_ue->id);
+                    break;
+                }
+            }
+
             ogs_warn("Registration request");
             gmm_cause = gmm_handle_registration_request(
                     amf_ue, h, e->ngap.code,
-                    &nas_message->gmm.registration_request);
+                    &nas_message->gmm.registration_request, e->pkbuf);
             if (gmm_cause != OGS_5GMM_CAUSE_REQUEST_ACCEPTED) {
                 ogs_error("[%s] gmm_handle_registration_request() failed [%d]",
                             amf_ue->suci, gmm_cause);
@@ -3208,7 +3241,7 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
             ogs_error("Registration request");
             gmm_cause = gmm_handle_registration_request(
                     amf_ue, h, e->ngap.code,
-                    &nas_message->gmm.registration_request);
+                    &nas_message->gmm.registration_request, e->pkbuf);
             if (gmm_cause != OGS_5GMM_CAUSE_REQUEST_ACCEPTED) {
                 ogs_error("[%s] gmm_handle_registration_request() failed [%d]",
                             amf_ue->suci, gmm_cause);
@@ -3993,7 +4026,7 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
             ogs_warn("Registration request");
             gmm_cause = gmm_handle_registration_request(
                     amf_ue, h, e->ngap.code,
-                    &nas_message->gmm.registration_request);
+                    &nas_message->gmm.registration_request, e->pkbuf);
             if (gmm_cause != OGS_5GMM_CAUSE_REQUEST_ACCEPTED) {
                 ogs_error("[%s] gmm_handle_registration_request() failed [%d]",
                             amf_ue->suci, gmm_cause);
@@ -4268,7 +4301,7 @@ void gmm_state_exception(ogs_fsm_t *s, amf_event_t *e)
             ogs_info("Registration request");
             gmm_cause = gmm_handle_registration_request(
                     amf_ue, h, e->ngap.code,
-                    &nas_message->gmm.registration_request);
+                    &nas_message->gmm.registration_request, e->pkbuf);
             if (gmm_cause != OGS_5GMM_CAUSE_REQUEST_ACCEPTED) {
                 ogs_error("gmm_handle_registration_request() failed [%d]",
                             gmm_cause);

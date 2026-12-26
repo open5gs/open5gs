@@ -66,7 +66,8 @@ bool gmm_check_ngksi(const amf_ue_t *amf_ue, uint8_t tsc, uint8_t ksi)
 
 ogs_nas_5gmm_cause_t gmm_handle_registration_request(amf_ue_t *amf_ue,
         ogs_nas_security_header_type_t h, NGAP_ProcedureCode_t ngap_code,
-        ogs_nas_5gs_registration_request_t *registration_request)
+        ogs_nas_5gs_registration_request_t *registration_request,
+        ogs_pkbuf_t *pkbuf)
 {
     int served_tai_index = 0;
     int i;
@@ -244,6 +245,12 @@ ogs_nas_5gmm_cause_t gmm_handle_registration_request(amf_ue_t *amf_ue,
         break;
     }
 
+    ogs_assert(pkbuf);
+    ogs_assert(pkbuf->data);
+    ogs_assert(pkbuf->len);
+
+    /* Used to recognize a repeated request during authentication */
+    ogs_sha256(pkbuf->data, pkbuf->len, amf_ue->registration_request_digest);
 
     /* Set 5GS Registration Type */
     memcpy(&amf_ue->nas.registration, registration_type,

@@ -27,6 +27,7 @@ static void test1_func(abts_case *tc, void *data)
     ogs_pkbuf_t *gmmbuf;
     ogs_pkbuf_t *gsmbuf;
     ogs_pkbuf_t *nasbuf;
+    ogs_pkbuf_t *repeated;
     ogs_pkbuf_t *sendbuf;
     ogs_pkbuf_t *recvbuf;
     ogs_ngap_message_t message;
@@ -92,6 +93,10 @@ static void test1_func(abts_case *tc, void *data)
     gmmbuf = testgmm_build_registration_request(test_ue, NULL, false, false);
     ABTS_PTR_NOTNULL(tc, gmmbuf);
 
+    /* Keep a copy, as the message builder below frees gmmbuf */
+    repeated = ogs_pkbuf_copy(gmmbuf);
+    ABTS_PTR_NOTNULL(tc, repeated);
+
     test_ue->registration_request_param.gmm_capability = 1;
     test_ue->registration_request_param.s1_ue_network_capability = 1;
     test_ue->registration_request_param.requested_nssai = 1;
@@ -111,6 +116,16 @@ static void test1_func(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
 
+    /*
+     * [Issue #5373]
+     * Repeat the same Registration request before answering the challenge.
+     * The AMF must ignore it and keep the first challenge.
+     */
+    sendbuf = testngap_build_uplink_nas_transport(test_ue, repeated);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testgnb_ngap_send(ngap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
     /* Send Authentication response */
     gmmbuf = testgmm_build_authentication_response(test_ue);
     ABTS_PTR_NOTNULL(tc, gmmbuf);
@@ -123,6 +138,8 @@ static void test1_func(abts_case *tc, void *data)
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, OGS_NAS_5GS_SECURITY_MODE_COMMAND,
+            test_ue->gmm_message_type);
 
     /* Send Security mode complete */
     gmmbuf = testgmm_build_security_mode_complete(test_ue, nasbuf);
@@ -183,11 +200,13 @@ static void suci_reregistration_func(abts_case *tc, void *data)
     ogs_pkbuf_t *gmmbuf;
     ogs_pkbuf_t *gsmbuf;
     ogs_pkbuf_t *nasbuf;
+    ogs_pkbuf_t *repeated;
     ogs_pkbuf_t *sendbuf;
     ogs_pkbuf_t *recvbuf;
     ogs_pkbuf_t *old_registration_complete;
     uint64_t old_ran_ue_ngap_id, old_amf_ue_ngap_id;
     uint64_t new_ran_ue_ngap_id, new_amf_ue_ngap_id;
+    uint8_t first_rand[OGS_RAND_LEN];
 
     ogs_nas_5gs_mobile_identity_suci_t mobile_identity_suci;
     test_ue_t *test_ue = NULL;
@@ -246,8 +265,17 @@ static void suci_reregistration_func(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, OGS_OK, test_db_insert_ue(test_ue, doc));
 
     /* Send Registration request */
+    test_ue->nas.registration.follow_on_request = 0;
     gmmbuf = testgmm_build_registration_request(test_ue, NULL, false, false);
     ABTS_PTR_NOTNULL(tc, gmmbuf);
+
+    /*
+     * The second request differs only in the Follow-on request bit. It is
+     * the one that completes, so nasbuf below has the same bit.
+     */
+    test_ue->nas.registration.follow_on_request = 1;
+    repeated = testgmm_build_registration_request(test_ue, NULL, false, false);
+    ABTS_PTR_NOTNULL(tc, repeated);
 
     test_ue->registration_request_param.gmm_capability = 1;
     test_ue->registration_request_param.s1_ue_network_capability = 1;
@@ -267,6 +295,35 @@ static void suci_reregistration_func(abts_case *tc, void *data)
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, OGS_NAS_5GS_AUTHENTICATION_REQUEST,
+            test_ue->gmm_message_type);
+
+    /*
+     * [Issue #5373]
+     * A different Registration request on the same NG connection starts
+     * authentication again with a new challenge.
+     */
+    memcpy(first_rand, test_ue->rand, OGS_RAND_LEN);
+    gmmbuf = ogs_pkbuf_copy(repeated);
+    ABTS_PTR_NOTNULL(tc, gmmbuf);
+    sendbuf = testngap_build_uplink_nas_transport(test_ue, gmmbuf);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testgnb_ngap_send(ngap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /* Receive Authentication request */
+    recvbuf = testgnb_ngap_read(ngap);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, OGS_NAS_5GS_AUTHENTICATION_REQUEST,
+            test_ue->gmm_message_type);
+    ABTS_TRUE(tc, memcmp(first_rand, test_ue->rand, OGS_RAND_LEN) != 0);
+
+    /* The AMF now ignores a repeat of the second request, not the first */
+    sendbuf = testngap_build_uplink_nas_transport(test_ue, repeated);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testgnb_ngap_send(ngap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
     /* Send Authentication response */
     gmmbuf = testgmm_build_authentication_response(test_ue);
@@ -280,6 +337,8 @@ static void suci_reregistration_func(abts_case *tc, void *data)
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, OGS_NAS_5GS_SECURITY_MODE_COMMAND,
+            test_ue->gmm_message_type);
 
     /* Send Security mode complete */
     gmmbuf = testgmm_build_security_mode_complete(test_ue, nasbuf);

@@ -60,10 +60,13 @@ static void test1_func(abts_case *tc, void *data)
 {
     int rv;
     uint8_t active_ksi;
+    uint8_t first_rand[OGS_RAND_LEN];
     ogs_socknode_t *s1ap;
     ogs_socknode_t *gtpu;
     ogs_pkbuf_t *emmbuf;
     ogs_pkbuf_t *esmbuf;
+    ogs_pkbuf_t *first_esmbuf;
+    ogs_pkbuf_t *repeated;
     ogs_pkbuf_t *sendbuf;
     ogs_pkbuf_t *recvbuf;
     ogs_s1ap_message_t message;
@@ -145,9 +148,19 @@ static void test1_func(abts_case *tc, void *data)
     test_ue->attach_request_param.tmsi_status = 1;
     test_ue->attach_request_param.mobile_station_classmark_2 = 1;
     test_ue->attach_request_param.additional_update_type = 1;
-    test_ue->attach_request_param.ue_usage_setting = 1;
-    emmbuf = testemm_build_attach_request(test_ue, esmbuf, false, false);
+    /* Keep esmbuf for the second request, as the builder frees its input */
+    first_esmbuf = ogs_pkbuf_copy(esmbuf);
+    ABTS_PTR_NOTNULL(tc, first_esmbuf);
+    emmbuf = testemm_build_attach_request(test_ue, first_esmbuf, false, false);
     ABTS_PTR_NOTNULL(tc, emmbuf);
+
+    /*
+     * The second request also has the Voice domain preference and UE's
+     * usage setting IE. Nothing else differs.
+     */
+    test_ue->attach_request_param.ue_usage_setting = 1;
+    repeated = testemm_build_attach_request(test_ue, esmbuf, false, false);
+    ABTS_PTR_NOTNULL(tc, repeated);
 
     memset(&test_ue->initial_ue_param, 0, sizeof(test_ue->initial_ue_param));
     sendbuf = test_s1ap_build_initial_ue_message(
@@ -160,6 +173,30 @@ static void test1_func(abts_case *tc, void *data)
     recvbuf = testenb_s1ap_read(s1ap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, OGS_NAS_EPS_AUTHENTICATION_REQUEST,
+            test_ue->emm_message_type);
+
+    /*
+     * [Issue #5373]
+     * A different Attach Request on the same S1 connection starts
+     * authentication again with a new challenge.
+     */
+    memcpy(first_rand, test_ue->rand, OGS_RAND_LEN);
+    emmbuf = ogs_pkbuf_copy(repeated);
+    ABTS_PTR_NOTNULL(tc, emmbuf);
+    sendbuf = test_s1ap_build_uplink_nas_transport(test_ue, emmbuf);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testenb_s1ap_send(s1ap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    expect_emm_message(tc, s1ap, test_ue, OGS_NAS_EPS_AUTHENTICATION_REQUEST);
+    ABTS_TRUE(tc, memcmp(first_rand, test_ue->rand, OGS_RAND_LEN) != 0);
+
+    /* The MME now ignores a repeat of the second request, not the first */
+    sendbuf = test_s1ap_build_uplink_nas_transport(test_ue, repeated);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testenb_s1ap_send(s1ap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
     /* Send Authentication response */
     emmbuf = testemm_build_authentication_response(test_ue);
@@ -173,6 +210,8 @@ static void test1_func(abts_case *tc, void *data)
     recvbuf = testenb_s1ap_read(s1ap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, OGS_NAS_EPS_SECURITY_MODE_COMMAND,
+            test_ue->emm_message_type);
 
     /* Preserve this active KSI across the failed authentication attempts. */
     active_ksi = test_ue->nas.ksi;

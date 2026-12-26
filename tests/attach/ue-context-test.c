@@ -26,6 +26,7 @@ static void test1_func(abts_case *tc, void *data)
     ogs_socknode_t *gtpu;
     ogs_pkbuf_t *emmbuf;
     ogs_pkbuf_t *esmbuf;
+    ogs_pkbuf_t *repeated;
     ogs_pkbuf_t *sendbuf;
     ogs_pkbuf_t *recvbuf;
     ogs_s1ap_message_t message;
@@ -107,6 +108,10 @@ static void test1_func(abts_case *tc, void *data)
     emmbuf = testemm_build_attach_request(test_ue, esmbuf, false, false);
     ABTS_PTR_NOTNULL(tc, emmbuf);
 
+    /* Keep a copy, as the message builder below frees emmbuf */
+    repeated = ogs_pkbuf_copy(emmbuf);
+    ABTS_PTR_NOTNULL(tc, repeated);
+
     memset(&test_ue->initial_ue_param, 0, sizeof(test_ue->initial_ue_param));
     sendbuf = test_s1ap_build_initial_ue_message(
             test_ue, emmbuf, S1AP_RRC_Establishment_Cause_mo_Signalling, false);
@@ -118,6 +123,16 @@ static void test1_func(abts_case *tc, void *data)
     recvbuf = testenb_s1ap_read(s1ap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
+
+    /*
+     * [Issue #5373]
+     * Repeat the same Attach Request before answering the challenge.
+     * The MME must ignore it and keep the first challenge.
+     */
+    sendbuf = test_s1ap_build_uplink_nas_transport(test_ue, repeated);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testenb_s1ap_send(s1ap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
     /* Send Authentication response */
     emmbuf = testemm_build_authentication_response(test_ue);
@@ -131,6 +146,8 @@ static void test1_func(abts_case *tc, void *data)
     recvbuf = testenb_s1ap_read(s1ap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, OGS_NAS_EPS_SECURITY_MODE_COMMAND,
+            test_ue->emm_message_type);
 
     /* Send Security mode complete */
     test_ue->mobile_identity_imeisv_presence = true;

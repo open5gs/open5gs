@@ -28,6 +28,7 @@ static void test1_func(abts_case *tc, void *data)
     ogs_pkbuf_t *gmmbuf;
     ogs_pkbuf_t *gsmbuf;
     ogs_pkbuf_t *nasbuf;
+    ogs_pkbuf_t *repeated;
     ogs_pkbuf_t *sendbuf;
     ogs_pkbuf_t *recvbuf;
     ogs_ngap_message_t message;
@@ -94,6 +95,10 @@ static void test1_func(abts_case *tc, void *data)
     gmmbuf = testgmm_build_registration_request(test_ue, NULL, false, false);
     ABTS_PTR_NOTNULL(tc, gmmbuf);
 
+    /* Keep a copy, as the message builder below frees gmmbuf */
+    repeated = ogs_pkbuf_copy(gmmbuf);
+    ABTS_PTR_NOTNULL(tc, repeated);
+
     test_ue->registration_request_param.gmm_capability = 1;
     test_ue->registration_request_param.s1_ue_network_capability = 1;
     test_ue->registration_request_param.requested_nssai = 1;
@@ -126,6 +131,17 @@ static void test1_func(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
 
+    /*
+     * [Issue #5373]
+     * Repeat the same Registration request before answering the challenge.
+     * The AMF must ignore it and keep the first challenge, also when
+     * authentication started from the Identity response.
+     */
+    sendbuf = testngap_build_uplink_nas_transport(test_ue, repeated);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testgnb_ngap_send(ngap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
     /* Send Authentication response */
     gmmbuf = testgmm_build_authentication_response(test_ue);
     ABTS_PTR_NOTNULL(tc, gmmbuf);
@@ -138,6 +154,8 @@ static void test1_func(abts_case *tc, void *data)
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, OGS_NAS_5GS_SECURITY_MODE_COMMAND,
+            test_ue->gmm_message_type);
 
     /* Preserve this active KSI across the failed authentication attempts. */
     active_ksi = test_ue->nas.ksi;

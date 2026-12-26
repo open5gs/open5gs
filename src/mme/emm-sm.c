@@ -1318,6 +1318,30 @@ void emm_state_authentication(ogs_fsm_t *s, mme_event_t *e)
             break;
 
         case OGS_NAS_EPS_ATTACH_REQUEST:
+            /*
+             * TS 24.301 5.5.1.2.7: if the UE repeats the same ATTACH
+             * REQUEST before the MME has accepted or rejected the first
+             * one, continue the first procedure and ignore the second
+             * request. A new AIR would clear XRES, so the answer to the
+             * first challenge would fail.
+             *
+             * hash_mme is the hash of the request being authenticated.
+             *
+             * A different request starts a new procedure. So does the same
+             * request in an INITIAL UE MESSAGE, because the first challenge
+             * was sent on the previous S1 connection.
+             */
+            if (e->s1ap_code == S1AP_ProcedureCode_id_uplinkNASTransport) {
+                uint8_t hash_mme[OGS_HASH_MME_LEN];
+
+                ogs_kdf_hash_mme(e->pkbuf->data, e->pkbuf->len, hash_mme);
+                if (memcmp(mme_ue->hash_mme, hash_mme, sizeof(hash_mme)) == 0) {
+                    ogs_warn("[UE:%d] Ignore repeated Attach request "
+                            "during authentication", mme_ue->id);
+                    break;
+                }
+            }
+
             ogs_warn("[%s] Attach request", mme_ue->imsi_bcd);
             rv = emm_handle_attach_request(
                     enb_ue, mme_ue, &message->emm.attach_request, e->pkbuf);

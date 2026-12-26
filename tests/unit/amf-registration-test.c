@@ -54,6 +54,7 @@ static struct {
     bool eir_enabled;
     ogs_eir_action_e unknown_action, failure_action, missing_pei_action;
     bool ran_removed;
+    NGAP_ProcedureCode_t ngap_code; /* Carries the NAS message in dispatch() */
 } *f;
 
 static amf_ue_t *registration_ue(ogs_pool_id_t id)
@@ -425,6 +426,7 @@ static void fixture_init(int sessions)
     f->failure_action = amf_self()->eir.failure_action;
     f->missing_pei_action = amf_self()->eir.missing_pei_action;
     f->eir_result = OGS_OK;
+    f->ngap_code = NGAP_ProcedureCode_id_InitialUEMessage;
     amf_self()->num_of_integrity_order = 1;
     amf_self()->integrity_order[0] = OGS_NAS_SECURITY_ALGORITHMS_128_NIA2;
     amf_self()->eir.enabled = false;
@@ -513,10 +515,16 @@ static void dispatch_ngksi(uint8_t type, bool protected, bool invalid,
     ogs_nas_5gs_mobile_identity_guti_t guti = {0};
     ogs_nas_security_header_type_t h = {0};
     ogs_pkbuf_t *container = NULL;
+    /* Only compared with the previous request, so it need not be decodable */
+    uint8_t nas[] = { type, tsc, ksi };
+    ogs_pkbuf_t *pkbuf = ogs_pkbuf_alloc(NULL, sizeof(nas));
+    ogs_assert(pkbuf);
+    ogs_pkbuf_put_data(pkbuf, nas, sizeof(nas));
+    event.pkbuf = pkbuf;
     event.h.id = AMF_EVENT_5GMM_MESSAGE;
     event.amf_ue_id = f->ue.id;
     event.ran_ue_id = f->ran.id;
-    event.ngap.code = NGAP_ProcedureCode_id_InitialUEMessage;
+    event.ngap.code = f->ngap_code;
     event.nas.message = &message;
     h.integrity_protected = protected;
     h.ciphered = protected;
@@ -564,6 +572,7 @@ static void dispatch_ngksi(uint8_t type, bool protected, bool invalid,
     }
     ogs_fsm_dispatch(&f->ue.sm, &event);
     if (container) ogs_pkbuf_free(container);
+    ogs_pkbuf_free(pkbuf);
 }
 
 static void dispatch(uint8_t type, bool protected, bool invalid)
@@ -776,6 +785,11 @@ static void retry_after_failure_confirmation(abts_case *tc, void *data)
             OGS_NAS_5GS_AUTHENTICATION_FAILURE_AUTHENTICATION_FAILURE_PARAMETER_PRESENT;
         ogs_fsm_dispatch(&f->ue.sm, &event);
 
+        /* [Issue #5373] A repeated request is ignored while the failure is
+         * reported. It must not turn the resynchronization into a retry. */
+        f->ngap_code = NGAP_ProcedureCode_id_UplinkNASTransport;
+        dispatch(OGS_NAS_5GS_REGISTRATION_REQUEST, false, false);
+
         ABTS_INT_EQUAL(tc, 1, f->auth);
         ABTS_INT_EQUAL(tc, 1, f->null_confirmations);
         ABTS_INT_EQUAL(tc, i == 0 ? AMF_AUTH_FAILURE_RESYNC :
@@ -881,10 +895,24 @@ static void ausf_transport_failure_rejects_with_gateway_timeout(
         xact.service_name = OpenAPI_service_name_nausf_auth;
         xact.state = states[i];
         ogs_list_add(&f->ue.sbi.xact_list, &xact);
+        /* The challenge stays pending until the AUSF confirms it. */
+        if (states[i] == AMF_AUTH_CONFIRM)
+            provide_confirmation_uri();
         simulate_discovery_failure(&xact);
         ABTS_INT_EQUAL(tc, 1, f->rejects);
         ABTS_INT_EQUAL(tc, OGS_SBI_HTTP_STATUS_GATEWAY_TIMEOUT,
                 f->sbi_reject_status);
+
+        /* [Issue #5373] The UE was rejected but is still in the same state.
+         * Its retry with the same request must start authentication. */
+        ABTS_TRUE(tc, OGS_FSM_CHECK(&f->ue.sm, gmm_state_authentication));
+        ABTS_INT_EQUAL(tc, OGS_INVALID_POOL_ID,
+                f->ue.confirmation_for_5g_aka.xact_id);
+        ABTS_PTR_EQUAL(tc, NULL, f->ue.confirmation_for_5g_aka.pending_uri);
+        ABTS_INT_EQUAL(tc, 1, f->auth);
+        f->ngap_code = NGAP_ProcedureCode_id_UplinkNASTransport;
+        dispatch(OGS_NAS_5GS_REGISTRATION_REQUEST, false, false);
+        ABTS_INT_EQUAL(tc, 2, f->auth);
         fixture_final();
     }
 }

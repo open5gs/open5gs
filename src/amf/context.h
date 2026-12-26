@@ -549,6 +549,13 @@ struct amf_ue_s {
         ogs_sbi_client_t *client; /* Current vector endpoint. */
         ogs_sbi_client_t *confirmed_client; /* Keep DELETE endpoint alive. */
     } confirmation_for_5g_aka;
+
+    /*
+     * SHA-256 of the last REGISTRATION REQUEST handled. A repeated
+     * request is recognized by it, as by hash_mme in the MME.
+     */
+    uint8_t         registration_request_digest[OGS_SHA256_DIGEST_SIZE];
+
     /* Random challenge value */
     uint8_t         rand[OGS_RAND_LEN];
     /* Authentication token */
