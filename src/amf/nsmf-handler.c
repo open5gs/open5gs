@@ -727,10 +727,14 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                 if (SmContextUpdatedData && !n1SmMsg &&
                         SmContextUpdatedData->up_cnx_state ==
                             OpenAPI_up_cnx_state_DEACTIVATED &&
-                        SmContextUpdatedData->cause ==
-                            OpenAPI_cause_INSUFFICIENT_UP_RESOURCES) {
-                    return fail_reactivation(amf_ue, ran_ue, sess, state,
-                        OGS_5GMM_CAUSE_INSUFFICIENT_USER_PLANE_RESOURCES_FOR_THE_PDU_SESSION);
+                        SmContextUpdatedData->cause != OpenAPI_cause_NULL) {
+                    ogs_nas_5gmm_cause_t cause = 0;
+
+                    if (SmContextUpdatedData->cause ==
+                            OpenAPI_cause_INSUFFICIENT_UP_RESOURCES)
+                        cause = OGS_5GMM_CAUSE_INSUFFICIENT_USER_PLANE_RESOURCES_FOR_THE_PDU_SESSION;
+
+                    return fail_reactivation(amf_ue, ran_ue, sess, state, cause);
                 }
 
                 /* Issue #4409: a malformed success is not a rejection. */
