@@ -619,6 +619,31 @@ static void test1_func(abts_case *tc, void *data)
     test_ue_remove(test_ue);
 }
 
+/* Receive Error Indication with the UE S1AP IDs that test_ue has sent */
+static void recv_error_indication(abts_case *tc, test_ue_t *test_ue,
+        ogs_socknode_t *s1ap, S1AP_Cause_PR group, long cause)
+{
+    S1AP_MME_UE_S1AP_ID_t mme_ue_s1ap_id = test_ue->mme_ue_s1ap_id;
+    S1AP_ENB_UE_S1AP_ID_t enb_ue_s1ap_id = test_ue->enb_ue_s1ap_id;
+    ogs_pkbuf_t *recvbuf = NULL;
+    ogs_pkbuf_t *expected = NULL;
+
+    recvbuf = testenb_s1ap_read(s1ap);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    ogs_assert(recvbuf);
+
+    expected = ogs_s1ap_build_error_indication(
+            &mme_ue_s1ap_id, &enb_ue_s1ap_id, group, cause, NULL);
+    ogs_assert(expected);
+
+    ABTS_INT_EQUAL(tc, expected->len, recvbuf->len);
+    ABTS_TRUE(tc, expected->len == recvbuf->len &&
+            memcmp(expected->data, recvbuf->data, expected->len) == 0);
+
+    ogs_pkbuf_free(expected);
+    ogs_pkbuf_free(recvbuf);
+}
+
 static void test2_func(abts_case *tc, void *data)
 {
     int rv;
@@ -887,6 +912,17 @@ static void test2_func(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
 
+    /* Send Handover Notify before Handover Request Ack */
+    sendbuf = test_s1ap_build_handover_notify(test_ue);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testenb_s1ap_send(s1ap2, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /* Receive Error Indication */
+    recv_error_indication(tc, test_ue, s1ap2,
+            S1AP_Cause_PR_protocol,
+            S1AP_CauseProtocol_message_not_compatible_with_receiver_state);
+
     /* Send Handover Request Ack */
     ogs_list_for_each(&sess->bearer_list, bearer) {
         bearer->enb_s1u_addr = test_self()->gnb1_addr;
@@ -902,6 +938,25 @@ static void test2_func(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
 
+    /*
+     * A Handover Cancel with a wrong eNB UE S1AP ID is rejected and
+     * leaves the prepared handover for the valid Handover Cancel below.
+     */
+    test_ue->enb_ue_s1ap_id++;
+    sendbuf = test_s1ap_build_handover_cancel(test_ue,
+            S1AP_Cause_PR_radioNetwork,
+            S1AP_CauseRadioNetwork_tS1relocprep_expiry);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testenb_s1ap_send(s1ap1, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /* Receive Error Indication */
+    recv_error_indication(tc, test_ue, s1ap1,
+            S1AP_Cause_PR_radioNetwork,
+            S1AP_CauseRadioNetwork_unknown_pair_ue_s1ap_id);
+
+    test_ue->enb_ue_s1ap_id--;
+
     /* Send Handover Cancel */
     sendbuf = test_s1ap_build_handover_cancel(test_ue,
             S1AP_Cause_PR_radioNetwork,
@@ -915,6 +970,22 @@ static void test2_func(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
 
+    /*
+     * Send a late Handover Notify. The target is being released, so the
+     * UE stays on the source, which receives Handover Cancel Ack below.
+     */
+    sendbuf = test_s1ap_build_handover_notify(test_ue);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testenb_s1ap_send(s1ap2, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /* Receive Error Indication */
+    recvbuf = testenb_s1ap_read(s1ap2);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    tests1ap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, S1AP_ProcedureCode_id_ErrorIndication,
+            test_ue->s1ap_procedure_code);
+
     /* Send UE Context Release Complete */
     sendbuf = test_s1ap_build_ue_context_release_complete(test_ue);
     ABTS_PTR_NOTNULL(tc, sendbuf);
@@ -925,6 +996,8 @@ static void test2_func(abts_case *tc, void *data)
     recvbuf = testenb_s1ap_read(s1ap1);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc, S1AP_ProcedureCode_id_HandoverCancel,
+            test_ue->s1ap_procedure_code);
 
     ogs_msleep(300);
 

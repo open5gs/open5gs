@@ -1070,6 +1070,30 @@ static void direct_complete_func(abts_case *tc, void *data)
     test_ue_remove(test_ue);
 }
 
+/* Receive ErrorIndication with the UE NGAP IDs that test_ue has sent */
+static void recv_error_indication(abts_case *tc, test_ue_t *test_ue,
+        ogs_socknode_t *ngap, NGAP_Cause_PR group, long cause)
+{
+    ogs_pkbuf_t *recvbuf = NULL;
+    ogs_pkbuf_t *expected = NULL;
+
+    recvbuf = testgnb_ngap_read(ngap);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    ogs_assert(recvbuf);
+
+    expected = ogs_ngap_build_error_indication(
+            &test_ue->ran_ue_ngap_id, &test_ue->amf_ue_ngap_id,
+            group, cause, NULL);
+    ogs_assert(expected);
+
+    ABTS_INT_EQUAL(tc, expected->len, recvbuf->len);
+    ABTS_TRUE(tc, expected->len == recvbuf->len &&
+            memcmp(expected->data, recvbuf->data, expected->len) == 0);
+
+    ogs_pkbuf_free(expected);
+    ogs_pkbuf_free(recvbuf);
+}
+
 static void direct_cancel_func(abts_case *tc, void *data)
 {
     const bool target_release = data != NULL;
@@ -1389,6 +1413,24 @@ static void direct_cancel_func(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, recvbuf);
     ogs_pkbuf_free(recvbuf);
 
+    /*
+     * [Issue #5372] A HandoverCancel with a wrong RAN UE NGAP ID and no
+     * handover: the AMF returns the received ID, not the stored one.
+     */
+    test_ue->ran_ue_ngap_id++;
+    sendbuf = testngap_build_handover_cancel(test_ue,
+            NGAP_Cause_PR_radioNetwork,
+            NGAP_CauseRadioNetwork_txnrelocoverall_expiry);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testgnb_ngap_send(ngap1, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /* Receive ErrorIndication */
+    recv_error_indication(tc, test_ue, ngap1,
+            NGAP_Cause_PR_radioNetwork,
+            NGAP_CauseRadioNetwork_inconsistent_remote_UE_NGAP_ID);
+    test_ue->ran_ue_ngap_id--;
+
     /* Send HandoverRequired */
     sendbuf = testngap_build_handover_required(
             test_ue, NGAP_HandoverType_intra5gs,
@@ -1404,6 +1446,17 @@ static void direct_cancel_func(abts_case *tc, void *data)
     recvbuf = testgnb_ngap_read(ngap2);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
+
+    /* Send HandoverNotify before HandoverRequestAcknowledge */
+    sendbuf = testngap_build_handover_notify(test_ue);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testgnb_ngap_send(ngap2, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /* Receive ErrorIndication */
+    recv_error_indication(tc, test_ue, ngap2,
+            NGAP_Cause_PR_protocol,
+            NGAP_CauseProtocol_message_not_compatible_with_receiver_state);
 
     /* Send HandoverRequestAcknowledge */
     ogs_list_for_each(&test_ue->sess_list, sess)
@@ -1433,6 +1486,24 @@ static void direct_cancel_func(abts_case *tc, void *data)
                 NGAP_Cause_PR_radioNetwork,
                 NGAP_CauseRadioNetwork_radio_connection_with_ue_lost, false);
     } else {
+        /*
+         * A HandoverCancel with a wrong RAN UE NGAP ID is rejected and
+         * leaves the prepared handover for the valid HandoverCancel below.
+         */
+        test_ue->ran_ue_ngap_id = source_ran_id + 1;
+        sendbuf = testngap_build_handover_cancel(test_ue,
+                NGAP_Cause_PR_radioNetwork,
+                NGAP_CauseRadioNetwork_txnrelocoverall_expiry);
+        ABTS_PTR_NOTNULL(tc, sendbuf);
+        rv = testgnb_ngap_send(ngap1, sendbuf);
+        ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+        /* Receive ErrorIndication */
+        recv_error_indication(tc, test_ue, ngap1,
+                NGAP_Cause_PR_radioNetwork,
+                NGAP_CauseRadioNetwork_inconsistent_remote_UE_NGAP_ID);
+
+        test_ue->ran_ue_ngap_id = source_ran_id;
         sendbuf = testngap_build_handover_cancel(test_ue,
                 NGAP_Cause_PR_radioNetwork,
                 NGAP_CauseRadioNetwork_txnrelocoverall_expiry);

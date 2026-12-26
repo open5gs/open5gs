@@ -72,7 +72,8 @@ static enb_ue_t *s1ap_find_enb_ue_by_message_ue_ids(
 
     if (*ENB_UE_S1AP_ID > 0x00ffffff) {
         ogs_error("Invalid ENB_UE_S1AP_ID [%ld]", *ENB_UE_S1AP_ID);
-        r = s1ap_send_error_indication(enb, NULL, ENB_UE_S1AP_ID,
+        /* An out-of-range ID cannot be encoded in the Error Indication. */
+        r = s1ap_send_error_indication(enb, NULL, NULL,
                 S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
@@ -114,15 +115,35 @@ static enb_ue_t *s1ap_find_enb_ue_by_message_ue_ids(
         return NULL;
     }
 
+    /*
+     * TS 36.413 10.4: a handover target that has not acknowledged has no
+     * eNB UE S1AP ID yet. There is nothing to compare, and no message that
+     * needs a pair of IDs is expected from it.
+     */
+    if (enb_ue->enb_ue_s1ap_id == INVALID_UE_S1AP_ID) {
+        ogs_warn("Handover not acknowledged [MME_UE_S1AP_ID:%lld]",
+                (long long)*MME_UE_S1AP_ID);
+        r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID,
+                S1AP_Cause_PR_protocol,
+                S1AP_CauseProtocol_message_not_compatible_with_receiver_state);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
+        return NULL;
+    }
+
+    /*
+     * TS 36.413 10.6: the MME UE S1AP ID is known, but the eNB UE S1AP ID
+     * differs from the stored one. Return the received IDs to the eNB.
+     */
     if (enb_ue->enb_ue_s1ap_id != *ENB_UE_S1AP_ID) {
-        ogs_error("Invalid ENB_UE_S1AP_ID[%lld] for "
+        ogs_warn("Invalid ENB_UE_S1AP_ID[%lld] for "
                 "MME_UE_S1AP_ID[%lld] [expected:%u]",
                 (long long)*ENB_UE_S1AP_ID,
                 (long long)*MME_UE_S1AP_ID,
                 enb_ue->enb_ue_s1ap_id);
         r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID,
                 S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unknown_mme_ue_s1ap_id);
+                S1AP_CauseRadioNetwork_unknown_pair_ue_s1ap_id);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
         return NULL;
@@ -2238,6 +2259,10 @@ void s1ap_handle_ue_context_release_request(
         return;
     }
 
+    /*
+     * TS 36.413 10.6: the MME UE S1AP ID is known, but the eNB UE S1AP ID
+     * differs from the stored one. Return the received IDs to the eNB.
+     */
     if (enb_ue->enb_ue_s1ap_id != *ENB_UE_S1AP_ID) {
         ogs_error("Invalid ENB_UE_S1AP_ID[%lld] for "
                 "MME_UE_S1AP_ID[%lld] [expected:%u]",
@@ -2247,7 +2272,7 @@ void s1ap_handle_ue_context_release_request(
         r = s1ap_send_error_indication(enb,
                 MME_UE_S1AP_ID, ENB_UE_S1AP_ID,
                 S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unknown_mme_ue_s1ap_id);
+                S1AP_CauseRadioNetwork_unknown_pair_ue_s1ap_id);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
         return;
@@ -3860,57 +3885,10 @@ void s1ap_handle_handover_required(mme_enb_t *enb, ogs_s1ap_message_t *message)
     ogs_debug("    IP[%s] ENB_ID[%d]",
             OGS_ADDR(enb->sctp.addr, buf), enb->enb_id);
 
-    if (!ENB_UE_S1AP_ID) {
-        ogs_error("No ENB_UE_S1AP_ID");
-        r = s1ap_send_error_indication(enb, NULL, NULL,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (*ENB_UE_S1AP_ID > 0x00ffffff) {
-        ogs_error("Invalid ENB_UE_S1AP_ID [%lx]", *ENB_UE_S1AP_ID);
-        r = s1ap_send_error_indication(enb, NULL, NULL,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (!MME_UE_S1AP_ID) {
-        ogs_error("No MME_UE_S1AP_ID");
-        r = s1ap_send_error_indication(enb, NULL, ENB_UE_S1AP_ID,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    source_ue = enb_ue_find_by_mme_ue_s1ap_id(*MME_UE_S1AP_ID);
+    source_ue = s1ap_find_enb_ue_by_message_ue_ids(
+            enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID);
     if (!source_ue) {
-        ogs_error("No eNB UE Context : MME_UE_S1AP_ID[%lld]",
-                (long long)*MME_UE_S1AP_ID);
-        r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID, NULL,
-                S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unknown_mme_ue_s1ap_id);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (source_ue->enb_id != enb->id) {
-        ogs_error("MME_UE_S1AP_ID[%lld] does not belong to this eNB "
-                "[UE:eNB-ID:%llu, Message:eNB-ID:%llu]",
-                (long long)*MME_UE_S1AP_ID,
-                (unsigned long long)source_ue->enb_id,
-                (unsigned long long)enb->id);
-        r = s1ap_send_error_indication(
-                enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID,
-                S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unknown_mme_ue_s1ap_id);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        ogs_warn("%s: Failed to find eNB UE by S1AP UE IDs", __func__);
         return;
     }
 
@@ -4619,57 +4597,10 @@ void s1ap_handle_handover_cancel(mme_enb_t *enb, ogs_s1ap_message_t *message)
     ogs_debug("    IP[%s] ENB_ID[%d]",
             OGS_ADDR(enb->sctp.addr, buf), enb->enb_id);
 
-    if (!ENB_UE_S1AP_ID) {
-        ogs_error("No ENB_UE_S1AP_ID");
-        r = s1ap_send_error_indication(enb, NULL, NULL,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (*ENB_UE_S1AP_ID > 0x00ffffff) {
-        ogs_error("Invalid ENB_UE_S1AP_ID [%lx]", *ENB_UE_S1AP_ID);
-        r = s1ap_send_error_indication(enb, NULL, NULL,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (!MME_UE_S1AP_ID) {
-        ogs_error("No MME_UE_S1AP_ID");
-        r = s1ap_send_error_indication(enb, NULL, ENB_UE_S1AP_ID,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    source_ue = enb_ue_find_by_mme_ue_s1ap_id(*MME_UE_S1AP_ID);
+    source_ue = s1ap_find_enb_ue_by_message_ue_ids(
+            enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID);
     if (!source_ue) {
-        ogs_error("No eNB UE Context : MME_UE_S1AP_ID[%lld]",
-                (long long)*MME_UE_S1AP_ID);
-        r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID, NULL,
-                S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unknown_mme_ue_s1ap_id);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (source_ue->enb_id != enb->id) {
-        ogs_error("MME_UE_S1AP_ID[%lld] does not belong to this eNB "
-                "[UE:eNB-ID:%llu, Message:eNB-ID:%llu]",
-                (long long)*MME_UE_S1AP_ID,
-                (unsigned long long)source_ue->enb_id,
-                (unsigned long long)enb->id);
-        r = s1ap_send_error_indication(
-                enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID,
-                S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unknown_mme_ue_s1ap_id);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        ogs_warn("%s: Failed to find eNB UE by S1AP UE IDs", __func__);
         return;
     }
 
@@ -4756,63 +4687,10 @@ void s1ap_handle_enb_status_transfer(
     ogs_debug("    IP[%s] ENB_ID[%d]",
             OGS_ADDR(enb->sctp.addr, buf), enb->enb_id);
 
-    if (!ENB_UE_S1AP_ID) {
-        ogs_error("No ENB_UE_S1AP_ID");
-        r = s1ap_send_error_indication(enb, NULL, NULL,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (*ENB_UE_S1AP_ID > 0x00ffffff) {
-
-        /*
-         * The test code is using this problem,
-         * so we use WARN here instead of ERROR.
-         */
-        ogs_warn("Invalid ENB_UE_S1AP_ID [%lx]", *ENB_UE_S1AP_ID);
-
-        r = s1ap_send_error_indication(enb, NULL, NULL,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (!MME_UE_S1AP_ID) {
-        ogs_error("No MME_UE_S1AP_ID");
-        r = s1ap_send_error_indication(enb, NULL, ENB_UE_S1AP_ID,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    source_ue = enb_ue_find_by_mme_ue_s1ap_id(*MME_UE_S1AP_ID);
+    source_ue = s1ap_find_enb_ue_by_message_ue_ids(
+            enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID);
     if (!source_ue) {
-        ogs_error("No eNB UE Context : MME_UE_S1AP_ID[%lld]",
-                (long long)*MME_UE_S1AP_ID);
-        r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID, NULL,
-                S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unknown_mme_ue_s1ap_id);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (source_ue->enb_id != enb->id) {
-        ogs_error("MME_UE_S1AP_ID[%lld] does not belong to this eNB "
-                "[UE:eNB-ID:%llu, Message:eNB-ID:%llu]",
-                (long long)*MME_UE_S1AP_ID,
-                (unsigned long long)source_ue->enb_id,
-                (unsigned long long)enb->id);
-        r = s1ap_send_error_indication(
-                enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID,
-                S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unknown_mme_ue_s1ap_id);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        ogs_warn("%s: Failed to find eNB UE by S1AP UE IDs", __func__);
         return;
     }
 
@@ -4904,69 +4782,11 @@ void s1ap_handle_handover_notification(
     ogs_debug("    IP[%s] ENB_ID[%d]",
             OGS_ADDR(enb->sctp.addr, buf), enb->enb_id);
 
-    if (!ENB_UE_S1AP_ID) {
-        ogs_error("No ENB_UE_S1AP_ID");
-        r = s1ap_send_error_indication(enb, NULL, NULL,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (*ENB_UE_S1AP_ID > 0x00ffffff) {
-        ogs_error("Invalid ENB_UE_S1AP_ID [%lx]", *ENB_UE_S1AP_ID);
-        r = s1ap_send_error_indication(enb, NULL, NULL,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (!MME_UE_S1AP_ID) {
-        ogs_error("No MME_UE_S1AP_ID");
-        r = s1ap_send_error_indication(enb, NULL, ENB_UE_S1AP_ID,
-                S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    target_ue = enb_ue_find_by_mme_ue_s1ap_id(*MME_UE_S1AP_ID);
+    /* This also rejects a target that has not acknowledged the handover */
+    target_ue = s1ap_find_enb_ue_by_message_ue_ids(
+            enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID);
     if (!target_ue) {
-        ogs_error("No eNB UE Context : MME_UE_S1AP_ID[%lld]",
-                (long long)*MME_UE_S1AP_ID);
-        r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID, NULL,
-                S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unknown_mme_ue_s1ap_id);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (target_ue->enb_id != enb->id) {
-        ogs_error("MME_UE_S1AP_ID[%lld] does not belong to this eNB "
-                "[UE:eNB-ID:%llu, Message:eNB-ID:%llu]",
-                (long long)*MME_UE_S1AP_ID,
-                (unsigned long long)target_ue->enb_id,
-                (unsigned long long)enb->id);
-        r = s1ap_send_error_indication(
-                enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID,
-                S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unknown_mme_ue_s1ap_id);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    /* TS 36.413 10.4: a target that has not acknowledged cannot notify */
-    if (target_ue->enb_ue_s1ap_id == INVALID_UE_S1AP_ID) {
-        ogs_error("Handover not acknowledged [MME_UE_S1AP_ID:%lld]",
-                (long long)*MME_UE_S1AP_ID);
-        r = s1ap_send_error_indication(enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID,
-                S1AP_Cause_PR_protocol,
-                S1AP_CauseProtocol_message_not_compatible_with_receiver_state);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        ogs_warn("%s: Failed to find eNB UE by S1AP UE IDs", __func__);
         return;
     }
 
@@ -5004,6 +4824,24 @@ void s1ap_handle_handover_notification(
     mme_ue = mme_ue_find_by_id(source_ue->mme_ue_id);
     if (!mme_ue) {
         ogs_error("No UE(mme-ue) context");
+        return;
+    }
+
+    /*
+     * TS 36.413 10.4: once the target is being released (e.g. after
+     * HandoverCancel), a late HandoverNotify must not complete the handover
+     * and release the source UE context.
+     */
+    if (target_ue->ue_ctx_rel_action != S1AP_UE_CTX_REL_INVALID_ACTION) {
+        ogs_warn("Target is being released [MME_UE_S1AP_ID:%d, Action:%d]",
+                target_ue->mme_ue_s1ap_id, target_ue->ue_ctx_rel_action);
+        r = s1ap_send_error_indication_with_diagnostics(
+                enb, MME_UE_S1AP_ID, ENB_UE_S1AP_ID,
+                S1AP_Cause_PR_protocol,
+                S1AP_CauseProtocol_message_not_compatible_with_receiver_state,
+                ogs_s1ap_build_criticality_diagnostics(initiatingMessage, -1));
+        if (r != OGS_OK)
+            ogs_error("Failed to send Error Indication [%d]", r);
         return;
     }
 

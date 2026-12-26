@@ -169,8 +169,29 @@ static ran_ue_t *ngap_find_ran_ue_by_message_ue_ids(
         return NULL;
     }
 
+    /*
+     * TS 38.413 10.4: a handover target that has not acknowledged has no
+     * RAN UE NGAP ID yet. There is nothing to compare, and no message that
+     * needs a pair of IDs is expected from it.
+     */
+    if (ran_ue->ran_ue_ngap_id == INVALID_UE_NGAP_ID) {
+        ogs_warn("Handover not acknowledged [AMF_UE_NGAP_ID:%lld]",
+                (long long)amf_ue_ngap_id);
+        r = ngap_send_error_indication(
+                gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
+                NGAP_Cause_PR_protocol,
+                NGAP_CauseProtocol_message_not_compatible_with_receiver_state);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
+        return NULL;
+    }
+
+    /*
+     * TS 38.413 10.6: the AMF UE NGAP ID is known, but the RAN UE NGAP ID
+     * differs from the stored one. Return the received IDs to the gNB.
+     */
     if (ran_ue->ran_ue_ngap_id != *RAN_UE_NGAP_ID) {
-        ogs_error("Invalid RAN_UE_NGAP_ID[%lld] for "
+        ogs_warn("Invalid RAN_UE_NGAP_ID[%lld] for "
                 "AMF_UE_NGAP_ID[%lld] [expected:%lld]",
                 (long long)*RAN_UE_NGAP_ID,
                 (long long)amf_ue_ngap_id,
@@ -178,7 +199,7 @@ static ran_ue_t *ngap_find_ran_ue_by_message_ue_ids(
         r = ngap_send_error_indication(
                 gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
                 NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
+                NGAP_CauseRadioNetwork_inconsistent_remote_UE_NGAP_ID);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
         return NULL;
@@ -1344,7 +1365,6 @@ void ngap_handle_ue_context_modification_response(
 {
     int i;
     char buf[OGS_ADDRSTRLEN];
-    uint64_t amf_ue_ngap_id;
 
     ran_ue_t *ran_ue = NULL;
 
@@ -1383,28 +1403,16 @@ void ngap_handle_ue_context_modification_response(
     ogs_debug("    IP[%s] RAN_ID[%d]",
             OGS_ADDR(gnb->sctp.addr, buf), gnb->gnb_id);
 
-    if (AMF_UE_NGAP_ID) {
-
-        if (asn_INTEGER2uint64(AMF_UE_NGAP_ID, &amf_ue_ngap_id) != 0) {
-            ogs_warn("Invalid AMF_UE_NGAP_ID");
-        }
-
-        if (amf_ue_ngap_id > MAX_AMF_UE_NGAP_ID) {
-            ogs_warn("Overflow AMF_UE_NGAP_ID(2^40-1, 0xffffffffff) "
-                    "[0x%llx]", (long long)amf_ue_ngap_id);
-        }
-
-        ran_ue = ran_ue_find_by_amf_ue_ngap_id(amf_ue_ngap_id);
-        if (!ran_ue)
-            ogs_warn("No RAN UE Context : AMF_UE_NGAP_ID[%lld]",
-                    (long long)amf_ue_ngap_id);
-
-    } else if (RAN_UE_NGAP_ID) {
-        ran_ue = ran_ue_find_by_ran_ue_ngap_id(gnb, *RAN_UE_NGAP_ID);
-        if (!ran_ue)
-            ogs_warn("No RAN UE Context : RAN_UE_NGAP_ID[%d]",
-                    (int)*RAN_UE_NGAP_ID);
+    ran_ue = ngap_find_ran_ue_by_message_ue_ids(
+            gnb, AMF_UE_NGAP_ID, RAN_UE_NGAP_ID);
+    if (!ran_ue) {
+        ogs_warn("%s: Failed to find RAN UE by NGAP UE IDs", __func__);
+        return;
     }
+
+    ogs_debug("    RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]",
+            (long long)ran_ue->ran_ue_ngap_id,
+            (long long)ran_ue->amf_ue_ngap_id);
 }
 
 void ngap_handle_ue_context_modification_failure(
@@ -1412,7 +1420,6 @@ void ngap_handle_ue_context_modification_failure(
 {
     int i;
     char buf[OGS_ADDRSTRLEN];
-    uint64_t amf_ue_ngap_id;
 
     ran_ue_t *ran_ue = NULL;
 
@@ -1455,36 +1462,16 @@ void ngap_handle_ue_context_modification_failure(
     ogs_warn("    IP[%s] RAN_ID[%d]",
             OGS_ADDR(gnb->sctp.addr, buf), gnb->gnb_id);
 
-    if (AMF_UE_NGAP_ID) {
-
-        if (asn_INTEGER2uint64(AMF_UE_NGAP_ID, &amf_ue_ngap_id) != 0) {
-            ogs_warn("Invalid AMF_UE_NGAP_ID");
-        }
-
-        if (amf_ue_ngap_id > MAX_AMF_UE_NGAP_ID) {
-            ogs_warn("Overflow AMF_UE_NGAP_ID(2^40-1, 0xffffffffff) "
-                    "[0x%llx]", (long long)amf_ue_ngap_id);
-        }
-
-        ran_ue = ran_ue_find_by_amf_ue_ngap_id(amf_ue_ngap_id);
-        if (!ran_ue)
-            ogs_warn("No RAN UE Context : AMF_UE_NGAP_ID[%lld]",
-                    (long long)amf_ue_ngap_id);
-        else
-            ogs_warn("    RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]",
-                    (long long)ran_ue->ran_ue_ngap_id,
-                    (long long)ran_ue->amf_ue_ngap_id);
-
-    } else if (RAN_UE_NGAP_ID) {
-        ran_ue = ran_ue_find_by_ran_ue_ngap_id(gnb, *RAN_UE_NGAP_ID);
-        if (!ran_ue)
-            ogs_warn("No RAN UE Context : RAN_UE_NGAP_ID[%d]",
-                    (int)*RAN_UE_NGAP_ID);
-        else
-            ogs_warn("    RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]",
-                    (long long)ran_ue->ran_ue_ngap_id,
-                    (long long)ran_ue->amf_ue_ngap_id);
+    ran_ue = ngap_find_ran_ue_by_message_ue_ids(
+            gnb, AMF_UE_NGAP_ID, RAN_UE_NGAP_ID);
+    if (!ran_ue) {
+        ogs_warn("%s: Failed to find RAN UE by NGAP UE IDs", __func__);
+        return;
     }
+
+    ogs_warn("    RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]",
+            (long long)ran_ue->ran_ue_ngap_id,
+            (long long)ran_ue->amf_ue_ngap_id);
 
     if (Cause) {
         ogs_warn("    Cause[Group:%d Cause:%d]",
@@ -1612,6 +1599,10 @@ void ngap_handle_ue_context_release_request(
         return;
     }
 
+    /*
+     * TS 38.413 10.6: the AMF UE NGAP ID is known, but the RAN UE NGAP ID
+     * differs from the stored one. Return the received IDs to the gNB.
+     */
     if (ran_ue->ran_ue_ngap_id != *RAN_UE_NGAP_ID) {
         ogs_error("Invalid RAN_UE_NGAP_ID[%lld] for "
                 "AMF_UE_NGAP_ID[%lld] [expected:%lld]",
@@ -1621,7 +1612,7 @@ void ngap_handle_ue_context_release_request(
         r = ngap_send_error_indication(
                 gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
                 NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
+                NGAP_CauseRadioNetwork_inconsistent_remote_UE_NGAP_ID);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
         return;
@@ -3281,7 +3272,6 @@ void ngap_handle_handover_required(
 
     amf_ue_t *amf_ue = NULL;
     ran_ue_t *source_ue = NULL, *target_ue = NULL;
-    uint64_t amf_ue_ngap_id;
 
     amf_gnb_t *target_gnb = NULL;
     uint32_t target_gnb_id;
@@ -3350,59 +3340,10 @@ void ngap_handle_handover_required(
     ogs_debug("    IP[%s] RAN_ID[%d]",
             OGS_ADDR(gnb->sctp.addr, buf), gnb->gnb_id);
 
-    if (!AMF_UE_NGAP_ID) {
-        ogs_error("No AMF_UE_NGAP_ID");
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (asn_INTEGER2uint64(AMF_UE_NGAP_ID, &amf_ue_ngap_id) != 0) {
-        ogs_error("Invalid AMF_UE_NGAP_ID");
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (amf_ue_ngap_id > MAX_AMF_UE_NGAP_ID) {
-        ogs_error("Overflow AMF_UE_NGAP_ID(2^40-1, 0xffffffffff) [0x%llx]",
-                (long long)amf_ue_ngap_id);
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    source_ue = ran_ue_find_by_amf_ue_ngap_id(amf_ue_ngap_id);
+    source_ue = ngap_find_ran_ue_by_message_ue_ids(
+            gnb, AMF_UE_NGAP_ID, RAN_UE_NGAP_ID);
     if (!source_ue) {
-        ogs_error("No RAN UE Context : AMF_UE_NGAP_ID[%lld]",
-                (long long)amf_ue_ngap_id);
-        r = ngap_send_error_indication(
-                gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (source_ue->gnb_id != gnb->id) {
-        ogs_error("AMF_UE_NGAP_ID[%lld] does not belong to this gNB "
-                "[UE:gNB-ID:%llu, Message:gNB-ID:%llu]",
-                (long long)amf_ue_ngap_id,
-                (unsigned long long)source_ue->gnb_id,
-                (unsigned long long)gnb->id);
-        r = ngap_send_error_indication(
-                gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        ogs_warn("%s: Failed to find RAN UE by NGAP UE IDs", __func__);
         return;
     }
 
@@ -3413,7 +3354,7 @@ void ngap_handle_handover_required(
     amf_ue = amf_ue_find_by_id(source_ue->amf_ue_id);
     if (!amf_ue) {
         ogs_error("Cannot find AMF-UE Context [%lld]",
-                (long long)amf_ue_ngap_id);
+                (long long)source_ue->amf_ue_ngap_id);
         r = ngap_send_error_indication(
                 gnb, &source_ue->ran_ue_ngap_id, &source_ue->amf_ue_ngap_id,
                 NGAP_Cause_PR_radioNetwork,
@@ -4319,7 +4260,6 @@ void ngap_handle_handover_cancel(
     amf_ue_t *amf_ue = NULL;
     amf_sess_t *sess = NULL;
     ran_ue_t *source_ue = NULL, *target_ue = NULL;
-    uint64_t amf_ue_ngap_id;
     amf_nsmf_pdusession_sm_context_param_t param;
 
     NGAP_InitiatingMessage_t *initiatingMessage = NULL;
@@ -4361,66 +4301,17 @@ void ngap_handle_handover_cancel(
     ogs_debug("    IP[%s] RAN_ID[%d]",
             OGS_ADDR(gnb->sctp.addr, buf), gnb->gnb_id);
 
-    if (!AMF_UE_NGAP_ID) {
-        ogs_error("No AMF_UE_NGAP_ID");
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (asn_INTEGER2uint64(AMF_UE_NGAP_ID, &amf_ue_ngap_id) != 0) {
-        ogs_error("Invalid AMF_UE_NGAP_ID");
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (amf_ue_ngap_id > MAX_AMF_UE_NGAP_ID) {
-        ogs_error("Overflow AMF_UE_NGAP_ID(2^40-1, 0xffffffffff) [0x%llx]",
-                (long long)amf_ue_ngap_id);
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    source_ue = ran_ue_find_by_amf_ue_ngap_id(amf_ue_ngap_id);
+    source_ue = ngap_find_ran_ue_by_message_ue_ids(
+            gnb, AMF_UE_NGAP_ID, RAN_UE_NGAP_ID);
     if (!source_ue) {
-        ogs_error("No RAN UE Context : AMF_UE_NGAP_ID[%lld]",
-                (long long)amf_ue_ngap_id);
-        r = ngap_send_error_indication(
-                gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (source_ue->gnb_id != gnb->id) {
-        ogs_error("AMF_UE_NGAP_ID[%lld] does not belong to this gNB "
-                "[UE:gNB-ID:%llu, Message:gNB-ID:%llu]",
-                (long long)amf_ue_ngap_id,
-                (unsigned long long)source_ue->gnb_id,
-                (unsigned long long)gnb->id);
-        r = ngap_send_error_indication(
-                gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        ogs_warn("%s: Failed to find RAN UE by NGAP UE IDs", __func__);
         return;
     }
 
     target_ue = ran_ue_find_by_id(source_ue->target_ue_id);
     if (!target_ue) {
         ogs_error("Cannot find Source-UE Context [%lld]",
-                (long long)amf_ue_ngap_id);
+                (long long)source_ue->amf_ue_ngap_id);
         r = ngap_send_error_indication(
                 gnb, &source_ue->ran_ue_ngap_id, &source_ue->amf_ue_ngap_id,
                 NGAP_Cause_PR_radioNetwork,
@@ -4433,7 +4324,7 @@ void ngap_handle_handover_cancel(
     if (amf_ue) amf_ue->ho_rejected++;
     if (!amf_ue) {
         ogs_error("Cannot find AMF-UE Context [%lld]",
-                (long long)amf_ue_ngap_id);
+                (long long)source_ue->amf_ue_ngap_id);
         r = ngap_send_error_indication(
                 gnb, &source_ue->ran_ue_ngap_id, &source_ue->amf_ue_ngap_id,
                 NGAP_Cause_PR_radioNetwork,
@@ -4496,7 +4387,6 @@ void ngap_handle_uplink_ran_status_transfer(
 
     amf_ue_t *amf_ue = NULL;
     ran_ue_t *source_ue = NULL, *target_ue = NULL;
-    uint64_t amf_ue_ngap_id;
 
     NGAP_InitiatingMessage_t *initiatingMessage = NULL;
     NGAP_UplinkRANStatusTransfer_t *UplinkRANStatusTransfer = NULL;
@@ -4538,66 +4428,17 @@ void ngap_handle_uplink_ran_status_transfer(
     ogs_debug("    IP[%s] RAN_ID[%d]",
             OGS_ADDR(gnb->sctp.addr, buf), gnb->gnb_id);
 
-    if (!AMF_UE_NGAP_ID) {
-        ogs_error("No AMF_UE_NGAP_ID");
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (asn_INTEGER2uint64(AMF_UE_NGAP_ID, &amf_ue_ngap_id) != 0) {
-        ogs_error("Invalid AMF_UE_NGAP_ID");
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (amf_ue_ngap_id > MAX_AMF_UE_NGAP_ID) {
-        ogs_error("Overflow AMF_UE_NGAP_ID(2^40-1, 0xffffffffff) [0x%llx]",
-                (long long)amf_ue_ngap_id);
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    source_ue = ran_ue_find_by_amf_ue_ngap_id(amf_ue_ngap_id);
+    source_ue = ngap_find_ran_ue_by_message_ue_ids(
+            gnb, AMF_UE_NGAP_ID, RAN_UE_NGAP_ID);
     if (!source_ue) {
-        ogs_error("No RAN UE Context : AMF_UE_NGAP_ID[%lld]",
-                (long long)amf_ue_ngap_id);
-        r = ngap_send_error_indication(
-                gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (source_ue->gnb_id != gnb->id) {
-        ogs_error("AMF_UE_NGAP_ID[%lld] does not belong to this gNB "
-                "[UE:gNB-ID:%llu, Message:gNB-ID:%llu]",
-                (long long)amf_ue_ngap_id,
-                (unsigned long long)source_ue->gnb_id,
-                (unsigned long long)gnb->id);
-        r = ngap_send_error_indication(
-                gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        ogs_warn("%s: Failed to find RAN UE by NGAP UE IDs", __func__);
         return;
     }
 
     target_ue = ran_ue_find_by_id(source_ue->target_ue_id);
     if (!target_ue) {
         ogs_error("Cannot find Source-UE Context [%lld]",
-                (long long)amf_ue_ngap_id);
+                (long long)source_ue->amf_ue_ngap_id);
         r = ngap_send_error_indication(
                 gnb, &source_ue->ran_ue_ngap_id, &source_ue->amf_ue_ngap_id,
                 NGAP_Cause_PR_radioNetwork,
@@ -4609,7 +4450,7 @@ void ngap_handle_uplink_ran_status_transfer(
     amf_ue = amf_ue_find_by_id(source_ue->amf_ue_id);
     if (!amf_ue) {
         ogs_error("Cannot find AMF-UE Context [%lld]",
-                (long long)amf_ue_ngap_id);
+                (long long)source_ue->amf_ue_ngap_id);
         r = ngap_send_error_indication(
                 gnb, &source_ue->ran_ue_ngap_id, &source_ue->amf_ue_ngap_id,
                 NGAP_Cause_PR_radioNetwork,
@@ -4653,7 +4494,6 @@ void ngap_handle_handover_notification(
     amf_ue_t *amf_ue = NULL;
     amf_sess_t *sess = NULL;
     ran_ue_t *source_ue = NULL, *target_ue = NULL;
-    uint64_t amf_ue_ngap_id;
     amf_nsmf_pdusession_sm_context_param_t param;
 
     NGAP_InitiatingMessage_t *initiatingMessage = NULL;
@@ -4696,66 +4536,18 @@ void ngap_handle_handover_notification(
     ogs_debug("    IP[%s] RAN_ID[%d]",
             OGS_ADDR(gnb->sctp.addr, buf), gnb->gnb_id);
 
-    if (!AMF_UE_NGAP_ID) {
-        ogs_error("No AMF_UE_NGAP_ID");
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (asn_INTEGER2uint64(AMF_UE_NGAP_ID, &amf_ue_ngap_id) != 0) {
-        ogs_error("Invalid AMF_UE_NGAP_ID");
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (amf_ue_ngap_id > MAX_AMF_UE_NGAP_ID) {
-        ogs_error("Overflow AMF_UE_NGAP_ID(2^40-1, 0xffffffffff) [0x%llx]",
-                (long long)amf_ue_ngap_id);
-        r = ngap_send_error_indication(gnb, (uint64_t *)RAN_UE_NGAP_ID, NULL,
-                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    target_ue = ran_ue_find_by_amf_ue_ngap_id(amf_ue_ngap_id);
+    /* This also rejects a target that has not acknowledged the handover */
+    target_ue = ngap_find_ran_ue_by_message_ue_ids(
+            gnb, AMF_UE_NGAP_ID, RAN_UE_NGAP_ID);
     if (!target_ue) {
-        ogs_error("No RAN UE Context : AMF_UE_NGAP_ID[%lld]",
-                (long long)amf_ue_ngap_id);
-        r = ngap_send_error_indication(
-                gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    if (target_ue->gnb_id != gnb->id) {
-        ogs_error("AMF_UE_NGAP_ID[%lld] does not belong to this gNB "
-                "[UE:gNB-ID:%llu, Message:gNB-ID:%llu]",
-                (long long)amf_ue_ngap_id,
-                (unsigned long long)target_ue->gnb_id,
-                (unsigned long long)gnb->id);
-        r = ngap_send_error_indication(
-                gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        ogs_warn("%s: Failed to find RAN UE by NGAP UE IDs", __func__);
         return;
     }
 
     source_ue = ran_ue_find_by_id(target_ue->source_ue_id);
     if (!source_ue) {
         ogs_error("Cannot find Source-UE Context [%lld]",
-                (long long)amf_ue_ngap_id);
+                (long long)target_ue->amf_ue_ngap_id);
         /* TS 38.413 10.4: name the procedure of the logical error */
         r = ngap_send_error_indication_with_diagnostics(
                 gnb, &target_ue->ran_ue_ngap_id, &target_ue->amf_ue_ngap_id,
@@ -4769,24 +4561,11 @@ void ngap_handle_handover_notification(
     amf_ue = amf_ue_find_by_id(target_ue->amf_ue_id);
     if (!amf_ue) {
         ogs_error("Cannot find AMF-UE Context [%lld]",
-                (long long)amf_ue_ngap_id);
+                (long long)target_ue->amf_ue_ngap_id);
         r = ngap_send_error_indication(
                 gnb, &target_ue->ran_ue_ngap_id, &target_ue->amf_ue_ngap_id,
                 NGAP_Cause_PR_radioNetwork,
                 NGAP_CauseRadioNetwork_unknown_local_UE_NGAP_ID);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return;
-    }
-
-    /* TS 38.413 10.4: a target that has not acknowledged cannot notify */
-    if (target_ue->ran_ue_ngap_id == INVALID_UE_NGAP_ID) {
-        ogs_error("Handover not acknowledged [AMF_UE_NGAP_ID:%lld]",
-                (long long)amf_ue_ngap_id);
-        r = ngap_send_error_indication(
-                gnb, (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
-                NGAP_Cause_PR_protocol,
-                NGAP_CauseProtocol_message_not_compatible_with_receiver_state);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
         return;
@@ -4798,8 +4577,8 @@ void ngap_handle_handover_notification(
      * and release the source UE context.
      */
     if (target_ue->ue_ctx_rel_action != NGAP_UE_CTX_REL_INVALID_ACTION) {
-        ogs_error("Target is being released [AMF_UE_NGAP_ID:%lld, "
-                "Action:%d]", (long long)amf_ue_ngap_id,
+        ogs_warn("Target is being released [AMF_UE_NGAP_ID:%lld, "
+                "Action:%d]", (long long)target_ue->amf_ue_ngap_id,
                 target_ue->ue_ctx_rel_action);
         r = ngap_send_error_indication_with_diagnostics(
                 gnb, &target_ue->ran_ue_ngap_id, &target_ue->amf_ue_ngap_id,
