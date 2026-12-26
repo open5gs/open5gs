@@ -346,12 +346,6 @@ struct enb_ue_s {
     /* S1 Holding timer for removing this context */
     ogs_timer_t     *t_s1_holding;
 
-    /* UEContextReleaseRequest or InitialContextSetupFailure */
-    struct {
-        S1AP_Cause_PR group;
-        long cause;
-    } relcause;
-
     /* Store by UE Context Release Command
      * Retrieve by UE Context Release Complete */
 #define S1AP_UE_CTX_REL_INVALID_ACTION                      0
@@ -362,6 +356,8 @@ struct enb_ue_s {
 #define S1AP_UE_CTX_REL_S1_HANDOVER_CANCEL                  5
 #define S1AP_UE_CTX_REL_S1_HANDOVER_FAILURE                 6
 #define S1AP_UE_CTX_REL_S1_PAGING                           7
+    /* Held for a newer S1 connection. No command has been sent yet. */
+#define S1AP_UE_CTX_REL_S1_HOLDING                          8
     uint8_t         ue_ctx_rel_action;
 
 /*
@@ -791,18 +787,14 @@ struct mme_ue_s {
         /* Whatever __hOLDER is already holding, named after __hOLDER */ \
         enb_ue_holding = enb_ue_find_by_id((__hOLDER)->enb_ue_holding_id); \
         if (enb_ue_holding) { \
-            int r; \
             ogs_warn("[%s] Holding S1 context already exists", \
                     (__hOLDER)->imsi_bcd); \
             ogs_warn("[%s]    ENB_UE_S1AP_ID[%d] MME_UE_S1AP_ID[%d]", \
                     (__hOLDER)->imsi_bcd, \
                     enb_ue_holding->enb_ue_s1ap_id, \
                     enb_ue_holding->mme_ue_s1ap_id); \
-            r = s1ap_send_ue_context_release_command( \
-                    enb_ue_holding, \
-                    S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release, \
-                    S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0); \
-            ogs_expect(r == OGS_OK); \
+            mme_enter_idle_and_send_release_command(enb_ue_holding, \
+                    S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release); \
         } else if ((__hOLDER)->enb_ue_holding_id != OGS_INVALID_POOL_ID) { \
             ogs_warn("[%s] Holding S1 context has already been removed", \
                     (__hOLDER)->imsi_bcd); \
@@ -820,8 +812,14 @@ struct mme_ue_s {
                     enb_ue_holding->enb_ue_s1ap_id, \
                     enb_ue_holding->mme_ue_s1ap_id); \
             \
-            enb_ue_holding->ue_ctx_rel_action = \
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE; \
+            /* If a command has been sent, do not send another one */ \
+            if (enb_ue_holding->ue_ctx_rel_action == \
+                    S1AP_UE_CTX_REL_INVALID_ACTION) \
+                enb_ue_holding->ue_ctx_rel_action = \
+                    S1AP_UE_CTX_REL_S1_HOLDING; \
+            else \
+                enb_ue_holding->ue_ctx_rel_action = \
+                    S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE; \
             ogs_timer_start(enb_ue_holding->t_s1_holding, \
                     mme_timer_cfg(MME_TIMER_S1_HOLDING)->duration); \
             \
@@ -838,19 +836,14 @@ struct mme_ue_s {
         \
         enb_ue_holding = enb_ue_find_by_id((__mME)->enb_ue_holding_id); \
         if (enb_ue_holding) { \
-            int r; \
             ogs_warn("[%s] Clear S1 Context", (__mME)->imsi_bcd); \
             ogs_warn("[%s]    ENB_UE_S1AP_ID[%d] MME_UE_S1AP_ID[%d]", \
                     (__mME)->imsi_bcd, \
                     enb_ue_holding->enb_ue_s1ap_id, \
                     enb_ue_holding->mme_ue_s1ap_id); \
             \
-            r = s1ap_send_ue_context_release_command( \
-                    enb_ue_holding, \
-                    S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release, \
-                    S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0); \
-            ogs_expect(r == OGS_OK); \
-            ogs_assert(r != OGS_ERROR); \
+            mme_enter_idle_and_send_release_command(enb_ue_holding, \
+                    S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release); \
         } \
         (__mME)->enb_ue_holding_id = OGS_INVALID_POOL_ID; \
     } while(0)

@@ -378,9 +378,8 @@ void mme_state_operational(ogs_fsm_t *s, mme_event_t *e)
                 ogs_warn("    ENB_UE_S1AP_ID[%d] MME_UE_S1AP_ID[%d]",
                         enb_ue->enb_ue_s1ap_id, enb_ue->mme_ue_s1ap_id);
 
-                enb_ue->relcause.group = S1AP_Cause_PR_nas;
-                enb_ue->relcause.cause = S1AP_CauseNas_normal_release;
-                mme_send_release_access_bearer_or_ue_context_release(enb_ue);
+                mme_enter_idle_and_send_release_command(enb_ue,
+                        S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release);
 
                 ogs_pkbuf_free(pkbuf);
                 break;

@@ -644,6 +644,7 @@ static void test3_func(abts_case *tc, void *data)
     ogs_pkbuf_t *esmbuf;
     ogs_pkbuf_t *sendbuf;
     ogs_pkbuf_t *recvbuf;
+    ogs_pkbuf_t *completebuf;
     ogs_s1ap_message_t message;
 
     ogs_nas_5gs_mobile_identity_suci_t mobile_identity_suci;
@@ -819,12 +820,25 @@ static void test3_func(abts_case *tc, void *data)
     recvbuf = testenb_s1ap_read(s1ap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            S1AP_ProcedureCode_id_UEContextRelease,
+            test_ue->s1ap_procedure_code);
 
-    /* Send UEContextReleaseComplete */
-    sendbuf = test_s1ap_build_ue_context_release_complete(test_ue);
-    ABTS_PTR_NOTNULL(tc, sendbuf);
-    rv = testenb_s1ap_send(s1ap, sendbuf);
-    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+    /*
+     * Hold back UEContextReleaseComplete. The UE is already in ECM-IDLE, so
+     * downlink data pages it before the eNB has completed the release.
+     */
+    completebuf = test_s1ap_build_ue_context_release_complete(test_ue);
+    ABTS_PTR_NOTNULL(tc, completebuf);
+
+    /*
+     * The MME sends UEContextReleaseCommand without waiting for the SGW-C.
+     * Until the SGW-C has released the bearers, the SGW-U still forwards
+     * downlink data to the old tunnel and the UE is not paged.
+     *
+     * To prevent this situation, we'll use ogs_msleep(300).
+     */
+    ogs_msleep(300);
 
     /* Send GTP-U ICMP Packet */
     rv = test_gtpu_send_ping(gtpu, bearer, TEST_PING_IPV4);
@@ -834,6 +848,9 @@ static void test3_func(abts_case *tc, void *data)
     recvbuf = testenb_s1ap_read(s1ap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            S1AP_ProcedureCode_id_Paging,
+            test_ue->s1ap_procedure_code);
 
     /* Send Service Request */
     emmbuf = testemm_build_service_request(test_ue);
@@ -848,11 +865,21 @@ static void test3_func(abts_case *tc, void *data)
     recvbuf = testenb_s1ap_read(s1ap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            S1AP_ProcedureCode_id_InitialContextSetup,
+            test_ue->s1ap_procedure_code);
 
     /* Send InitialContextSetupResponse */
     sendbuf = test_s1ap_build_initial_context_setup_response(test_ue);
     ABTS_PTR_NOTNULL(tc, sendbuf);
     rv = testenb_s1ap_send(s1ap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /*
+     * Send the UEContextReleaseComplete of the old S1 connection. The UE
+     * must stay on the new one: the GTP-U packets below use it.
+     */
+    rv = testenb_s1ap_send(s1ap, completebuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
     /* Receive GTP-U ICMP Packet */
@@ -869,7 +896,10 @@ static void test3_func(abts_case *tc, void *data)
     ABTS_PTR_NOTNULL(tc, recvbuf);
     ogs_pkbuf_free(recvbuf);
 
-    /* Send Error Indication */
+    /*
+     * Send Error Indication. The MME sends UEContextReleaseCommand only if
+     * the late UEContextReleaseComplete left the UE in ECM-CONNECTED.
+     */
     rv = test_gtpu_send_error_indication(gtpu, bearer);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
@@ -877,6 +907,9 @@ static void test3_func(abts_case *tc, void *data)
     recvbuf = testenb_s1ap_read(s1ap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     tests1ap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            S1AP_ProcedureCode_id_UEContextRelease,
+            test_ue->s1ap_procedure_code);
 
     /* Send UEContextReleaseComplete */
     sendbuf = test_s1ap_build_ue_context_release_complete(test_ue);

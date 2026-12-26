@@ -147,6 +147,9 @@ static int attach_send_detach_request(mme_ue_t *ue)
 static int attach_pdn_request(mme_ue_t *ue,
         ogs_nas_esm_message_container_t *container)
 { f->pdn_requests++; return OGS_OK; }
+static void attach_release_connection(
+        enb_ue_t *enb, S1AP_Cause_PR group, long cause)
+{ f->releases++; }
 void attach_continue(enb_ue_t *, mme_ue_t *);
 void attach_tau_accept(enb_ue_t *, mme_ue_t *);
 void attach_delete_or_detach(enb_ue_t *, mme_ue_t *);
@@ -169,6 +172,7 @@ void attach_sgs_detach_ack(mme_ue_t *);
 #define mme_s6a_send_ulr attach_ulr
 #define mme_s13_start_check attach_eir
 #define mme_gtp_send_delete_all_sessions attach_delete
+#define mme_enter_idle_and_send_release_command attach_release_connection
 #define mme_ue_xact_count attach_xact_count
 #define mme_send_delete_session_or_update_location_request attach_continue
 #define mme_send_tau_accept_and_check_release attach_tau_accept
@@ -219,7 +223,6 @@ void emm_state_exception(ogs_fsm_t *, mme_event_t *);
 #define s1ap_send_paging attach_paging
 #define nas_eps_send_modify_bearer_context_request attach_modify_bearer
 #define mme_send_delete_session_or_mme_ue_context_release attach_delete_or_release
-#define mme_send_release_access_bearer_or_ue_context_release attach_access_release
 #define mme_send_after_paging attach_after_paging
 #define mme_send_delete_session_or_tau_accept attach_delete_or_tau
 #define mme_send_detach_accept_on_sgs_ack attach_sgs_detach_ack
@@ -286,6 +289,7 @@ static int attach_release(enb_ue_t *enb, S1AP_Cause_PR group, long cause,
     return OGS_OK;
 }
 #undef mme_gtp_send_delete_all_sessions
+#undef mme_enter_idle_and_send_release_command
 #define mme_gtp_open attach_gtp_open
 #define mme_gtp_close attach_gtp_close
 #define mme_gtp_send_create_session_request attach_gtp_create_session
@@ -296,7 +300,8 @@ static int attach_release(enb_ue_t *enb, S1AP_Cause_PR group, long cause,
 #define mme_gtp_send_update_bearer_response attach_gtp_update_bearer
 #define mme_gtp_send_delete_bearer_response attach_gtp_delete_bearer
 #define mme_gtp_send_release_access_bearers_request attach_gtp_release_access
-#define mme_local_release_enb_ue attach_local_release
+#define mme_enter_idle_and_send_release_command attach_send_release
+#define mme_cleanup_lost_s1_connection attach_cleanup_lost
 #define mme_gtp_send_release_all_ue_in_enb attach_gtp_release_all
 #define mme_gtp_send_downlink_data_notification_ack attach_gtp_notification_ack
 #define mme_gtp_send_create_indirect_data_forwarding_tunnel_request attach_gtp_create_tunnel
@@ -324,7 +329,8 @@ static int attach_release(enb_ue_t *enb, S1AP_Cause_PR group, long cause,
 #undef mme_gtp_send_update_bearer_response
 #undef mme_gtp_send_delete_bearer_response
 #undef mme_gtp_send_release_access_bearers_request
-#undef mme_local_release_enb_ue
+#undef mme_enter_idle_and_send_release_command
+#undef mme_cleanup_lost_s1_connection
 #undef mme_gtp_send_release_all_ue_in_enb
 #undef mme_gtp_send_downlink_data_notification_ack
 #undef mme_gtp_send_create_indirect_data_forwarding_tunnel_request

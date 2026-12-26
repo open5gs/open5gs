@@ -18,6 +18,7 @@
  */
 
 #include "ngap-path.h"
+#include "sbi-path.h"
 
 static amf_context_t self;
 

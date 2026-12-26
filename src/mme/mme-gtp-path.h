@@ -47,8 +47,15 @@ int mme_gtp_send_delete_bearer_response(
 int mme_gtp_send_release_access_bearers_request(
         enb_ue_t *enb_ue, mme_ue_t *mme_ue);
 
-/* Release S1 connections that the eNB no longer has */
-void mme_local_release_enb_ue(enb_ue_t *enb_ue);
+/*
+ * Send UEContextReleaseCommand once. If this S1 connection serves the UE,
+ * the UE enters ECM-IDLE first.
+ */
+void mme_enter_idle_and_send_release_command(
+        enb_ue_t *enb_ue, S1AP_Cause_PR group, long cause);
+
+/* Clean up S1 connections that the eNB no longer has */
+void mme_cleanup_lost_s1_connection(enb_ue_t *enb_ue);
 void mme_gtp_send_release_all_ue_in_enb(mme_enb_t *enb);
 
 int mme_gtp_send_downlink_data_notification_ack(

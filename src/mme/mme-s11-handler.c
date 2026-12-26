@@ -1825,15 +1825,11 @@ void mme_s11_handle_release_access_bearers_response(
         ogs_gtp_xact_t *xact, mme_ue_t *mme_ue_from_teid,
         ogs_gtp2_release_access_bearers_response_t *rsp)
 {
-    int r, rv;
+    int rv;
     uint8_t cause_value = OGS_GTP2_CAUSE_UNDEFINED_VALUE;
-    ogs_pool_id_t enb_ue_id = OGS_INVALID_POOL_ID;
-    enb_ue_t *enb_ue = NULL;
 
     sgw_ue_t *sgw_ue = NULL;;
     mme_ue_t *mme_ue = NULL;
-    mme_sess_t *sess = NULL;
-    mme_bearer_t *bearer = NULL;
 
     ogs_assert(rsp);
 
@@ -1845,8 +1841,6 @@ void mme_s11_handle_release_access_bearers_response(
     ogs_assert(xact);
 
     mme_ue = mme_ue_find_by_id(OGS_POINTER_TO_UINT(xact->data));
-    enb_ue_id = xact->enb_ue_id;
-    enb_ue = enb_ue_find_by_id(enb_ue_id);
 
     rv = ogs_gtp_xact_commit(xact);
     if (rv != OGS_OK) {
@@ -1890,30 +1884,9 @@ void mme_s11_handle_release_access_bearers_response(
             mme_ue->mme_s11_teid, sgw_ue->sgw_s11_teid);
 
     /*
-     * Clear the S1-U path only if this S1 connection still serves the UE.
-     * Otherwise the path belongs to a newer connection.
+     * Nothing else to do. The UE left the S1 connection when the request was
+     * sent, and may already use a new one with its own S1-U path.
      */
-    if (mme_ue->enb_ue_id == enb_ue_id) {
-        ogs_list_for_each(&mme_ue->sess_list, sess) {
-            ogs_list_for_each(&sess->bearer_list, bearer) {
-                CLEAR_ENB_S1U_PATH(bearer);
-            }
-        }
-    }
-
-    /* mme_local_release_enb_ue() may have released this S1 connection */
-    if (!enb_ue) {
-        ogs_info("[%s] S1 context has already been removed",
-                mme_ue->imsi_bcd);
-        return;
-    }
-
-    ogs_assert(enb_ue->relcause.group);
-    r = s1ap_send_ue_context_release_command(enb_ue,
-            enb_ue->relcause.group, enb_ue->relcause.cause,
-            S1AP_UE_CTX_REL_S1_REMOVE_AND_UNLINK, 0);
-    ogs_expect(r == OGS_OK);
-    ogs_assert(r != OGS_ERROR);
 }
 
 void mme_s11_handle_downlink_data_notification(

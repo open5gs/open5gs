@@ -802,7 +802,8 @@ void ngap_handle_uplink_nas_transport(
         ogs_error("UplinkNASTransport on stale NG context "
                 "[AMF_UE_NGAP_ID:%lld] - sending UEContextReleaseCommand",
                 (long long)ran_ue->amf_ue_ngap_id);
-        amf_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+        amf_enter_idle_and_send_release_command(ran_ue,
+                NGAP_Cause_PR_radioNetwork,
                 NGAP_CauseRadioNetwork_unspecified);
         return;
     }
@@ -1034,7 +1035,8 @@ void ngap_handle_initial_context_setup_response(
         ogs_error("InitialContextSetupResponse on stale NG context "
                 "[AMF_UE_NGAP_ID:%lld] - sending UEContextReleaseCommand",
                 (long long)ran_ue->amf_ue_ngap_id);
-        amf_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+        amf_enter_idle_and_send_release_command(ran_ue,
+                NGAP_Cause_PR_radioNetwork,
                 NGAP_CauseRadioNetwork_unspecified);
         return;
     }
@@ -1314,7 +1316,7 @@ void ngap_handle_initial_context_setup_failure(
      * that no hanging resources remain at the RAN.
      *
      * If T3550 is running, Registration accept would be sent again.
-     * amf_release_ran_ue() stops all the NAS timers.
+     * amf_enter_idle_and_send_release_command() stops all the NAS timers.
      *
      * The SMF keeps the cause for its later messages, so pass on the one
      * given by the gNB.
@@ -1325,13 +1327,13 @@ void ngap_handle_initial_context_setup_failure(
     case NGAP_Cause_PR_nas:
     case NGAP_Cause_PR_protocol:
     case NGAP_Cause_PR_misc:
-        amf_release_ran_ue(ran_ue,
+        amf_enter_idle_and_send_release_command(ran_ue,
                 Cause->present, (int)Cause->choice.radioNetwork);
         break;
     default:
         /* The value of another group is a pointer and cannot be sent again. */
         ogs_error("Invalid cause group [%d]", Cause->present);
-        amf_release_ran_ue(ran_ue,
+        amf_enter_idle_and_send_release_command(ran_ue,
                 NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release);
         break;
     }
@@ -1667,7 +1669,7 @@ void ngap_handle_ue_context_release_request(
      * The list of PDU sessions in the request is not used. The UE goes to
      * CM-IDLE, so every session is deactivated.
      */
-    amf_release_ran_ue(ran_ue,
+    amf_enter_idle_and_send_release_command(ran_ue,
             Cause->present, (int)Cause->choice.radioNetwork);
 }
 
@@ -1817,6 +1819,7 @@ void ngap_handle_ue_context_release_action(ran_ue_t *ran_ue)
     }
 
     switch (ran_ue->ue_ctx_rel_action) {
+    case NGAP_UE_CTX_REL_NG_HOLDING:
     case NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE:
         ogs_debug("    Action: NG context remove");
         amf_sbi_send_deactivate_stale_user_plane(ran_ue);
@@ -2001,7 +2004,8 @@ void ngap_handle_pdu_session_resource_setup_response(
         ogs_error("PDUSessionResourceSetupResponse on stale NG context "
                 "[AMF_UE_NGAP_ID:%lld] - sending UEContextReleaseCommand",
                 (long long)ran_ue->amf_ue_ngap_id);
-        amf_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+        amf_enter_idle_and_send_release_command(ran_ue,
+                NGAP_Cause_PR_radioNetwork,
                 NGAP_CauseRadioNetwork_unspecified);
         return;
     }
@@ -2328,7 +2332,8 @@ void ngap_handle_pdu_session_resource_modify_response(
         ogs_error("PDUSessionResourceModifyResponse on stale NG context "
                 "[AMF_UE_NGAP_ID:%lld] - sending UEContextReleaseCommand",
                 (long long)ran_ue->amf_ue_ngap_id);
-        amf_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+        amf_enter_idle_and_send_release_command(ran_ue,
+                NGAP_Cause_PR_radioNetwork,
                 NGAP_CauseRadioNetwork_unspecified);
         return;
     }
@@ -2490,7 +2495,8 @@ void ngap_handle_pdu_session_resource_release_response(
         ogs_error("PDUSessionResourceReleaseResponse on stale NG context "
                 "[AMF_UE_NGAP_ID:%lld] - sending UEContextReleaseCommand",
                 (long long)ran_ue->amf_ue_ngap_id);
-        amf_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+        amf_enter_idle_and_send_release_command(ran_ue,
+                NGAP_Cause_PR_radioNetwork,
                 NGAP_CauseRadioNetwork_unspecified);
         return;
     }
@@ -5350,7 +5356,7 @@ void ngap_handle_ng_reset(
                 continue;
             }
 
-            amf_local_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+            amf_cleanup_lost_ng_connection(ran_ue, NGAP_Cause_PR_radioNetwork,
                     NGAP_CauseRadioNetwork_failure_in_radio_interface_procedure);
         }
 
@@ -5539,6 +5545,6 @@ void ngap_handle_error_indication(amf_gnb_t *gnb, ogs_ngap_message_t *message)
         if (amf_ue && amf_ue->ran_ue_id == ran_ue->id)
             CLEAR_AMF_UE_ALL_TIMERS(amf_ue);
 
-        amf_local_release_ran_ue(ran_ue, group, cause);
+        amf_cleanup_lost_ng_connection(ran_ue, group, cause);
     }
 }

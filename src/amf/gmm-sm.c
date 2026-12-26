@@ -4085,7 +4085,7 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
                     break;
                 }
 
-                amf_release_ran_ue(ran_ue,
+                amf_enter_idle_and_send_release_command(ran_ue,
                         NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release);
             } else {
                 amf_ue->t3550.retry_count++;

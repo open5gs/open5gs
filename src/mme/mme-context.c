@@ -5234,6 +5234,12 @@ void enb_ue_deassociate_mme_ue(enb_ue_t *enb_ue, mme_ue_t *mme_ue)
     else
         ogs_error("Cannot deassociate mme_ue->enb_ue_id[%d] != enb_ue->id[%d]",
                 mme_ue->enb_ue_id, enb_ue->id);
+
+    /*
+     * Unlink both ways. An eNB UE that waits for UEContextReleaseComplete
+     * must not touch the UE, which may already use a new S1 connection.
+     */
+    enb_ue->mme_ue_id = OGS_INVALID_POOL_ID;
 }
 
 void enb_ue_source_associate_target(enb_ue_t *source_ue, enb_ue_t *target_ue)

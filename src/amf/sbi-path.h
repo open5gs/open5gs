@@ -133,11 +133,15 @@ void amf_sbi_send_deactivate_all_sessions(
 /* Clean up after an NG context that was removed while held */
 void amf_sbi_send_deactivate_stale_user_plane(ran_ue_t *ran_ue);
 
-/* Release an NG connection with UEContextReleaseCommand */
-void amf_release_ran_ue(ran_ue_t *ran_ue, int group, int cause);
+/*
+ * Send UEContextReleaseCommand once. If this NG connection serves the UE,
+ * the UE enters CM-IDLE first.
+ */
+void amf_enter_idle_and_send_release_command(
+        ran_ue_t *ran_ue, int group, int cause);
 
-/* Release NG connections that the gNB no longer has */
-void amf_local_release_ran_ue(ran_ue_t *ran_ue, int group, int cause);
+/* Clean up NG connections that the gNB no longer has */
+void amf_cleanup_lost_ng_connection(ran_ue_t *ran_ue, int group, int cause);
 void amf_sbi_send_deactivate_all_ue_in_gnb(amf_gnb_t *gnb);
 
 int amf_sbi_send_release_session(

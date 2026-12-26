@@ -263,28 +263,6 @@ void mme_send_delete_session_or_mme_ue_context_release(
     }
 }
 
-void mme_send_release_access_bearer_or_ue_context_release(enb_ue_t *enb_ue)
-{
-    int r;
-    mme_ue_t *mme_ue = NULL;
-    ogs_assert(enb_ue);
-
-    mme_ue = mme_ue_find_by_id(enb_ue->mme_ue_id);
-    if (mme_ue) {
-        ogs_debug("[%s] Release access bearer request", mme_ue->imsi_bcd);
-        ogs_assert(OGS_OK ==
-            mme_gtp_send_release_access_bearers_request(enb_ue, mme_ue));
-    } else {
-        ogs_debug("No UE Context");
-        ogs_assert(enb_ue->relcause.group);
-        r = s1ap_send_ue_context_release_command(enb_ue,
-                enb_ue->relcause.group, enb_ue->relcause.cause,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-    }
-}
-
 void mme_send_after_paging(mme_ue_t *mme_ue, bool failed)
 {
     int r;
@@ -564,11 +542,9 @@ void mme_send_tau_accept_and_check_release(enb_ue_t *enb_ue, mme_ue_t *mme_ue)
     if (!mme_ue->nas_eps.update.active_flag &&
         !MME_NEXT_GUTI_IS_AVAILABLE(mme_ue) &&
         !MME_NEXT_P_TMSI_IS_AVAILABLE(mme_ue)) {
-        enb_ue->relcause.group = S1AP_Cause_PR_nas;
-        enb_ue->relcause.cause = S1AP_CauseNas_normal_release;
-
         ogs_info("[%s] release access bearer", mme_ue->imsi_bcd);
 
-        mme_send_release_access_bearer_or_ue_context_release(enb_ue);
+        mme_enter_idle_and_send_release_command(enb_ue,
+                S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release);
     }
 }

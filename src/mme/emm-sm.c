@@ -887,10 +887,8 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
                         OGS_NAS_EMM_CAUSE_UE_IDENTITY_CANNOT_BE_DERIVED_BY_THE_NETWORK);
                     ogs_expect(r == OGS_OK);
                     ogs_assert(r != OGS_ERROR);
-                    enb_ue->relcause.group = S1AP_Cause_PR_nas;
-                    enb_ue->relcause.cause = S1AP_CauseNas_normal_release;
-                    mme_send_release_access_bearer_or_ue_context_release(
-                            enb_ue);
+                    mme_enter_idle_and_send_release_command(enb_ue,
+                            S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release);
                     break;
                 }
 
@@ -1157,10 +1155,8 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
                     sgsap_send_tmsi_reallocation_complete(mme_ue));
 
                 if (!mme_ue->nas_eps.update.active_flag) {
-                    enb_ue->relcause.group = S1AP_Cause_PR_nas;
-                    enb_ue->relcause.cause = S1AP_CauseNas_normal_release;
-                    mme_send_release_access_bearer_or_ue_context_release(
-                            enb_ue);
+                    mme_enter_idle_and_send_release_command(enb_ue,
+                            S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release);
                 }
             }
             break;
@@ -1897,10 +1893,8 @@ void emm_state_initial_context_setup(ogs_fsm_t *s, mme_event_t *e)
                     sgsap_send_tmsi_reallocation_complete(mme_ue));
 
                 if (!mme_ue->nas_eps.update.active_flag) {
-                    enb_ue->relcause.group = S1AP_Cause_PR_nas;
-                    enb_ue->relcause.cause = S1AP_CauseNas_normal_release;
-                    mme_send_release_access_bearer_or_ue_context_release(
-                            enb_ue);
+                    mme_enter_idle_and_send_release_command(enb_ue,
+                            S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release);
                 }
             }
 
@@ -2030,9 +2024,8 @@ void emm_state_initial_context_setup(ogs_fsm_t *s, mme_event_t *e)
                     break;
                 }
 
-                enb_ue->relcause.group = S1AP_Cause_PR_nas;
-                enb_ue->relcause.cause = S1AP_CauseNas_normal_release;
-                mme_send_release_access_bearer_or_ue_context_release(enb_ue);
+                mme_enter_idle_and_send_release_command(enb_ue,
+                        S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release);
             } else {
                 ogs_pkbuf_t *emmbuf = NULL;
 

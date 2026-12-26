@@ -840,12 +840,9 @@ void s1ap_handle_uplink_nas_transport(
         ogs_error("UplinkNASTransport on stale S1 context "
                 "[MME_UE_S1AP_ID:%d] - sending UEContextReleaseCommand",
                 enb_ue->mme_ue_s1ap_id);
-        r = s1ap_send_ue_context_release_command(
-                enb_ue, S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unspecified,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        mme_enter_idle_and_send_release_command(enb_ue,
+                S1AP_Cause_PR_radioNetwork,
+                S1AP_CauseRadioNetwork_unspecified);
         return;
     }
 
@@ -1150,12 +1147,9 @@ void s1ap_handle_initial_context_setup_response(
         ogs_error("InitialContextSetupResponse on stale S1 context "
                 "[MME_UE_S1AP_ID:%d] - sending UEContextReleaseCommand",
                 enb_ue->mme_ue_s1ap_id);
-        r = s1ap_send_ue_context_release_command(
-                enb_ue, S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unspecified,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        mme_enter_idle_and_send_release_command(enb_ue,
+                S1AP_Cause_PR_radioNetwork,
+                S1AP_CauseRadioNetwork_unspecified);
         return;
     }
 
@@ -1367,17 +1361,8 @@ void s1ap_handle_initial_context_setup_failure(
 
     mme_ue = mme_ue_find_by_id(enb_ue->mme_ue_id);
 
-    if (mme_ue) {
-        /*
-         * if T3450 is running, Attach complete will be sent.
-         * So, we need to clear all the timer at this point.
-         */
+    if (mme_ue)
         CLEAR_SERVICE_INDICATOR(mme_ue);
-        CLEAR_MME_UE_ALL_TIMERS(mme_ue);
-    }
-
-    enb_ue->relcause.group = S1AP_Cause_PR_nas;
-    enb_ue->relcause.cause = S1AP_CauseNas_normal_release;
 
     /*
      * 19.2.2.3 in Spec 36.300
@@ -1388,15 +1373,19 @@ void s1ap_handle_initial_context_setup_failure(
      * explicit release (MME-initiated UE Context Release procedure)
      * may in principle be adopted. The eNB should ensure
      * that no hanging resources remain at the eNB.
+     *
+     * If T3450 is running, Attach accept would be sent again.
+     * mme_enter_idle_and_send_release_command() stops all the NAS timers.
      */
-    mme_send_release_access_bearer_or_ue_context_release(enb_ue);
+    mme_enter_idle_and_send_release_command(enb_ue,
+            S1AP_Cause_PR_nas, S1AP_CauseNas_normal_release);
 }
 
 void s1ap_handle_ue_context_modification_response(
         mme_enb_t *enb, ogs_s1ap_message_t *message)
 {
     char buf[OGS_ADDRSTRLEN];
-    int i, r;
+    int i;
 
     S1AP_SuccessfulOutcome_t *successfulOutcome = NULL;
     S1AP_UEContextModificationResponse_t *UEContextModificationResponse = NULL;
@@ -1458,12 +1447,9 @@ void s1ap_handle_ue_context_modification_response(
         ogs_error("UEContextModificationResponse on stale S1 context "
                 "[MME_UE_S1AP_ID:%d] - sending UEContextReleaseCommand",
                 enb_ue->mme_ue_s1ap_id);
-        r = s1ap_send_ue_context_release_command(
-                enb_ue, S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unspecified,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        mme_enter_idle_and_send_release_command(enb_ue,
+                S1AP_Cause_PR_radioNetwork,
+                S1AP_CauseRadioNetwork_unspecified);
         return;
     }
 
@@ -1551,12 +1537,9 @@ void s1ap_handle_ue_context_modification_failure(
         ogs_error("UEContextModificationFailure on stale S1 context "
                 "[MME_UE_S1AP_ID:%d] - sending UEContextReleaseCommand",
                 enb_ue->mme_ue_s1ap_id);
-        r = s1ap_send_ue_context_release_command(
-                enb_ue, S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unspecified,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        mme_enter_idle_and_send_release_command(enb_ue,
+                S1AP_Cause_PR_radioNetwork,
+                S1AP_CauseRadioNetwork_unspecified);
         return;
     }
     CLEAR_SERVICE_INDICATOR(mme_ue);
@@ -1647,12 +1630,9 @@ void s1ap_handle_e_rab_setup_response(
         ogs_error("E-RABSetupResponse on stale S1 context "
                 "[MME_UE_S1AP_ID:%d] - sending UEContextReleaseCommand",
                 enb_ue->mme_ue_s1ap_id);
-        r = s1ap_send_ue_context_release_command(
-                enb_ue, S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unspecified,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        mme_enter_idle_and_send_release_command(enb_ue,
+                S1AP_Cause_PR_radioNetwork,
+                S1AP_CauseRadioNetwork_unspecified);
         return;
     }
 
@@ -2034,12 +2014,9 @@ void s1ap_handle_e_rab_modify_response(
         ogs_error("E-RABModifyResponse on stale S1 context "
                 "[MME_UE_S1AP_ID:%d] - sending UEContextReleaseCommand",
                 enb_ue->mme_ue_s1ap_id);
-        r = s1ap_send_ue_context_release_command(
-                enb_ue, S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unspecified,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        mme_enter_idle_and_send_release_command(enb_ue,
+                S1AP_Cause_PR_radioNetwork,
+                S1AP_CauseRadioNetwork_unspecified);
         return;
     }
 
@@ -2309,9 +2286,9 @@ void s1ap_handle_ue_context_release_request(
         return;
     }
 
-    enb_ue->relcause.group = Cause->present;
-    enb_ue->relcause.cause = (int)Cause->choice.radioNetwork;
-    mme_send_release_access_bearer_or_ue_context_release(enb_ue);
+    /* TS 36.413 8.3.2: release the requested logical S1 connection. */
+    mme_enter_idle_and_send_release_command(enb_ue,
+            Cause->present, (int)Cause->choice.radioNetwork);
 }
 
 void s1ap_handle_ue_context_release_complete(
@@ -2516,6 +2493,7 @@ void s1ap_handle_ue_context_release_action(enb_ue_t *enb_ue)
     }
 
     switch (enb_ue->ue_ctx_rel_action) {
+    case S1AP_UE_CTX_REL_S1_HOLDING:
     case S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE:
         ogs_debug("    Action: S1 context remove");
         enb_ue_remove(enb_ue);
@@ -2717,12 +2695,9 @@ void s1ap_handle_e_rab_modification_indication(
         ogs_error("E-RABModificationIndication on stale S1 context "
                 "[MME_UE_S1AP_ID:%d] - sending UEContextReleaseCommand",
                 enb_ue->mme_ue_s1ap_id);
-        r = s1ap_send_ue_context_release_command(
-                enb_ue, S1AP_Cause_PR_radioNetwork,
-                S1AP_CauseRadioNetwork_unspecified,
-                S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        mme_enter_idle_and_send_release_command(enb_ue,
+                S1AP_Cause_PR_radioNetwork,
+                S1AP_CauseRadioNetwork_unspecified);
         return;
     }
 
@@ -5319,7 +5294,7 @@ void s1ap_handle_s1_reset(
                 continue;
             }
 
-            mme_local_release_enb_ue(enb_ue);
+            mme_cleanup_lost_s1_connection(enb_ue);
         }
 
         /*

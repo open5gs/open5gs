@@ -240,9 +240,9 @@ struct ran_ue_s {
 #define NGAP_UE_CTX_REL_NG_HANDOVER_COMPLETE                4
 #define NGAP_UE_CTX_REL_NG_HANDOVER_CANCEL                  5
 #define NGAP_UE_CTX_REL_NG_HANDOVER_FAILURE                 6
+    /* Held for a newer NG connection. No command has been sent yet. */
+#define NGAP_UE_CTX_REL_NG_HOLDING                          7
     uint8_t         ue_ctx_rel_action;
-    /* A UEContextReleaseCommand has been sent for this NG context. */
-    bool            ue_ctx_rel_command_sent;
 
 /*
  * A RAN-NG context may outlive the procedure that created it. During
@@ -656,18 +656,14 @@ struct amf_ue_s {
         /* Whatever __hOLDER is already holding, named after __hOLDER */ \
         ran_ue_holding = ran_ue_find_by_id((__hOLDER)->ran_ue_holding_id); \
         if (ran_ue_holding) { \
-            int r; \
             ogs_warn("[%s] Holding NG context already exists", \
                     (__hOLDER)->suci); \
             ogs_warn("[%s]    RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]", \
                     (__hOLDER)->suci, \
                     (long long)ran_ue_holding->ran_ue_ngap_id, \
                     (long long)ran_ue_holding->amf_ue_ngap_id); \
-            r = ngap_send_ran_ue_context_release_command( \
-                    ran_ue_holding, \
-                    NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release, \
-                    NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0); \
-            ogs_expect(r == OGS_OK); \
+            amf_enter_idle_and_send_release_command(ran_ue_holding, \
+                    NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release); \
         } else if ((__hOLDER)->ran_ue_holding_id != OGS_INVALID_POOL_ID) { \
             ogs_warn("[%s] Holding NG context has already been removed", \
                     (__hOLDER)->suci); \
@@ -689,8 +685,14 @@ struct amf_ue_s {
                     (long long)ran_ue_holding->ran_ue_ngap_id, \
                     (long long)ran_ue_holding->amf_ue_ngap_id); \
             \
-            ran_ue_holding->ue_ctx_rel_action = \
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE; \
+            /* If a command has been sent, do not send another one */ \
+            if (ran_ue_holding->ue_ctx_rel_action == \
+                    NGAP_UE_CTX_REL_INVALID_ACTION) \
+                ran_ue_holding->ue_ctx_rel_action = \
+                    NGAP_UE_CTX_REL_NG_HOLDING; \
+            else \
+                ran_ue_holding->ue_ctx_rel_action = \
+                    NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE; \
             ogs_timer_start(ran_ue_holding->t_ng_holding, \
                     amf_timer_cfg(AMF_TIMER_NG_HOLDING)->duration); \
             \
@@ -706,23 +708,15 @@ struct amf_ue_s {
         ran_ue_t *ran_ue_holding = NULL; \
         \
         ran_ue_holding = ran_ue_find_by_id((__aMF)->ran_ue_holding_id); \
-        if (ran_ue_holding && ran_ue_holding->ue_ctx_rel_command_sent) { \
-            ogs_warn("[%s] Held NG Context is already being released", \
-                    (__aMF)->suci); \
-        } else if (ran_ue_holding) { \
-            int r; \
+        if (ran_ue_holding) { \
             ogs_warn("[%s] Clear NG Context", (__aMF)->suci); \
             ogs_warn("[%s]    RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]", \
                     (__aMF)->suci, \
                     (long long)ran_ue_holding->ran_ue_ngap_id, \
                     (long long)ran_ue_holding->amf_ue_ngap_id); \
             \
-            r = ngap_send_ran_ue_context_release_command( \
-                    ran_ue_holding, \
-                    NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release, \
-                    NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0); \
-            ogs_expect(r == OGS_OK); \
-            ogs_assert(r != OGS_ERROR); \
+            amf_enter_idle_and_send_release_command(ran_ue_holding, \
+                    NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release); \
         } \
         (__aMF)->ran_ue_holding_id = OGS_INVALID_POOL_ID; \
     } while(0)

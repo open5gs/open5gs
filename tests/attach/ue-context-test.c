@@ -807,7 +807,7 @@ static void test3_func(abts_case *tc, void *data)
 #if 1
     /*
      * In s1ap_handle_initial_context_setup_failure(),
-     * Use mme_send_release_access_bearer_or_ue_context_release(enb_ue);
+     * Use mme_enter_idle_and_send_release_command(enb_ue, group, cause);
      */
     {
         unsigned char *data = emmbuf->data;

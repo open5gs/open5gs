@@ -210,19 +210,11 @@ static void timeout(ogs_gtp_xact_t *xact, void *data)
         break;
     case OGS_GTP2_RELEASE_ACCESS_BEARERS_REQUEST_TYPE:
         /*
-         * The S1 connection of this request no longer serves the UE.
+         * The UE left the S1 connection when this request was sent.
          * 'enb_ue' is a newer connection, if any, so keep its sessions.
          */
-        if (mme_ue->enb_ue_id != xact->enb_ue_id) {
-            ogs_error("[%s] No SGW-C answer for a released S1 connection",
-                    mme_ue->imsi_bcd);
-            break;
-        }
-
-        if (enb_ue)
-            mme_send_delete_session_or_mme_ue_context_release(enb_ue, mme_ue);
-        else
-            ogs_error("No S1 Context");
+        ogs_error("[%s] No SGW-C answer for a released S1 connection",
+                mme_ue->imsi_bcd);
         break;
     default:
         if (enb_ue)
@@ -671,52 +663,29 @@ int mme_gtp_send_release_access_bearers_request(
 }
 
 /*
- * Release one S1 connection that the eNB no longer has: the association
- * was lost or the eNB reset it.
+ * Take the UE off its serving S1 connection. The UE is in ECM-IDLE when this
+ * function returns, and the caller decides when to remove the eNB UE.
  *
- * The eNB UE is removed without waiting for the SGW-C. Whatever the SGW-C
- * answers, this connection cannot be used again, and the eNB may reuse its
- * S1AP IDs. A late answer or timeout finds that xact->enb_ue_id no longer
- * serves the UE, and is only logged.
+ * All of this is done in one event, so the UE is already in ECM-IDLE when the
+ * SGW-C releases the bearers. A Downlink Data Notification that arrives from
+ * then on pages the UE, instead of being answered as if it were connected.
  *
- * The MME UE is never removed here. 'enb_ue' is freed when this function
- * returns.
+ * The SGW-C answer is only logged.
  */
-void mme_local_release_enb_ue(enb_ue_t *enb_ue)
+static void enter_ecm_idle(mme_ue_t *mme_ue, enb_ue_t *enb_ue)
 {
     int rv;
-    mme_ue_t *mme_ue = NULL;
     mme_sess_t *sess = NULL;
     mme_bearer_t *bearer = NULL;
 
+    ogs_assert(mme_ue);
     ogs_assert(enb_ue);
-
-    mme_ue = mme_ue_find_by_id(enb_ue->mme_ue_id);
-
-    /* A held S1 context has no MME UE */
-    if (!mme_ue) {
-        ogs_warn("Release S1 context without MME UE "
-                "ENB_UE_S1AP_ID[%d] MME_UE_S1AP_ID[%d]",
-                enb_ue->enb_ue_s1ap_id, enb_ue->mme_ue_s1ap_id);
-        enb_ue_remove(enb_ue);
-        return;
-    }
-
-    /*
-     * During an S1 handover, the source and the target share one MME UE.
-     * If the other one serves the UE, its bearers must stay active.
-     */
-    if (mme_ue->enb_ue_id != enb_ue->id) {
-        enb_ue_source_deassociate_target(enb_ue);
-        enb_ue_remove(enb_ue);
-        return;
-    }
 
     if (SESSION_CONTEXT_IS_AVAILABLE(mme_ue)) {
         rv = mme_gtp_send_release_access_bearers_request(enb_ue, mme_ue);
         if (rv != OGS_OK)
-            ogs_error("[%s] Cannot send Release Access Bearers Request [%d]",
-                    mme_ue->imsi_bcd, rv);
+            ogs_error("[UE:%d] Cannot send Release Access Bearers Request [%d]",
+                    mme_ue->id, rv);
     }
 
     /*
@@ -730,16 +699,118 @@ void mme_local_release_enb_ue(enb_ue_t *enb_ue)
     }
 
     enb_ue_deassociate_mme_ue(enb_ue, mme_ue);
-    enb_ue_remove(enb_ue);
 
     /*
      * TS 24.301 5.3.5: supervise the periodic tracking area update from
      * the release of the NAS signalling connection. The mobile reachable
      * timer is 4 minutes longer than T3412.
+     *
+     * Do not check the EMM state. A procedure can release the connection
+     * just before it moves the UE to emm_state_registered. Only that state
+     * acts on the expiry.
      */
-    if (OGS_FSM_CHECK(&mme_ue->sm, emm_state_registered))
-        ogs_timer_start(mme_ue->t_mobile_reachable.timer,
-                ogs_time_from_sec(mme_self()->time.t3412.value + 240));
+    ogs_timer_start(mme_ue->t_mobile_reachable.timer,
+            ogs_time_from_sec(mme_self()->time.t3412.value + 240));
+}
+
+/*
+ * Release one S1 connection with UEContextReleaseCommand.
+ *
+ * If this connection serves the UE, the UE leaves it at once. The eNB UE
+ * stays only for its S1AP IDs, until UEContextReleaseComplete or the S1
+ * holding timer removes it.
+ *
+ * TS 23.401 5.3.5 sends UEContextReleaseCommand after the Release Access
+ * Bearers Response. The MME sends the request first but does not wait for the
+ * answer, so an SGW-C that does not answer cannot keep the S1 connection.
+ */
+void mme_enter_idle_and_send_release_command(
+        enb_ue_t *enb_ue, S1AP_Cause_PR group, long cause)
+{
+    int r;
+    mme_ue_t *mme_ue = NULL;
+
+    ogs_assert(enb_ue);
+
+    /*
+     * One command is enough. The eNB answers it with UEContextReleaseComplete
+     * even if its own message crossed the command. A second command would
+     * also replace the release action. A held S1 context has not been sent
+     * a command yet.
+     */
+    if (enb_ue->ue_ctx_rel_action != S1AP_UE_CTX_REL_INVALID_ACTION &&
+        enb_ue->ue_ctx_rel_action != S1AP_UE_CTX_REL_S1_HOLDING) {
+        ogs_warn("S1 context is already being released "
+                "ENB_UE_S1AP_ID[%d] MME_UE_S1AP_ID[%d]",
+                enb_ue->enb_ue_s1ap_id, enb_ue->mme_ue_s1ap_id);
+        return;
+    }
+
+    /* A held S1 context has no MME UE */
+    mme_ue = mme_ue_find_by_id(enb_ue->mme_ue_id);
+    if (mme_ue && mme_ue->enb_ue_id == enb_ue->id) {
+        /* This also stops the mobile reachable timer. Start it afterwards. */
+        CLEAR_MME_UE_ALL_TIMERS(mme_ue);
+        enter_ecm_idle(mme_ue, enb_ue);
+    } else if (mme_ue) {
+        /*
+         * This is a prepared handover target, and the source still serves
+         * the UE. Unlink the target, so that UEContextReleaseComplete does
+         * not stop the timers of the UE and a late HandoverNotify does not
+         * move the UE to this connection.
+         */
+        enb_ue_source_deassociate_target(enb_ue);
+        enb_ue->mme_ue_id = OGS_INVALID_POOL_ID;
+    }
+
+    r = s1ap_send_ue_context_release_command(enb_ue,
+            group, cause, S1AP_UE_CTX_REL_S1_CONTEXT_REMOVE, 0);
+    if (r != OGS_OK)
+        /* The S1 holding timer removes the eNB UE. */
+        ogs_error("Cannot send UEContextReleaseCommand [%d] "
+                "ENB_UE_S1AP_ID[%d] MME_UE_S1AP_ID[%d]", r,
+                enb_ue->enb_ue_s1ap_id, enb_ue->mme_ue_s1ap_id);
+}
+
+/*
+ * Clean up one S1 connection that the eNB no longer has: the association
+ * was lost or the eNB reset it.
+ *
+ * UEContextReleaseCommand is not sent, and the eNB UE is removed without
+ * waiting for the SGW-C. Whatever the SGW-C answers, this connection cannot
+ * be used again, and the eNB may reuse its S1AP IDs. A late answer or timeout
+ * is only logged.
+ *
+ * The MME UE is never removed here. 'enb_ue' is freed when this function
+ * returns.
+ */
+void mme_cleanup_lost_s1_connection(enb_ue_t *enb_ue)
+{
+    mme_ue_t *mme_ue = NULL;
+
+    ogs_assert(enb_ue);
+
+    /*
+     * The UE enters ECM-IDLE only if this connection serves it. Otherwise
+     * its bearers must stay active:
+     *
+     * - A held S1 context has no MME UE. The UE has a new S1 connection.
+     * - During an S1 handover, the source and the target share one MME UE,
+     *   and the other one serves it.
+     *
+     * An eNB UE waiting for UEContextReleaseComplete has no MME UE either.
+     * mme_enter_idle_and_send_release_command() released its bearers.
+     */
+    mme_ue = mme_ue_find_by_id(enb_ue->mme_ue_id);
+    if (mme_ue && mme_ue->enb_ue_id == enb_ue->id)
+        enter_ecm_idle(mme_ue, enb_ue);
+    else
+        ogs_warn("Remove S1 context that does not serve a UE "
+                "ENB_UE_S1AP_ID[%d] MME_UE_S1AP_ID[%d]",
+                enb_ue->enb_ue_s1ap_id, enb_ue->mme_ue_s1ap_id);
+
+    enb_ue_source_deassociate_target(enb_ue);
+    enb_ue_remove(enb_ue);
 }
 
 /*
@@ -753,7 +824,7 @@ void mme_gtp_send_release_all_ue_in_enb(mme_enb_t *enb)
     ogs_assert(enb);
 
     ogs_list_for_each_safe(&enb->enb_ue_list, next_enb_ue, enb_ue)
-        mme_local_release_enb_ue(enb_ue);
+        mme_cleanup_lost_s1_connection(enb_ue);
 }
 
 int mme_gtp_send_downlink_data_notification_ack(

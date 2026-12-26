@@ -1141,7 +1141,7 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
                         (long long)ran_ue->amf_ue_ngap_id);
 
                 /* Same teardown as a RAN-initiated release request */
-                amf_release_ran_ue(ran_ue,
+                amf_enter_idle_and_send_release_command(ran_ue,
                         NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release);
 
                 ogs_pkbuf_free(pkbuf);

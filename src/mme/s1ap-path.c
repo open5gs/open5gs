@@ -529,6 +529,13 @@ int s1ap_send_ue_context_release_command(
     ogs_debug("    Group[%d] Cause[%d] Action[%d] Duration[%d]",
             group, (int)cause, action, (int)duration);
 
+    /*
+     * Start the timer first. If the command cannot be built or sent, there
+     * is no UEContextReleaseComplete and only this timer ends the release.
+     */
+    ogs_timer_start(enb_ue->t_s1_holding,
+            mme_timer_cfg(MME_TIMER_S1_HOLDING)->duration);
+
     s1apbuf = s1ap_build_ue_context_release_command(enb_ue, group, cause);
     if (!s1apbuf) {
         ogs_error("s1ap_build_ue_context_release_command() failed");
@@ -537,9 +544,6 @@ int s1ap_send_ue_context_release_command(
 
     rv = s1ap_delayed_send_to_enb_ue(enb_ue, s1apbuf, duration);
     ogs_expect(rv == OGS_OK);
-
-    ogs_timer_start(enb_ue->t_s1_holding,
-            mme_timer_cfg(MME_TIMER_S1_HOLDING)->duration);
 
     return rv;
 }
