@@ -486,6 +486,13 @@ int ngap_send_ran_ue_context_release_command(
     ogs_debug("    Group[%d] Cause[%d] Action[%d] Duration[%d]",
             group, (int)cause, action, (int)duration);
 
+    /*
+     * Start the timer first. If the command cannot be built or sent, there
+     * is no UEContextReleaseComplete and only this timer ends the release.
+     */
+    ogs_timer_start(ran_ue->t_ng_holding,
+            amf_timer_cfg(AMF_TIMER_NG_HOLDING)->duration);
+
     ngapbuf = ngap_build_ue_context_release_command(ran_ue, group, cause);
     if (!ngapbuf) {
         ogs_error("ngap_build_ue_context_release_command() failed");
@@ -496,9 +503,6 @@ int ngap_send_ran_ue_context_release_command(
     ogs_expect(rv == OGS_OK);
     if (rv == OGS_OK)
         ran_ue->ue_ctx_rel_command_sent = true;
-
-    ogs_timer_start(ran_ue->t_ng_holding,
-            amf_timer_cfg(AMF_TIMER_NG_HOLDING)->duration);
 
     return rv;
 }

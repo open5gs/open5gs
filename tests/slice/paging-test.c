@@ -29,6 +29,7 @@ static void cm_idle_paging_func(abts_case *tc, void *data)
     ogs_pkbuf_t *nasbuf;
     ogs_pkbuf_t *sendbuf;
     ogs_pkbuf_t *recvbuf;
+    ogs_pkbuf_t *completebuf;
     ogs_ngap_message_t message;
     int i;
 
@@ -245,6 +246,15 @@ static void cm_idle_paging_func(abts_case *tc, void *data)
     rv = testgnb_ngap_send(ngap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
+    /*
+     * The AMF sends UEContextReleaseCommand without waiting for the SMF.
+     * Until the SMF has deactivated the user plane, the UPF still forwards
+     * downlink data to the old tunnel and the UE is not paged.
+     *
+     * To prevent this situation, we'll use ogs_msleep(300).
+     */
+    ogs_msleep(300);
+
     /* Send GTP-U ICMP Packet */
     qos_flow = test_qos_flow_find_by_qfi(sess, 1);
     ogs_assert(qos_flow);
@@ -366,6 +376,9 @@ static void cm_idle_paging_func(abts_case *tc, void *data)
     rv = testgnb_ngap_send(ngap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
+    /* Wait until the user plane is deactivated */
+    ogs_msleep(300);
+
     /* Send GTP-U ICMP Packet */
     qos_flow = test_qos_flow_find_by_qfi(sess, 1);
     ogs_assert(qos_flow);
@@ -471,11 +484,15 @@ static void cm_idle_paging_func(abts_case *tc, void *data)
             NGAP_ProcedureCode_id_UEContextRelease,
             test_ue->ngap_procedure_code);
 
-    /* Send UEContextReleaseComplete */
-    sendbuf = testngap_build_ue_context_release_complete(test_ue);
-    ABTS_PTR_NOTNULL(tc, sendbuf);
-    rv = testgnb_ngap_send(ngap, sendbuf);
-    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+    /*
+     * Hold back UEContextReleaseComplete. The UE is already in CM-IDLE, so
+     * downlink data pages it before the gNB has completed the release.
+     */
+    completebuf = testngap_build_ue_context_release_complete(test_ue);
+    ABTS_PTR_NOTNULL(tc, completebuf);
+
+    /* Wait until the user plane is deactivated */
+    ogs_msleep(300);
 
     /* Send GTP-U ICMP Packet */
     qos_flow = test_qos_flow_find_by_qfi(sess, 1);
@@ -544,6 +561,14 @@ static void cm_idle_paging_func(abts_case *tc, void *data)
     sendbuf = testngap_build_uplink_nas_transport(test_ue, gmmbuf);
     ABTS_PTR_NOTNULL(tc, sendbuf);
     rv = testgnb_ngap_send(ngap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /*
+     * Send the UEContextReleaseComplete of the old NG connection. The UE
+     * must stay on the new one: the GTP-U packets below and the next
+     * UEContextReleaseRequest use it.
+     */
+    rv = testgnb_ngap_send(ngap, completebuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
     /* Receive GTP-U ICMP Packet */

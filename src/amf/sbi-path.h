@@ -78,7 +78,6 @@ bool amf_sbi_send_request(
 
 #define AMF_UPDATE_SM_CONTEXT_ACTIVATED                 11
 #define AMF_UPDATE_SM_CONTEXT_SETUP_FAIL                12
-#define AMF_UPDATE_SM_CONTEXT_DEACTIVATED               13
 #define AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST      14
 #define AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST           15
 #define AMF_UPDATE_SM_CONTEXT_MODIFIED                  16
@@ -133,6 +132,9 @@ void amf_sbi_send_deactivate_all_sessions(
 
 /* Clean up after an NG context that was removed while held */
 void amf_sbi_send_deactivate_stale_user_plane(ran_ue_t *ran_ue);
+
+/* Release an NG connection with UEContextReleaseCommand */
+void amf_release_ran_ue(ran_ue_t *ran_ue, int group, int cause);
 
 /* Release NG connections that the gNB no longer has */
 void amf_local_release_ran_ue(ran_ue_t *ran_ue, int group, int cause);

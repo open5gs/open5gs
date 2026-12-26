@@ -802,12 +802,8 @@ void ngap_handle_uplink_nas_transport(
         ogs_error("UplinkNASTransport on stale NG context "
                 "[AMF_UE_NGAP_ID:%lld] - sending UEContextReleaseCommand",
                 (long long)ran_ue->amf_ue_ngap_id);
-        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unspecified,
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        amf_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+                NGAP_CauseRadioNetwork_unspecified);
         return;
     }
 
@@ -1038,12 +1034,8 @@ void ngap_handle_initial_context_setup_response(
         ogs_error("InitialContextSetupResponse on stale NG context "
                 "[AMF_UE_NGAP_ID:%lld] - sending UEContextReleaseCommand",
                 (long long)ran_ue->amf_ue_ngap_id);
-        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unspecified,
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        amf_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+                NGAP_CauseRadioNetwork_unspecified);
         return;
     }
 
@@ -1245,10 +1237,9 @@ void ngap_handle_initial_context_setup_failure(
         amf_gnb_t *gnb, ogs_ngap_message_t *message)
 {
     char buf[OGS_ADDRSTRLEN];
-    int i, r, old_xact_count = 0, new_xact_count = 0;
+    int i, r;
 
     ran_ue_t *ran_ue = NULL;
-    amf_ue_t *amf_ue = NULL;
 
     NGAP_UnsuccessfulOutcome_t *unsuccessfulOutcome = NULL;
     NGAP_InitialContextSetupFailure_t *InitialContextSetupFailure = NULL;
@@ -1321,33 +1312,28 @@ void ngap_handle_initial_context_setup_failure(
      * explicit release (AMF-initiated UE Context Release procedure)
      * may in principle be adopted. The RAN should ensure
      * that no hanging resources remain at the RAN.
+     *
+     * If T3550 is running, Registration accept would be sent again.
+     * amf_release_ran_ue() stops all the NAS timers.
+     *
+     * The SMF keeps the cause for its later messages, so pass on the one
+     * given by the gNB.
      */
-    amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
-    if (amf_ue) {
-        /*
-         * if T3550 is running, Registration complete will be sent.
-         * So, we need to clear all the timer at this point.
-         */
-        CLEAR_AMF_UE_ALL_TIMERS(amf_ue);
-
-        old_xact_count = amf_sess_xact_count(amf_ue);
-
-        ran_ue->deactivation.group = NGAP_Cause_PR_nas;
-        ran_ue->deactivation.cause = NGAP_CauseNas_normal_release;
-
-        amf_sbi_send_deactivate_all_sessions(
-                ran_ue, amf_ue, AMF_UPDATE_SM_CONTEXT_DEACTIVATED,
+    switch (Cause->present) {
+    case NGAP_Cause_PR_radioNetwork:
+    case NGAP_Cause_PR_transport:
+    case NGAP_Cause_PR_nas:
+    case NGAP_Cause_PR_protocol:
+    case NGAP_Cause_PR_misc:
+        amf_release_ran_ue(ran_ue,
                 Cause->present, (int)Cause->choice.radioNetwork);
-
-        new_xact_count = amf_sess_xact_count(amf_ue);
-    }
-
-    if (old_xact_count == new_xact_count) {
-        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        break;
+    default:
+        /* The value of another group is a pointer and cannot be sent again. */
+        ogs_error("Invalid cause group [%d]", Cause->present);
+        amf_release_ran_ue(ran_ue,
+                NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release);
+        break;
     }
 }
 
@@ -1513,8 +1499,6 @@ void ngap_handle_ue_context_release_request(
     uint64_t amf_ue_ngap_id;
 
     ran_ue_t *ran_ue = NULL;
-    amf_ue_t *amf_ue = NULL;
-    amf_sess_t *sess = NULL;
 
     NGAP_InitiatingMessage_t *initiatingMessage = NULL;
     NGAP_UEContextReleaseRequest_t *UEContextReleaseRequest = NULL;
@@ -1522,8 +1506,6 @@ void ngap_handle_ue_context_release_request(
     NGAP_UEContextReleaseRequest_IEs_t *ie = NULL;
     NGAP_RAN_UE_NGAP_ID_t *RAN_UE_NGAP_ID = NULL;
     NGAP_AMF_UE_NGAP_ID_t *AMF_UE_NGAP_ID = NULL;
-    NGAP_PDUSessionResourceListCxtRelReq_t *PDUSessionList = NULL;
-    NGAP_PDUSessionResourceItemCxtRelReq_t *PDUSessionItem = NULL;
     NGAP_Cause_t *Cause = NULL;
 
     ogs_assert(gnb);
@@ -1545,9 +1527,6 @@ void ngap_handle_ue_context_release_request(
             break;
         case NGAP_ProtocolIE_ID_id_AMF_UE_NGAP_ID:
             AMF_UE_NGAP_ID = ie->value.choice.AMF_UE_NGAP_ID;
-            break;
-        case NGAP_ProtocolIE_ID_id_PDUSessionResourceListCxtRelReq:
-            PDUSessionList = ie->value.choice.PDUSessionResourceListCxtRelReq;
             break;
         case NGAP_ProtocolIE_ID_id_Cause:
             Cause = ie->value.choice.Cause;
@@ -1682,77 +1661,14 @@ void ngap_handle_ue_context_release_request(
         return;
     }
 
-    amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
     /*
      * TS 38.413 8.3.2: release the requested logical NG connection.
-     * A prepared handover target can reference a UE still on the source.
+     *
+     * The list of PDU sessions in the request is not used. The UE goes to
+     * CM-IDLE, so every session is deactivated.
      */
-    if (!amf_ue || amf_ue->ran_ue_id != ran_ue->id) {
-        if (!amf_ue)
-            ogs_error("Cannot find AMF-UE Context [%lld]",
-                    (long long)amf_ue_ngap_id);
-        else
-            ogs_debug("Releasing non-serving NG connection [%lld]",
-                    (long long)amf_ue_ngap_id);
-        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                Cause->present, (int)Cause->choice.radioNetwork,
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-    } else {
-        int xact_count = amf_sess_xact_count(amf_ue);
-
-        ran_ue->deactivation.group = Cause->present;
-        ran_ue->deactivation.cause = (int)Cause->choice.radioNetwork;
-
-        if (!PDUSessionList) {
-            amf_sbi_send_deactivate_all_sessions(
-                    ran_ue, amf_ue, AMF_UPDATE_SM_CONTEXT_DEACTIVATED,
-                    Cause->present, (int)Cause->choice.radioNetwork);
-        } else {
-            for (i = 0; i < OGS_ASN_LIST_COUNT(PDUSessionList); i++) {
-                PDUSessionItem = (NGAP_PDUSessionResourceItemCxtRelReq_t *)
-                    OGS_ASN_LIST_GET(PDUSessionList, i);
-
-                if (!PDUSessionItem) {
-                    ogs_error("No PDUSessionResourceSetupItemSURes");
-                    r = ngap_send_error_indication2(
-                            ran_ue, NGAP_Cause_PR_protocol,
-                            NGAP_CauseProtocol_semantic_error);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-                    return;
-                }
-
-                if (PDUSessionItem->pDUSessionID ==
-                        OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED) {
-                    ogs_error("PDU Session Identity is unassigned");
-                    r = ngap_send_error_indication2(
-                            ran_ue, NGAP_Cause_PR_protocol,
-                            NGAP_CauseProtocol_semantic_error);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-                    return;
-                }
-
-                sess = amf_sess_find_by_psi(amf_ue,
-                        PDUSessionItem->pDUSessionID);
-                if (SESSION_CONTEXT_IN_SMF(sess)) {
-                    amf_sbi_send_deactivate_session(
-                            ran_ue, sess, AMF_UPDATE_SM_CONTEXT_DEACTIVATED,
-                            Cause->present, (int)Cause->choice.radioNetwork);
-                }
-            }
-        }
- 
-        if (amf_sess_xact_count(amf_ue) == xact_count) {
-            r = ngap_send_ran_ue_context_release_command(ran_ue,
-                    Cause->present, (int)Cause->choice.radioNetwork,
-                    NGAP_UE_CTX_REL_NG_REMOVE_AND_UNLINK, 0);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
-        }
-    }
+    amf_release_ran_ue(ran_ue,
+            Cause->present, (int)Cause->choice.radioNetwork);
 }
 
 void ngap_handle_ue_context_release_complete(
@@ -2085,12 +2001,8 @@ void ngap_handle_pdu_session_resource_setup_response(
         ogs_error("PDUSessionResourceSetupResponse on stale NG context "
                 "[AMF_UE_NGAP_ID:%lld] - sending UEContextReleaseCommand",
                 (long long)ran_ue->amf_ue_ngap_id);
-        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unspecified,
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        amf_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+                NGAP_CauseRadioNetwork_unspecified);
         return;
     }
 
@@ -2325,9 +2237,6 @@ void ngap_handle_pdu_session_resource_setup_response(
             param.n2SmInfoType = OpenAPI_n2_sm_info_type_PDU_RES_SETUP_FAIL;
             ogs_pkbuf_put_data(param.n2smbuf, transfer->buf, transfer->size);
 
-            ran_ue->deactivation.group = NGAP_Cause_PR_nas;
-            ran_ue->deactivation.cause = NGAP_CauseNas_normal_release;
-
             r = amf_sess_sbi_discover_and_send(
                     OpenAPI_service_name_nsmf_pdusession, NULL,
                     amf_nsmf_pdusession_build_update_sm_context,
@@ -2419,12 +2328,8 @@ void ngap_handle_pdu_session_resource_modify_response(
         ogs_error("PDUSessionResourceModifyResponse on stale NG context "
                 "[AMF_UE_NGAP_ID:%lld] - sending UEContextReleaseCommand",
                 (long long)ran_ue->amf_ue_ngap_id);
-        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unspecified,
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        amf_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+                NGAP_CauseRadioNetwork_unspecified);
         return;
     }
 
@@ -2585,12 +2490,8 @@ void ngap_handle_pdu_session_resource_release_response(
         ogs_error("PDUSessionResourceReleaseResponse on stale NG context "
                 "[AMF_UE_NGAP_ID:%lld] - sending UEContextReleaseCommand",
                 (long long)ran_ue->amf_ue_ngap_id);
-        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                NGAP_Cause_PR_radioNetwork,
-                NGAP_CauseRadioNetwork_unspecified,
-                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
+        amf_release_ran_ue(ran_ue, NGAP_Cause_PR_radioNetwork,
+                NGAP_CauseRadioNetwork_unspecified);
         return;
     }
 

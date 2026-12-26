@@ -368,21 +368,16 @@ static void test1_func(abts_case *tc, void *data)
             NGAP_ProcedureCode_id_UEContextRelease,
             test_ue->ngap_procedure_code);
 
-    /* Send UEContextReleaseRequest */
+    /*
+     * Send UEContextReleaseRequest as if it crossed the command.
+     * The AMF does not send a second UEContextReleaseCommand.
+     */
     sendbuf = testngap_build_ue_context_release_request(test_ue,
             NGAP_Cause_PR_radioNetwork, NGAP_CauseRadioNetwork_user_inactivity,
             true);
     ABTS_PTR_NOTNULL(tc, sendbuf);
     rv = testgnb_ngap_send(ngap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
-
-    /* Receive UEContextReleaseCommand */
-    recvbuf = testgnb_ngap_read(ngap);
-    ABTS_PTR_NOTNULL(tc, recvbuf);
-    testngap_recv(test_ue, recvbuf);
-    ABTS_INT_EQUAL(tc,
-            NGAP_ProcedureCode_id_UEContextRelease,
-            test_ue->ngap_procedure_code);
 
     /* Send UEContextReleaseComplete */
     sendbuf = testngap_build_ue_context_release_complete(test_ue);

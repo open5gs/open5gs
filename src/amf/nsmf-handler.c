@@ -246,7 +246,6 @@ static bool update_sm_context_supersedes_stale_user_plane(int state)
     switch (state) {
     case AMF_UPDATE_SM_CONTEXT_ACTIVATED:
     case AMF_UPDATE_SM_CONTEXT_SETUP_FAIL:
-    case AMF_UPDATE_SM_CONTEXT_DEACTIVATED:
     case AMF_UPDATE_SM_CONTEXT_REGISTRATION_REQUEST:
     case AMF_UPDATE_SM_CONTEXT_SERVICE_REQUEST:
     case AMF_UPDATE_SM_CONTEXT_PATH_SWITCH_REQUEST:
@@ -278,7 +277,7 @@ int amf_nsmf_pdusession_handle_update_sm_context(
 
     if (state == AMF_UPDATE_SM_CONTEXT_STALE_USER_PLANE) {
         /*
-         * Cleanup for an NG context that is already gone. No NAS procedure
+         * Cleanup for an NG context that the UE has left. No NAS procedure
          * is waiting on it, and the generic handling below would answer an
          * unexpected or malformed response with an Error Indication
          * towards ran_ue, which here is the NG context the UE is using
@@ -657,17 +656,25 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                  * 6. UEContextReleaseComplete
                  */
                 ogs_warn("PDUSessionResourceSetupResponse(Unsuccessful)");
-                if (ran_ue) {
-                    ogs_assert(ran_ue->deactivation.group);
 
+                /*
+                 * The NG context can already be under release: the gNB may
+                 * have requested it before the SMF answered. A second
+                 * UEContextReleaseCommand would also replace its release
+                 * action.
+                 */
+                if (ran_ue && RAN_UE_IS_SERVING(amf_ue, ran_ue)) {
                     r = ngap_send_ran_ue_context_release_command(ran_ue,
-                            ran_ue->deactivation.group,
-                            ran_ue->deactivation.cause,
+                            NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
                             NGAP_UE_CTX_REL_NG_REMOVE_AND_UNLINK, 0);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
+                    if (r != OGS_OK)
+                        /* The NG holding timer ends the release. */
+                        ogs_error("Cannot send UEContextReleaseCommand [%d] "
+                                "RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]", r,
+                                (long long)ran_ue->ran_ue_ngap_id,
+                                (long long)ran_ue->amf_ue_ngap_id);
                 } else {
-                    ogs_warn("[%s] RAN-NG Context has already been removed",
+                    ogs_warn("[%s] RAN-NG Context has already been released",
                             amf_ue->supi);
                 }
 
@@ -689,45 +696,6 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                                 sess, n1smbuf, NULL);
                         if (r != OGS_OK)
                             return r;
-                    }
-                }
-
-            } else if (state == AMF_UPDATE_SM_CONTEXT_DEACTIVATED) {
-                /*
-                 * 1. UEContextReleaseRequest
-                 * 2. /nsmf-pdusession/v1/sm-contexts/{smContextRef}/modify
-                 * 3. PFCP Session Modifcation Request (Apply:Buff & NOCP)
-                 * 4. PFCP Session Modifcation Response
-                 * 5. UEContextReleaseCommand
-                 * 6. UEContextReleaseComplete
-                 */
-
-                if (AMF_SESSION_SYNC_DONE(amf_ue, state)) {
-                    if (ran_ue && ran_ue->ue_ctx_rel_command_sent) {
-                        /*
-                         * The UE came back on a new NG connection while
-                         * the SMF was deactivating, and the release of
-                         * this NG context is already under way. Sending
-                         * a second UEContextReleaseCommand would also
-                         * replace its release action.
-                         */
-                        ogs_warn("[%s] NG context is already being released "
-                                "[RAN_UE_NGAP_ID:%lld AMF_UE_NGAP_ID:%lld]",
-                                amf_ue->supi,
-                                (long long)ran_ue->ran_ue_ngap_id,
-                                (long long)ran_ue->amf_ue_ngap_id);
-                    } else if (ran_ue) {
-                        ogs_assert(ran_ue->deactivation.group);
-
-                        r = ngap_send_ran_ue_context_release_command(ran_ue,
-                                ran_ue->deactivation.group,
-                                ran_ue->deactivation.cause,
-                                NGAP_UE_CTX_REL_NG_REMOVE_AND_UNLINK, 0);
-                        ogs_expect(r == OGS_OK);
-                        ogs_assert(r != OGS_ERROR);
-                    } else {
-                        ogs_warn("[%s] RAN-NG Context has already been removed",
-                                amf_ue->supi);
                     }
                 }
 

@@ -1117,8 +1117,6 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
             if (registering_ue != amf_ue &&
                 (OGS_FSM_CHECK(&amf_ue->sm, gmm_state_registered) ||
                  ogs_list_count(&amf_ue->sess_list))) {
-                int old_xact_count = 0, new_xact_count = 0;
-
                 ogs_warn("Registration Request identity does not match "
                         "the associated NG context");
                 ogs_warn("    Associated SUCI[%s] SUPI[%s] ue_id[%d] "
@@ -1143,44 +1141,8 @@ void amf_state_operational(ogs_fsm_t *s, amf_event_t *e)
                         (long long)ran_ue->amf_ue_ngap_id);
 
                 /* Same teardown as a RAN-initiated release request */
-                CLEAR_AMF_UE_ALL_TIMERS(amf_ue);
-
-                old_xact_count = amf_sess_xact_count(amf_ue);
-
-                ran_ue->deactivation.group = NGAP_Cause_PR_nas;
-                ran_ue->deactivation.cause = NGAP_CauseNas_normal_release;
-
-                amf_sbi_send_deactivate_all_sessions(
-                        ran_ue, amf_ue, AMF_UPDATE_SM_CONTEXT_DEACTIVATED,
+                amf_release_ran_ue(ran_ue,
                         NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release);
-
-                new_xact_count = amf_sess_xact_count(amf_ue);
-
-                if (old_xact_count == new_xact_count) {
-                    /*
-                     * Nothing was sent to the SMF, so release from here.
-                     * Which action depends on what we are keeping:
-                     *
-                     *   registered -> NG_REMOVE_AND_UNLINK
-                     *                 de-associates the RAN-UE and runs
-                     *                 the mobile reachable timer, which
-                     *                 is what ages the context out
-                     *   otherwise  -> NG_CONTEXT_REMOVE, as in
-                     *                 ngap_handle_initial_context_setup_
-                     *                 failure(); the mobile reachable
-                     *                 timer is only handled in the
-                     *                 de-registered and registered
-                     *                 states, so starting it here would
-                     *                 fire into a state that ignores it
-                     */
-                    r = ngap_send_ran_ue_context_release_command(ran_ue,
-                            NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
-                            OGS_FSM_CHECK(&amf_ue->sm, gmm_state_registered) ?
-                                NGAP_UE_CTX_REL_NG_REMOVE_AND_UNLINK :
-                                NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-                }
 
                 ogs_pkbuf_free(pkbuf);
                 break;

@@ -2773,6 +2773,12 @@ void amf_ue_deassociate_ran_ue(amf_ue_t *amf_ue, ran_ue_t *ran_ue)
     else
         ogs_error("Cannot deassociate amf_ue->ran_ue_id[%d] != ran_ue->id[%d]",
                 amf_ue->ran_ue_id, ran_ue->id);
+
+    /*
+     * Unlink both ways. A RAN UE that waits for UEContextReleaseComplete
+     * must not touch the UE, which may already use a new NG connection.
+     */
+    ran_ue->amf_ue_id = OGS_INVALID_POOL_ID;
 }
 
 void source_ue_associate_target_ue(

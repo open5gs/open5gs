@@ -280,12 +280,6 @@ struct ran_ue_s {
         uint16_t    handover_requested;
     } psimask;
 
-    /* UEContextReleaseRequest or InitialContextSetupFailure */
-    struct {
-        NGAP_Cause_PR group;
-        long cause;
-    } deactivation;
-
     /* Related Context */
     ogs_pool_id_t   gnb_id;
     ogs_pool_id_t   amf_ue_id;

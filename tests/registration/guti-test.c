@@ -2050,12 +2050,12 @@ static void test_release_command_once_func(abts_case *tc, void *data)
     ogs_msleep(100);
 
     /*
-     * The gNB asks to release the NG context and the AMF answers it once
-     * the SMF has deactivated the user plane. The UE comes back on a new
-     * NG connection before the gNB has completed that release. The AMF
-     * puts the old NG context on hold and, the Registration request being
-     * integrity protected, clears it, but it must not send a second
-     * UEContextReleaseCommand for the NG context it is already releasing.
+     * The gNB asks to release the NG context, and the AMF answers it
+     * without waiting for the SMF. The UE comes back on a new NG connection
+     * before the gNB has completed that release. The UE has already left
+     * the old NG context, so the AMF must not send a second
+     * UEContextReleaseCommand for it, and the late UEContextReleaseComplete
+     * must not affect the new connection.
      */
 
     /* Send UEContextReleaseRequest */

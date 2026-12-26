@@ -3500,7 +3500,7 @@ void gmm_state_security_mode(ogs_fsm_t *s, amf_event_t *e)
 
 void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
 {
-    int rv, r, state, xact_count;
+    int rv, r, state;
     ogs_nas_5gmm_cause_t gmm_cause;
 
     amf_ue_t *amf_ue = NULL;
@@ -4085,21 +4085,8 @@ void gmm_state_initial_context_setup(ogs_fsm_t *s, amf_event_t *e)
                     break;
                 }
 
-                xact_count = amf_sess_xact_count(amf_ue);
-                ran_ue->deactivation.group = NGAP_Cause_PR_nas;
-                ran_ue->deactivation.cause = NGAP_CauseNas_normal_release;
-
-                amf_sbi_send_deactivate_all_sessions(
-                        ran_ue, amf_ue, AMF_UPDATE_SM_CONTEXT_DEACTIVATED,
+                amf_release_ran_ue(ran_ue,
                         NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release);
-
-                if (amf_sess_xact_count(amf_ue) == xact_count) {
-                    r = ngap_send_ran_ue_context_release_command(ran_ue,
-                            NGAP_Cause_PR_nas, NGAP_CauseNas_normal_release,
-                            NGAP_UE_CTX_REL_NG_REMOVE_AND_UNLINK, 0);
-                    ogs_expect(r == OGS_OK);
-                    ogs_assert(r != OGS_ERROR);
-                }
             } else {
                 amf_ue->t3550.retry_count++;
                 r = nas_5gs_send_registration_accept(amf_ue);

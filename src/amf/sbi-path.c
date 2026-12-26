@@ -889,53 +889,29 @@ void amf_sbi_send_deactivate_stale_user_plane(ran_ue_t *ran_ue)
 }
 
 /*
- * Release one NG connection that the gNB no longer has: the association
- * was lost, the gNB reset it, or the gNB reported an error on it.
+ * Take the UE off its serving NG connection. The UE is in CM-IDLE when this
+ * function returns, and the caller decides when to remove the RAN UE.
  *
- * The RAN UE is removed without waiting for the SMF. Whatever the SMF
- * answers, this connection cannot be used again, and the gNB may reuse its
- * NGAP IDs. The answer is only logged (AMF_UPDATE_SM_CONTEXT_STALE_USER_PLANE).
+ * All of this is done in one event, so the UE is already in CM-IDLE when the
+ * SMF deactivates the user plane. Downlink data that arrives from then on
+ * pages the UE, instead of being sent to a gNB that is releasing it.
  *
- * The AMF UE is never removed here: a deregistration may still be waiting
- * for the SMF or the UDM. 'ran_ue' is freed when this function returns.
+ * The SMF answer is only logged (AMF_UPDATE_SM_CONTEXT_STALE_USER_PLANE).
+ *
+ * Every session is deactivated. A session that is still being activated can
+ * be missing from the list of the gNB, and the SMF ignores downlink data for
+ * it until it is deactivated.
  */
-void amf_local_release_ran_ue(ran_ue_t *ran_ue, int group, int cause)
+static void enter_cm_idle(
+        amf_ue_t *amf_ue, ran_ue_t *ran_ue, int group, int cause)
 {
-    amf_ue_t *amf_ue = NULL;
-
+    ogs_assert(amf_ue);
     ogs_assert(ran_ue);
-
-    amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
-
-    /*
-     * [Issue #1928] A held NG context has no AMF UE. Deactivate only
-     * the sessions the UE did not take to its new NG connection.
-     */
-    if (!amf_ue) {
-        ogs_warn("Release NG context without AMF UE "
-                "RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]",
-                (long long)ran_ue->ran_ue_ngap_id,
-                (long long)ran_ue->amf_ue_ngap_id);
-        amf_sbi_send_deactivate_stale_user_plane(ran_ue);
-        ran_ue_remove(ran_ue);
-        return;
-    }
-
-    /*
-     * During an N2 handover, the source and the target share one AMF UE.
-     * If the other one serves the UE, its sessions must stay active.
-     */
-    if (amf_ue->ran_ue_id != ran_ue->id) {
-        source_ue_deassociate_target_ue(ran_ue);
-        ran_ue_remove(ran_ue);
-        return;
-    }
 
     amf_sbi_send_deactivate_all_sessions(ran_ue, amf_ue,
             AMF_UPDATE_SM_CONTEXT_STALE_USER_PLANE, group, cause);
 
     amf_ue_deassociate_ran_ue(amf_ue, ran_ue);
-    ran_ue_remove(ran_ue);
 
     /*
      * When AMF release the NAS signalling connection,
@@ -966,6 +942,108 @@ void amf_local_release_ran_ue(ran_ue_t *ran_ue, int group, int cause)
      */
     ogs_timer_start(amf_ue->mobile_reachable.timer,
             ogs_time_from_sec(amf_self()->time.t3512.value + 240));
+}
+
+/*
+ * Release one NG connection with UEContextReleaseCommand.
+ *
+ * The UE leaves the connection at once. The RAN UE stays only for its NGAP
+ * IDs, until UEContextReleaseComplete or the NG holding timer removes it.
+ *
+ * TS 23.502 4.2.6 completes the SMF update before UEContextReleaseCommand if
+ * the gNB listed PDU sessions in its request. The AMF sends the SMF update
+ * first but does not wait for the answer, so an SMF that does not answer
+ * cannot keep the NG connection.
+ */
+void amf_release_ran_ue(ran_ue_t *ran_ue, int group, int cause)
+{
+    int r;
+    amf_ue_t *amf_ue = NULL;
+
+    ogs_assert(ran_ue);
+
+    /*
+     * One command is enough. The gNB answers it with UEContextReleaseComplete
+     * even if its own message crossed the command. A second command would
+     * also replace the release action.
+     */
+    if (ran_ue->ue_ctx_rel_command_sent) {
+        ogs_warn("NG context is already being released "
+                "RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]",
+                (long long)ran_ue->ran_ue_ngap_id,
+                (long long)ran_ue->amf_ue_ngap_id);
+        return;
+    }
+
+    /*
+     * A held NG context has no AMF UE, and a prepared handover target can
+     * reference a UE that is still on the source. Leave the UE alone then.
+     */
+    amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
+    if (amf_ue && amf_ue->ran_ue_id == ran_ue->id) {
+        /* This also stops the mobile reachable timer. Start it afterwards. */
+        CLEAR_AMF_UE_ALL_TIMERS(amf_ue);
+        enter_cm_idle(amf_ue, ran_ue, group, cause);
+    }
+
+    r = ngap_send_ran_ue_context_release_command(ran_ue,
+            group, cause, NGAP_UE_CTX_REL_NG_CONTEXT_REMOVE, 0);
+    if (r != OGS_OK)
+        /* The NG holding timer removes the RAN UE. */
+        ogs_error("Cannot send UEContextReleaseCommand [%d] "
+                "RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]", r,
+                (long long)ran_ue->ran_ue_ngap_id,
+                (long long)ran_ue->amf_ue_ngap_id);
+}
+
+/*
+ * Release one NG connection that the gNB no longer has: the association
+ * was lost, the gNB reset it, or the gNB reported an error on it.
+ *
+ * The RAN UE is removed without waiting for the SMF. Whatever the SMF
+ * answers, this connection cannot be used again, and the gNB may reuse its
+ * NGAP IDs. The answer is only logged (AMF_UPDATE_SM_CONTEXT_STALE_USER_PLANE).
+ *
+ * The AMF UE is never removed here: a deregistration may still be waiting
+ * for the SMF or the UDM. 'ran_ue' is freed when this function returns.
+ */
+void amf_local_release_ran_ue(ran_ue_t *ran_ue, int group, int cause)
+{
+    amf_ue_t *amf_ue = NULL;
+
+    ogs_assert(ran_ue);
+
+    amf_ue = amf_ue_find_by_id(ran_ue->amf_ue_id);
+
+    /*
+     * [Issue #1928] A held NG context has no AMF UE. Deactivate only
+     * the sessions the UE did not take to its new NG connection.
+     *
+     * A RAN UE waiting for UEContextReleaseComplete has no AMF UE either.
+     * Its sessions were deactivated by amf_release_ran_ue().
+     */
+    if (!amf_ue) {
+        ogs_warn("Release NG context without AMF UE "
+                "RAN_UE_NGAP_ID[%lld] AMF_UE_NGAP_ID[%lld]",
+                (long long)ran_ue->ran_ue_ngap_id,
+                (long long)ran_ue->amf_ue_ngap_id);
+        amf_sbi_send_deactivate_stale_user_plane(ran_ue);
+        ran_ue_remove(ran_ue);
+        return;
+    }
+
+    /*
+     * During an N2 handover, the source and the target share one AMF UE.
+     * If the other one serves the UE, its sessions must stay active.
+     */
+    if (amf_ue->ran_ue_id != ran_ue->id) {
+        source_ue_deassociate_target_ue(ran_ue);
+        ran_ue_remove(ran_ue);
+        return;
+    }
+
+    enter_cm_idle(amf_ue, ran_ue, group, cause);
+    ran_ue_remove(ran_ue);
 }
 
 /*
