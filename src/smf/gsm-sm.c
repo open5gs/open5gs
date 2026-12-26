@@ -109,6 +109,56 @@ static void send_gtp_error_msg(const smf_sess_t *sess,
             gtp_xact, sess->sgw_s5c_teid, response_type, gtp_cause);
 }
 
+/*
+ * Report a failed PFCP request to the GTP peer.
+ *
+ * gtp_xact is NULL if no GTP request is pending or if it has expired.
+ * Nobody waits for a response then, so the failure is only logged.
+ */
+static void send_gtp_error_from_pfcp(const smf_sess_t *sess,
+        ogs_gtp_xact_t *gtp_xact, uint8_t pfcp_cause)
+{
+    ogs_assert(sess);
+
+    if (!gtp_xact) {
+        ogs_error("No GTP transaction : "
+                "PFCP Cause [%d] cannot be reported, "
+                "releasing the session locally", pfcp_cause);
+        return;
+    }
+
+    send_gtp_error_msg(sess, gtp_xact,
+            gtp_cause_from_pfcp(pfcp_cause, gtp_xact->gtp_version));
+}
+
+/*
+ * Accept the Create PDP Context Request or the Create Session Request.
+ *
+ * gtp_xact is NULL if the request expired while the PCRF, OCS, AAA or UPF
+ * was slow (Issue #5378). On OGS_ERROR, the peer has not been told about
+ * the session, and the caller must tear it down.
+ */
+static int send_gtp_create_response(
+        smf_sess_t *sess, ogs_gtp_xact_t *gtp_xact)
+{
+    ogs_assert(sess);
+
+    if (!gtp_xact) {
+        ogs_error("No GTP transaction : Cannot send the create response");
+        return OGS_ERROR;
+    }
+
+    switch (gtp_xact->gtp_version) {
+    case 1:
+        return smf_gtp1_send_create_pdp_context_response(sess, gtp_xact);
+    case 2:
+        return smf_gtp2_send_create_session_response(sess, gtp_xact);
+    default:
+        ogs_error("Unknown GTP version [%u]", gtp_xact->gtp_version);
+        return OGS_ERROR;
+    }
+}
+
 static bool send_ccr_init_req_gx_gy(smf_sess_t *sess, ogs_gtp_xact_t *gtp_xact)
 {
     int use_gy = smf_use_gy_iface();
@@ -1074,7 +1124,7 @@ void smf_gsm_state_wait_5gc_sm_policy_association(ogs_fsm_t *s, smf_event_t *e)
 void smf_gsm_state_wait_pfcp_establishment(ogs_fsm_t *s, smf_event_t *e)
 {
     smf_sess_t *sess = NULL;
-    uint8_t pfcp_cause, gtp_cause;
+    uint8_t pfcp_cause;
     smf_n1_n2_message_transfer_param_t param;
     ogs_pfcp_xact_t *pfcp_xact = NULL;
     ogs_pfcp_message_t *pfcp_message = NULL;
@@ -1107,36 +1157,23 @@ void smf_gsm_state_wait_pfcp_establishment(ogs_fsm_t *s, smf_event_t *e)
         switch (pfcp_message->h.type) {
         case OGS_PFCP_SESSION_ESTABLISHMENT_RESPONSE_TYPE:
             if (pfcp_xact->epc) {
+                /* NULL if the GTP request has already expired */
                 gtp_xact = ogs_gtp_xact_find_by_id(pfcp_xact->assoc_xact_id);
-                ogs_assert(gtp_xact);
 
                 pfcp_cause = smf_epc_n4_handle_session_establishment_response(
                         sess, pfcp_xact,
                         &pfcp_message->pfcp_session_establishment_response);
                 if (pfcp_cause != OGS_PFCP_CAUSE_REQUEST_ACCEPTED) {
-                    gtp_cause = gtp_cause_from_pfcp(
-                                    pfcp_cause, gtp_xact->gtp_version);
-                    send_gtp_error_msg(sess, gtp_xact, gtp_cause);
+                    send_gtp_error_from_pfcp(sess, gtp_xact, pfcp_cause);
                     release_epc_auth_without_gtp(s, sess);
                     return;
                 }
 
-                switch (gtp_xact->gtp_version) {
-                case 1:
-                    rv = smf_gtp1_send_create_pdp_context_response(
-                            sess, gtp_xact);
-                    break;
-                case 2:
-                    rv = smf_gtp2_send_create_session_response(
-                            sess, gtp_xact);
-                    break;
-                default:
-                    rv = OGS_ERROR;
-                    break;
-                }
-                /* If no CreatePDPCtxResp can be sent,
+                /* If no create response can be sent,
                  * then tear down the session: */
+                rv = send_gtp_create_response(sess, gtp_xact);
                 if (rv != OGS_OK) {
+                    ogs_error("send_gtp_create_response() failed");
                     OGS_FSM_TRAN(s, smf_gsm_state_wait_pfcp_deletion);
                     return;
                 }
@@ -2684,7 +2721,7 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
     ogs_pfcp_xact_t *pfcp_xact = NULL;
     ogs_pfcp_message_t *pfcp_message = NULL;
 
-    uint8_t pfcp_cause, gtp_cause;
+    uint8_t pfcp_cause;
     ogs_gtp_xact_t *gtp_xact = NULL;
 
     ogs_pkbuf_t *n1smbuf = NULL;
@@ -2757,16 +2794,7 @@ void smf_gsm_state_wait_pfcp_deletion(ogs_fsm_t *s, smf_event_t *e)
                             sess, pfcp_xact,
                             &pfcp_message->pfcp_session_deletion_response);
                 if (pfcp_cause != OGS_PFCP_CAUSE_REQUEST_ACCEPTED) {
-                    if (gtp_xact) {
-                        gtp_cause = gtp_cause_from_pfcp(
-                                pfcp_cause, gtp_xact->gtp_version);
-                        send_gtp_error_msg(sess, gtp_xact, gtp_cause);
-                    } else {
-                        ogs_error("No GTP transaction : "
-                                "PFCP Cause [%d] cannot be reported, "
-                                "releasing the session locally", pfcp_cause);
-                    }
-
+                    send_gtp_error_from_pfcp(sess, gtp_xact, pfcp_cause);
                     release_epc_auth_without_gtp(s, sess);
                     break;
                 }
