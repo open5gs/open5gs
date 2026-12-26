@@ -1307,6 +1307,9 @@ void mme_ue_set_p_tmsi(
         ogs_nas_mobile_identity_tmsi_t *nas_mobile_identity_tmsi);
 void mme_ue_confirm_p_tmsi(mme_ue_t *mme_ue);
 
+bool mme_ue_needs_location_update(mme_ue_t *mme_ue);
+bool mme_ue_vlr_is_unreachable(mme_ue_t *mme_ue);
+
 mme_ue_t *mme_ue_add(enb_ue_t *enb_ue);
 void mme_ue_remove(mme_ue_t *mme_ue);
 void mme_ue_remove_all(void);

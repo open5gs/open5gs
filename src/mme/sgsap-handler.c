@@ -717,7 +717,7 @@ void sgsap_handle_paging_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
         } else if (SMS_SERVICE_INDICATOR(mme_ue)) {
-            ogs_assert(OGS_OK ==
+            ogs_expect(OGS_OK ==
                 sgsap_send_service_request(
                     mme_ue, SGSAP_EMM_CONNECTED_MODE));
         } else {
@@ -847,7 +847,7 @@ void sgsap_handle_reset_indication(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
     ogs_assert(vlr);
     ogs_assert(pkbuf);
 
-    ogs_assert(OGS_OK == sgsap_send_reset_ack(vlr));
+    ogs_expect(OGS_OK == sgsap_send_reset_ack(vlr));
 }
 
 void sgsap_handle_release_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)

@@ -45,6 +45,7 @@ ogs_pkbuf_t *emm_build_attach_accept(
     ogs_nas_mobile_identity_tmsi_t *tmsi = &ms_identity->tmsi;;
     ogs_nas_emergency_number_list_t *emerg_numbers =
         &attach_accept->emergency_number_list;
+    ogs_nas_emm_cause_t emm_cause = OGS_NAS_EMM_CAUSE_CS_DOMAIN_NOT_AVAILABLE;
 
     ogs_assert(mme_ue);
     ogs_assert(esmbuf);
@@ -86,6 +87,13 @@ ogs_pkbuf_t *emm_build_attach_accept(
                 OGS_NAS_ATTACH_TYPE_COMBINED_EPS_IMSI_ATTACH;
         else
             eps_attach_result->result = OGS_NAS_ATTACH_TYPE_EPS_ATTACH;
+    } else if (mme_ue_vlr_is_unreachable(mme_ue)) {
+        /*
+         * TS 24.301 5.5.1.3.4.3: With EMM cause #16, the UE retries
+         * the IMSI attach with a combined tracking area update.
+         */
+        eps_attach_result->result = OGS_NAS_ATTACH_TYPE_EPS_ATTACH;
+        emm_cause = OGS_NAS_EMM_CAUSE_MSC_TEMPORARILY_NOT_REACHABLE;
     } else {
         eps_attach_result->result = mme_ue->nas_eps.attach.value;
     }
@@ -124,8 +132,7 @@ ogs_pkbuf_t *emm_build_attach_accept(
             (eps_attach_result->result == OGS_NAS_ATTACH_TYPE_EPS_ATTACH)) {
             attach_accept->presencemask |=
                 OGS_NAS_EPS_ATTACH_ACCEPT_EMM_CAUSE_PRESENT;
-            attach_accept->emm_cause =
-                OGS_NAS_EMM_CAUSE_CS_DOMAIN_NOT_AVAILABLE;
+            attach_accept->emm_cause = emm_cause;
         }
     } else {
         switch (eps_attach_result->result) {
@@ -549,7 +556,18 @@ ogs_pkbuf_t *emm_build_tau_accept(mme_ue_t *mme_ue)
     message.emm.h.protocol_discriminator = OGS_NAS_PROTOCOL_DISCRIMINATOR_EMM;
     message.emm.h.message_type = OGS_NAS_EPS_TRACKING_AREA_UPDATE_ACCEPT;
 
-    if (mme_ue->nas_eps.update.value ==
+    if (mme_ue_vlr_is_unreachable(mme_ue)) {
+        /*
+         * TS 24.301 5.5.3.3.4.3: With EMM cause #16, the UE retries
+         * the combined tracking area update with IMSI attach.
+         */
+        tau_accept->eps_update_result.result =
+            OGS_NAS_EPS_UPDATE_RESULT_TA_UPDATED;
+        tau_accept->presencemask |=
+            OGS_NAS_EPS_TRACKING_AREA_UPDATE_ACCEPT_EMM_CAUSE_PRESENT;
+        tau_accept->emm_cause =
+            OGS_NAS_EMM_CAUSE_MSC_TEMPORARILY_NOT_REACHABLE;
+    } else if (mme_ue->nas_eps.update.value ==
             OGS_NAS_EPS_UPDATE_TYPE_COMBINED_TA_LA_UPDATING ||
         mme_ue->nas_eps.update.value ==
             OGS_NAS_EPS_UPDATE_TYPE_COMBINED_TA_LA_UPDATING_WITH_IMSI_ATTACH) {

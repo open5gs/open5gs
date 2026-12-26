@@ -268,7 +268,7 @@ void emm_state_registered(ogs_fsm_t *s, mme_event_t *e)
              */
             mme_ue->detach_type = MME_DETACH_TYPE_MME_IMPLICIT;
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
-                ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
+                ogs_expect(OGS_OK == sgsap_send_detach_indication(mme_ue));
             } else {
                 mme_send_delete_session_or_detach(
                         enb_ue_find_by_id(mme_ue->enb_ue_id), mme_ue);
@@ -737,15 +737,9 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
 
             /* Update CSMAP from Tracking area update request */
             mme_ue->csmap = mme_csmap_find_by_tai(&mme_ue->tai);
-            if (mme_ue->csmap &&
-                mme_ue->network_access_mode ==
-                    OGS_NETWORK_ACCESS_MODE_PACKET_AND_CIRCUIT &&
-                (mme_ue->nas_eps.update.value ==
-                 OGS_NAS_EPS_UPDATE_TYPE_COMBINED_TA_LA_UPDATING ||
-                 mme_ue->nas_eps.update.value ==
-                 OGS_NAS_EPS_UPDATE_TYPE_COMBINED_TA_LA_UPDATING_WITH_IMSI_ATTACH)) {
+            if (mme_ue_needs_location_update(mme_ue)) {
 
-                ogs_assert(OGS_OK ==
+                ogs_expect(OGS_OK ==
                     sgsap_send_location_update_request(mme_ue));
 
             } else {
@@ -898,13 +892,13 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
                     OGS_NAS_SERVICE_TYPE_CS_FALLBACK_EMERGENCY_CALL_FROM_UE) {
                     ogs_debug("    MO-CSFB-INDICATION[%d]",
                             mme_ue->nas_eps.service.value);
-                    ogs_assert(OGS_OK ==
+                    ogs_expect(OGS_OK ==
                         sgsap_send_mo_csfb_indication(mme_ue));
                 } else if (mme_ue->nas_eps.service.value ==
                         OGS_NAS_SERVICE_TYPE_CS_FALLBACK_TO_UE) {
                     ogs_debug("    SERVICE_REQUEST[%d]",
                             mme_ue->nas_eps.service.value);
-                    ogs_assert(OGS_OK ==
+                    ogs_expect(OGS_OK ==
                         sgsap_send_service_request(mme_ue, SGSAP_EMM_IDLE_MODE)
                     );
                 } else {
@@ -942,13 +936,13 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
                     OGS_NAS_SERVICE_TYPE_CS_FALLBACK_EMERGENCY_CALL_FROM_UE) {
                     ogs_debug("    MO-CSFB-INDICATION[%d]",
                             mme_ue->nas_eps.service.value);
-                    ogs_assert(OGS_OK ==
+                    ogs_expect(OGS_OK ==
                         sgsap_send_mo_csfb_indication(mme_ue));
                 } else if (mme_ue->nas_eps.service.value ==
                         OGS_NAS_SERVICE_TYPE_CS_FALLBACK_TO_UE) {
                     ogs_debug("    SERVICE_REQUEST[%d]",
                             mme_ue->nas_eps.service.value);
-                    ogs_assert(OGS_OK ==
+                    ogs_expect(OGS_OK ==
                         sgsap_send_service_request(
                             mme_ue, SGSAP_EMM_CONNECTED_MODE));
                 } else {
@@ -1032,7 +1026,7 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
              * Only Detach Accept may wait for it. */
             mme_ue->sgs_detach_ack_pending = false;
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
-                ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
+                ogs_expect(OGS_OK == sgsap_send_detach_indication(mme_ue));
                 mme_ue->sgs_detach_ack_pending =
                     MME_DETACH_ACCEPT_WAITS_FOR_SGS_ACK(mme_ue);
             }
@@ -1074,7 +1068,7 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
             ogs_debug("Uplink NAS Transport");
             ogs_debug("    IMSI[%s]", mme_ue->imsi_bcd);
             if (MME_SGSAP_IS_CONNECTED(mme_ue)) {
-                ogs_assert(OGS_OK ==
+                ogs_expect(OGS_OK ==
                     sgsap_send_uplink_unitdata(mme_ue, &message->emm.
                         uplink_nas_transport.nas_message_container));
             } else {
@@ -1151,7 +1145,7 @@ static void common_register_state(ogs_fsm_t *s, mme_event_t *e,
             if (MME_NEXT_P_TMSI_IS_AVAILABLE(mme_ue)) {
                 mme_ue_confirm_p_tmsi(mme_ue);
 
-                ogs_assert(OGS_OK ==
+                ogs_expect(OGS_OK ==
                     sgsap_send_tmsi_reallocation_complete(mme_ue));
 
                 if (!mme_ue->nas_eps.update.active_flag) {
@@ -1406,7 +1400,7 @@ void emm_state_authentication(ogs_fsm_t *s, mme_event_t *e)
              * Only Detach Accept may wait for it. */
             mme_ue->sgs_detach_ack_pending = false;
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
-                ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
+                ogs_expect(OGS_OK == sgsap_send_detach_indication(mme_ue));
                 mme_ue->sgs_detach_ack_pending =
                     MME_DETACH_ACCEPT_WAITS_FOR_SGS_ACK(mme_ue);
             }
@@ -1699,7 +1693,7 @@ void emm_state_security_mode(ogs_fsm_t *s, mme_event_t *e)
              * Only Detach Accept may wait for it. */
             mme_ue->sgs_detach_ack_pending = false;
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
-                ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
+                ogs_expect(OGS_OK == sgsap_send_detach_indication(mme_ue));
                 mme_ue->sgs_detach_ack_pending =
                     MME_DETACH_ACCEPT_WAITS_FOR_SGS_ACK(mme_ue);
             }
@@ -1859,7 +1853,7 @@ void emm_state_initial_context_setup(ogs_fsm_t *s, mme_event_t *e)
             /* Confirm P-TMSI */
             if (MME_NEXT_P_TMSI_IS_AVAILABLE(mme_ue)) {
                 mme_ue_confirm_p_tmsi(mme_ue);
-                ogs_assert(OGS_OK ==
+                ogs_expect(OGS_OK ==
                     sgsap_send_tmsi_reallocation_complete(mme_ue));
             }
 
@@ -1913,7 +1907,7 @@ void emm_state_initial_context_setup(ogs_fsm_t *s, mme_event_t *e)
             if (MME_NEXT_P_TMSI_IS_AVAILABLE(mme_ue)) {
                 mme_ue_confirm_p_tmsi(mme_ue);
 
-                ogs_assert(OGS_OK ==
+                ogs_expect(OGS_OK ==
                     sgsap_send_tmsi_reallocation_complete(mme_ue));
 
                 if (!mme_ue->nas_eps.update.active_flag) {
@@ -2001,7 +1995,7 @@ void emm_state_initial_context_setup(ogs_fsm_t *s, mme_event_t *e)
              * Only Detach Accept may wait for it. */
             mme_ue->sgs_detach_ack_pending = false;
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
-                ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
+                ogs_expect(OGS_OK == sgsap_send_detach_indication(mme_ue));
                 mme_ue->sgs_detach_ack_pending =
                     MME_DETACH_ACCEPT_WAITS_FOR_SGS_ACK(mme_ue);
             }

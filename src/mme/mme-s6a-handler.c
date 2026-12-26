@@ -175,15 +175,9 @@ uint8_t mme_s6a_handle_ula(
 
         /* Update CSMAP from Tracking area update request */
         mme_ue->csmap = mme_csmap_find_by_tai(&mme_ue->tai);
-        if (mme_ue->csmap &&
-            mme_ue->network_access_mode ==
-                OGS_NETWORK_ACCESS_MODE_PACKET_AND_CIRCUIT &&
-            (mme_ue->nas_eps.update.value ==
-             OGS_NAS_EPS_UPDATE_TYPE_COMBINED_TA_LA_UPDATING ||
-             mme_ue->nas_eps.update.value ==
-             OGS_NAS_EPS_UPDATE_TYPE_COMBINED_TA_LA_UPDATING_WITH_IMSI_ATTACH)) {
+        if (mme_ue_needs_location_update(mme_ue)) {
 
-            ogs_assert(OGS_OK == sgsap_send_location_update_request(mme_ue));
+            ogs_expect(OGS_OK == sgsap_send_location_update_request(mme_ue));
 
         } else {
             ogs_info("[%s] TAU accept(Diameter ULA)", mme_ue->imsi_bcd);
@@ -343,7 +337,7 @@ void mme_s6a_handle_clr(mme_ue_t *mme_ue, ogs_diam_s6a_message_t *s6a_message)
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
-                ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
+                ogs_expect(OGS_OK == sgsap_send_detach_indication(mme_ue));
             } else {
                 enb_ue_t *enb_ue = enb_ue_find_by_id(mme_ue->enb_ue_id);
                 if (enb_ue)
@@ -375,7 +369,7 @@ void mme_s6a_handle_clr(mme_ue_t *mme_ue, ogs_diam_s6a_message_t *s6a_message)
          * So, we don't have to check whether UE is IDLE or not.
          */
         if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
-            ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
+            ogs_expect(OGS_OK == sgsap_send_detach_indication(mme_ue));
         } else {
             enb_ue_t *enb_ue = enb_ue_find_by_id(mme_ue->enb_ue_id);
             if (enb_ue)

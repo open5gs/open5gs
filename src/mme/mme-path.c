@@ -369,7 +369,7 @@ void mme_send_after_paging(mme_ue_t *mme_ue, bool failed)
         break;
     case MME_PAGING_TYPE_CS_CALL_SERVICE:
         if (failed == true) {
-            ogs_assert(OGS_OK ==
+            ogs_expect(OGS_OK ==
                 sgsap_send_paging_reject(
                     mme_ue, SGSAP_SGS_CAUSE_UE_UNREACHABLE));
         } else {
@@ -378,11 +378,11 @@ void mme_send_after_paging(mme_ue_t *mme_ue, bool failed)
         break;
     case MME_PAGING_TYPE_SMS_SERVICE:
         if (failed == true) {
-            ogs_assert(OGS_OK ==
+            ogs_expect(OGS_OK ==
                 sgsap_send_paging_reject(
                     mme_ue, SGSAP_SGS_CAUSE_UE_UNREACHABLE));
         } else {
-            ogs_assert(OGS_OK ==
+            ogs_expect(OGS_OK ==
                 sgsap_send_service_request(
                     mme_ue, SGSAP_EMM_CONNECTED_MODE));
         }
@@ -396,7 +396,7 @@ void mme_send_after_paging(mme_ue_t *mme_ue, bool failed)
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
             if (MME_CURRENT_P_TMSI_IS_AVAILABLE(mme_ue)) {
-                ogs_assert(OGS_OK == sgsap_send_detach_indication(mme_ue));
+                ogs_expect(OGS_OK == sgsap_send_detach_indication(mme_ue));
             } else {
                 enb_ue_t *enb_ue = enb_ue_find_by_id(mme_ue->enb_ue_id);
                 if (enb_ue)

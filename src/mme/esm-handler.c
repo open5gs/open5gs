@@ -328,14 +328,12 @@ int esm_handle_information_response(
         }
 
         if (SESSION_CONTEXT_IS_AVAILABLE(mme_ue)) {
-            mme_csmap_t *csmap = mme_csmap_find_by_tai(&mme_ue->tai);
-            mme_ue->csmap = csmap;
+            mme_ue->csmap = mme_csmap_find_by_tai(&mme_ue->tai);
 
-            if (!csmap ||
-                mme_ue->network_access_mode ==
-                    OGS_NETWORK_ACCESS_MODE_ONLY_PACKET ||
-                mme_ue->nas_eps.attach.value ==
-                    OGS_NAS_ATTACH_TYPE_EPS_ATTACH) {
+            if (mme_ue_needs_location_update(mme_ue)) {
+                ogs_expect(OGS_OK ==
+                    sgsap_send_location_update_request(mme_ue));
+            } else {
                 r = nas_eps_send_attach_accept(mme_ue);
                 /*
                  * The session already exists in the SGW. Do not return
@@ -344,9 +342,6 @@ int esm_handle_information_response(
                  */
                 if (r != OGS_OK)
                     ogs_error("nas_eps_send_attach_accept() failed [%d]", r);
-            } else {
-                ogs_assert(OGS_OK ==
-                    sgsap_send_location_update_request(mme_ue));
             }
         } else {
             ogs_assert(OGS_OK ==

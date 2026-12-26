@@ -745,27 +745,22 @@ void mme_s11_handle_create_session_response(
      * the failure path releases the session.
      */
     if (create_action == OGS_GTP_CREATE_IN_ATTACH_REQUEST) {
-        mme_csmap_t *csmap = mme_csmap_find_by_tai(&mme_ue->tai);
-        mme_ue->csmap = csmap;
+        mme_ue->csmap = mme_csmap_find_by_tai(&mme_ue->tai);
 
-        if (!csmap ||
-            mme_ue->network_access_mode ==
-                OGS_NETWORK_ACCESS_MODE_ONLY_PACKET ||
-            mme_ue->nas_eps.attach.value ==
-                OGS_NAS_ATTACH_TYPE_EPS_ATTACH) {
-            r = nas_eps_send_attach_accept(mme_ue);
-            if (r != OGS_OK) {
-                ogs_error("nas_eps_send_attach_accept() failed [%d]", r);
-                fail_cause = OGS_GTP2_CAUSE_SYSTEM_FAILURE;
-                fail_reason = "Cannot send attach accept";
-                goto fail;
-            }
-        } else {
+        if (mme_ue_needs_location_update(mme_ue)) {
             if (OGS_OK != sgsap_send_location_update_request(mme_ue)) {
                 ogs_error("[%s] sgsap_send_location_update_request() failed",
                         mme_ue->imsi_bcd);
                 fail_cause = OGS_GTP2_CAUSE_SYSTEM_FAILURE;
                 fail_reason = "SGs location update failed";
+                goto fail;
+            }
+        } else {
+            r = nas_eps_send_attach_accept(mme_ue);
+            if (r != OGS_OK) {
+                ogs_error("nas_eps_send_attach_accept() failed [%d]", r);
+                fail_cause = OGS_GTP2_CAUSE_SYSTEM_FAILURE;
+                fail_reason = "Cannot send attach accept";
                 goto fail;
             }
         }

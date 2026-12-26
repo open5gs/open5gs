@@ -4212,6 +4212,47 @@ void mme_ue_confirm_p_tmsi(mme_ue_t *mme_ue)
     mme_ue->next.p_tmsi = INVALID_P_TMSI;
 }
 
+/* The UE asked for CS services, and a VLR serves its tracking area. */
+static bool mme_ue_expects_cs_service(mme_ue_t *mme_ue)
+{
+    ogs_assert(mme_ue);
+
+    /* No VLR serves this tracking area */
+    if (!mme_ue->csmap)
+        return false;
+
+    /* The subscription does not include CS services */
+    if (mme_ue->network_access_mode == OGS_NETWORK_ACCESS_MODE_ONLY_PACKET)
+        return false;
+
+    if (mme_ue->nas_eps.type == MME_EPS_TYPE_ATTACH_REQUEST)
+        return mme_ue->nas_eps.attach.value ==
+                OGS_NAS_ATTACH_TYPE_COMBINED_EPS_IMSI_ATTACH;
+
+    if (mme_ue->nas_eps.type == MME_EPS_TYPE_TAU_REQUEST)
+        return mme_ue->nas_eps.update.value ==
+                OGS_NAS_EPS_UPDATE_TYPE_COMBINED_TA_LA_UPDATING ||
+            mme_ue->nas_eps.update.value ==
+                OGS_NAS_EPS_UPDATE_TYPE_COMBINED_TA_LA_UPDATING_WITH_IMSI_ATTACH;
+
+    return false;
+}
+
+/* Register the UE with the VLR before the Attach or TAU is accepted. */
+bool mme_ue_needs_location_update(mme_ue_t *mme_ue)
+{
+    return mme_ue_expects_cs_service(mme_ue) && MME_SGSAP_IS_CONNECTED(mme_ue);
+}
+
+/*
+ * The UE cannot be registered with the VLR, because the SGs association
+ * is down. The Attach or TAU is accepted for EPS services only.
+ */
+bool mme_ue_vlr_is_unreachable(mme_ue_t *mme_ue)
+{
+    return mme_ue_expects_cs_service(mme_ue) && !MME_SGSAP_IS_CONNECTED(mme_ue);
+}
+
 static bool compare_ue_info(mme_sgw_t *node, enb_ue_t *enb_ue)
 {
     int i;

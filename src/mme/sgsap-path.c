@@ -81,7 +81,12 @@ int sgsap_send_to_vlr_with_sid(
     ogs_assert(vlr);
     ogs_assert(pkbuf);
     sock = vlr->sock;
-    ogs_assert(sock);
+    if (!sock) {
+        /* The SGs association can be lost at any time. */
+        ogs_error("VLR is not connected");
+        ogs_pkbuf_free(pkbuf);
+        return OGS_ERROR;
+    }
 
     ogs_debug("    StreamNO[%d] VLR-IP[%s]",
             stream_no, ogs_sockaddr_to_string_static(vlr->sa_list));
