@@ -42,7 +42,8 @@
  *
  * So, we use BIG_SIZE : 1024*(16*64=1024)*64+8
  */
-#define OGS_CLUSTER_BIG_SIZE    (1024*1024+sizeof(ogs_pkbuf_t *))
+#define OGS_CLUSTER_BIG_SIZE    \
+    (OGS_MEM_POOL_MAX_SIZE+sizeof(ogs_pkbuf_t *))
 
 typedef uint8_t ogs_cluster_128_t[OGS_CLUSTER_128_SIZE];
 typedef uint8_t ogs_cluster_256_t[OGS_CLUSTER_256_SIZE];

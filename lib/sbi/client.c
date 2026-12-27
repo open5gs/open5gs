@@ -898,7 +898,36 @@ static size_t write_cb(void *contents, size_t size, size_t nmemb, void *data)
     conn = data;
     ogs_assert(conn);
 
+    /*
+     * Upper bound of the body itself (the terminating NUL is extra):
+     *  - OGS_USE_TALLOC=1 : no new limit, only size_t arithmetic
+     *    (accumulation and the NUL byte) is guarded.
+     *  - OGS_USE_TALLOC=0 : one pool allocation must hold body + NUL, so
+     *    the body is at most OGS_MEM_POOL_MAX_SIZE - 1.
+     * On failure conn->memory is left untouched and stays owned by conn,
+     * which releases it in connection_remove(); only this response fails.
+     */
+#if OGS_USE_TALLOC == 1
+    const size_t max_body = SIZE_MAX - 1;
+#else
+    const size_t max_body = OGS_MEM_POOL_MAX_SIZE - 1;
+#endif
+    /*
+     * write_cb is registered only through CURLOPT_WRITEFUNCTION, and libcurl
+     * documents that "size is always 1" and that nmemb is the size of the
+     * delivered data. So size * nmemb equals nmemb and cannot overflow
+     * size_t; no separate multiplication check is needed, whichever
+     * OGS_USE_TALLOC setting is used. The accumulated size is still checked
+     * below.
+     */
     realsize = size * nmemb;
+    if (conn->size > max_body || realsize > max_body - conn->size) {
+        conn->memory_overflow = true;
+        ogs_error("Payload too large : conn->size[%zu], realsize[%zu]",
+                    conn->size, realsize);
+        return 0;
+    }
+
     ptr = ogs_realloc(conn->memory, conn->size + realsize + 1);
     if(!ptr) {
         conn->memory_overflow = true;

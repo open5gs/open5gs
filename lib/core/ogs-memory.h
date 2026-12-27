@@ -83,6 +83,14 @@ int ogs_free_debug(void *ptr);
 #define ogs_realloc(ptr, size) ogs_realloc_debug(ptr, size, OGS_FILE_LINE)
 #define ogs_free(ptr) ogs_free_debug(ptr)
 
+/*
+ * Internal: largest size a single ogs_malloc()/ogs_realloc() can serve,
+ * i.e. the biggest pkbuf cluster minus the pointer headroom that the
+ * allocator adds by itself. Used by OGS_CLUSTER_BIG_SIZE in ogs-pkbuf.c
+ * and by the SBI HTTP body collectors.
+ */
+#define OGS_MEM_POOL_MAX_SIZE (1024 * 1024)
+
 #endif
 
 #ifdef __cplusplus

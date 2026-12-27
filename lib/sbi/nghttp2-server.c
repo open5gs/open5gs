@@ -1556,12 +1556,26 @@ static int on_data_chunk_recv(nghttp2_session *session, uint8_t flags,
     if (stream->request_rejected)
         return 0;
 
-#define MAX_HTTP_CONTENT_LEN (256 * 1024 * 1024) /* 256MB */
-    if (request->http.content_length + len > MAX_HTTP_CONTENT_LEN) {
+    /*
+     * Upper bound of the body itself (the terminating NUL is extra):
+     *  - OGS_USE_TALLOC=1 : the existing 256MiB limit, unchanged.
+     *  - OGS_USE_TALLOC=0 : one pool allocation must hold body + NUL, so
+     *    the body is at most OGS_MEM_POOL_MAX_SIZE - 1.
+     * content_length never exceeds max_body, so the subtraction below
+     * cannot underflow. On rejection nothing is freed here:
+     * request->http.content stays owned by the request.
+     */
+#if OGS_USE_TALLOC == 1
+    const size_t max_body = (size_t)256 * 1024 * 1024;
+#else
+    const size_t max_body = OGS_MEM_POOL_MAX_SIZE - 1;
+#endif
+    if (request->http.content_length > max_body ||
+        len > max_body - request->http.content_length) {
         stream->request_rejected = true;
 
-        ogs_error("Payload too large : Content-Length[%d], len[%d]",
-                    (int)request->http.content_length, (int)len);
+        ogs_error("Payload too large : Content-Length[%zu], len[%zu]",
+                    request->http.content_length, len);
 
         ogs_sbi_server_send_error(stream,
                 OGS_SBI_HTTP_STATUS_PAYLOAD_TOO_LARGE,
