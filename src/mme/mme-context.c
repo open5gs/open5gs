@@ -3723,6 +3723,27 @@ void mme_enb_mark_setup_complete(mme_enb_t *enb)
     self.num_of_setup_enb++;
 }
 
+/*
+ * An eNB is globally identified by its PLMN identity and eNB ID (TS 36.401
+ * 6.2.4). The value alone cannot distinguish macro and home eNB IDs, so the
+ * type is keyed too. The key is zeroed first so that struct padding never
+ * reaches the hash.
+ */
+typedef struct mme_enb_key_s {
+    ogs_plmn_id_t plmn_id;
+    uint8_t enb_id_type;
+    uint32_t enb_id;
+} mme_enb_key_t;
+
+static void enb_key_build(mme_enb_key_t *key, const ogs_plmn_id_t *plmn_id,
+        S1AP_ENB_ID_PR enb_id_type, uint32_t enb_id)
+{
+    memset(key, 0, sizeof(*key));
+    memcpy(&key->plmn_id, plmn_id, sizeof(key->plmn_id));
+    key->enb_id_type = enb_id_type;
+    key->enb_id = enb_id;
+}
+
 int mme_enb_remove(mme_enb_t *enb)
 {
     mme_event_t e;
@@ -3747,9 +3768,12 @@ int mme_enb_remove(mme_enb_t *enb)
      * the old context must not erase the replacement's ID mapping. A false
      * result only skips unindexing; the old context is still torn down.
      */
-    if (enb->enb_id_presence == true)
-        ogs_hash_unset_if_owner(self.enb_id_hash,
-                &enb->enb_id, sizeof(enb->enb_id), enb);
+    if (enb->enb_id_presence == true) {
+        mme_enb_key_t key;
+
+        enb_key_build(&key, &enb->plmn_id, enb->enb_id_type, enb->enb_id);
+        ogs_hash_unset_if_owner(self.enb_id_hash, &key, sizeof(key), enb);
+    }
 
     ogs_sctp_flush_and_destroy(&enb->sctp);
 
@@ -3780,36 +3804,53 @@ mme_enb_t *mme_enb_find_by_addr(const ogs_sockaddr_t *addr)
     return NULL;
 }
 
-mme_enb_t *mme_enb_find_by_enb_id(uint32_t enb_id)
+mme_enb_t *mme_enb_find_by_enb_id(const ogs_plmn_id_t *plmn_id,
+        S1AP_ENB_ID_PR enb_id_type, uint32_t enb_id)
 {
-    return (mme_enb_t *)ogs_hash_get(self.enb_id_hash, &enb_id, sizeof(enb_id));
+    mme_enb_key_t key;
+
+    ogs_assert(plmn_id);
+
+    enb_key_build(&key, plmn_id, enb_id_type, enb_id);
+    return (mme_enb_t *)ogs_hash_get(self.enb_id_hash, &key, sizeof(key));
 }
 
-int mme_enb_set_enb_id(mme_enb_t *enb, uint32_t enb_id)
+/*
+ * The PLMN and the type are stored here, not by the caller, so that the old key
+ * can always be rebuilt from the context before any of its fields is
+ * overwritten.
+ */
+void mme_enb_set_enb_id(mme_enb_t *enb, const ogs_plmn_id_t *plmn_id,
+        S1AP_ENB_ID_PR enb_id_type, uint32_t enb_id)
 {
+    mme_enb_key_t key;
+
     ogs_assert(enb);
+    ogs_assert(plmn_id);
 
     /*
      * Remove our previous ID before changing its key bytes, but leave it
      * alone if another association has already taken over that mapping.
      */
-    if (enb->enb_id_presence == true)
-        ogs_hash_unset_if_owner(self.enb_id_hash,
-                &enb->enb_id, sizeof(enb->enb_id), enb);
+    if (enb->enb_id_presence == true) {
+        enb_key_build(&key, &enb->plmn_id, enb->enb_id_type, enb->enb_id);
+        ogs_hash_unset_if_owner(self.enb_id_hash, &key, sizeof(key), enb);
+    }
 
+    memcpy(&enb->plmn_id, plmn_id, sizeof(enb->plmn_id));
+    enb->enb_id_type = enb_id_type;
     enb->enb_id = enb_id;
 
     /*
-     * A reconnect can register the same eNB-ID before the old association's
-     * shutdown event is handled: the last registration wins. The hash keeps
-     * its own copy of the key, so freeing or reusing the old context does not
-     * break lookups (including handover target lookup).
+     * A reconnect can register the same Global eNB ID before the old
+     * association's shutdown event is handled: the last registration wins.
+     * The hash keeps its own copy of the key, so freeing or reusing the old
+     * context does not break lookups (including handover target lookup).
      */
-    ogs_hash_set(self.enb_id_hash, &enb->enb_id, sizeof(enb->enb_id), enb);
+    enb_key_build(&key, &enb->plmn_id, enb->enb_id_type, enb->enb_id);
+    ogs_hash_set(self.enb_id_hash, &key, sizeof(key), enb);
 
     enb->enb_id_presence = true;
-
-    return OGS_OK;
 }
 
 int mme_enb_sock_type(ogs_sock_t *sock)

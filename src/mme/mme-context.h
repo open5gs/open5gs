@@ -173,7 +173,8 @@ typedef struct mme_context_s {
     ogs_list_t      mme_ue_list;
 
     ogs_hash_t *enb_addr_hash;  /* hash table for ENB Address */
-    ogs_hash_t *enb_id_hash;    /* hash table for ENB-ID */
+    /* hash table for the Global eNB ID (PLMN, eNB-ID type and value) */
+    ogs_hash_t *enb_id_hash;
     ogs_hash_t *imsi_ue_hash;   /* hash table (IMSI : MME_UE) */
     ogs_hash_t *guti_ue_hash;   /* hash table (GUTI : MME_UE) */
 
@@ -1270,8 +1271,10 @@ void mme_enb_mark_setup_complete(mme_enb_t *enb);
 int mme_enb_remove(mme_enb_t *enb);
 int mme_enb_remove_all(void);
 mme_enb_t *mme_enb_find_by_addr(const ogs_sockaddr_t *addr);
-mme_enb_t *mme_enb_find_by_enb_id(uint32_t enb_id);
-int mme_enb_set_enb_id(mme_enb_t *enb, uint32_t enb_id);
+mme_enb_t *mme_enb_find_by_enb_id(const ogs_plmn_id_t *plmn_id,
+        S1AP_ENB_ID_PR enb_id_type, uint32_t enb_id);
+void mme_enb_set_enb_id(mme_enb_t *enb, const ogs_plmn_id_t *plmn_id,
+        S1AP_ENB_ID_PR enb_id_type, uint32_t enb_id);
 int mme_enb_sock_type(ogs_sock_t *sock);
 mme_enb_t *mme_enb_find_by_id(ogs_pool_id_t id);
 

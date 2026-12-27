@@ -480,13 +480,18 @@ void ngap_handle_ng_setup_request(amf_gnb_t *gnb, ogs_ngap_message_t *message)
             gnb->ran_node_name[copy_len] = '\0';
         }
 
-        memcpy(&gnb->plmn_id,
-                globalGNB_ID->pLMNIdentity.buf, sizeof(gnb->plmn_id));
-        ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
-                ogs_plmn_id_mcc(&gnb->plmn_id), ogs_plmn_id_mnc(&gnb->plmn_id));
         memcpy(gnb->supported_ta_list, ta_list, num_of_ta * sizeof(*ta_list));
         gnb->num_of_supported_ta_list = num_of_ta;
-        ogs_assert(OGS_OK == amf_gnb_set_gnb_id(gnb, gnb_id, gnb_id_length));
+        /*
+         * The setter stores the PLMN together with the ID it indexes. It fails
+         * only if the length is not 22 to 32 bits. An invalid length or PLMN
+         * from the gNB was already rejected above, so this cannot fail.
+         */
+        ogs_assert(OGS_OK == amf_gnb_set_gnb_id(gnb,
+                    (ogs_plmn_id_t *)globalGNB_ID->pLMNIdentity.buf,
+                    gnb_id, gnb_id_length));
+        ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
+                ogs_plmn_id_mcc(&gnb->plmn_id), ogs_plmn_id_mnc(&gnb->plmn_id));
         failure_group = NGAP_Cause_PR_NOTHING;
     }
 
@@ -2630,7 +2635,8 @@ void ngap_handle_uplink_ran_configuration_transfer(
 
         amf_gnb_t *target_gnb = NULL;
         uint32_t target_gnb_id, source_gnb_id;
-        uint8_t source_gnb_id_length;
+        uint8_t source_gnb_id_length, target_gnb_id_length;
+        ogs_plmn_id_t target_plmn_id;
         ogs_5gs_tai_t target_tai, source_tai;
 
         targetRANNodeID = SONConfigurationTransfer->targetRANNodeID_SON;
@@ -2665,6 +2671,21 @@ void ngap_handle_uplink_ran_configuration_transfer(
             ogs_assert(r != OGS_ERROR);
             return;
         }
+
+        if (!gnb_id_length_from_global_gnb_id(
+                    targetGlobalGNB_ID, &target_gnb_id_length) ||
+                !targetGlobalGNB_ID->pLMNIdentity.buf ||
+                targetGlobalGNB_ID->pLMNIdentity.size !=
+                    sizeof(target_plmn_id)) {
+            ogs_error("Invalid targetGlobalGNB_ID");
+            r = ngap_send_error_indication(gnb, NULL, NULL,
+                    NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
+            if (r != OGS_OK)
+                ogs_error("ngap_send_error_indication() failed [%d]", r);
+            return;
+        }
+        memcpy(&target_plmn_id, targetGlobalGNB_ID->pLMNIdentity.buf,
+                sizeof(target_plmn_id));
 
         ogs_ngap_GNB_ID_to_uint32(targetGlobalGNB_ID->gNB_ID, &target_gnb_id);
         ogs_ngap_ASN_to_5gs_tai(targetRANNodeID->selectedTAI, &target_tai);
@@ -2738,10 +2759,13 @@ void ngap_handle_uplink_ran_configuration_transfer(
         ogs_debug("    Source : GNB_ID[0x%x], TAC[%d]",
                 source_gnb_id, source_tai.tac.v);
 
-        target_gnb = amf_gnb_find_by_gnb_id(target_gnb_id);
+        target_gnb = amf_gnb_find_by_gnb_id(
+                &target_plmn_id, target_gnb_id, target_gnb_id_length);
         if (!target_gnb) {
             ogs_error("Uplink RAN configuration transfer : "
-                    "cannot find target gNB-id[0x%x]", target_gnb_id);
+                    "cannot find target gNB-id[0x%x:%d] PLMN[0x%06x]",
+                    target_gnb_id, target_gnb_id_length,
+                    ogs_plmn_id_hexdump(&target_plmn_id));
             r = ngap_send_error_indication(gnb, NULL, NULL,
                     NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
             ogs_expect(r == OGS_OK);
@@ -3275,6 +3299,8 @@ void ngap_handle_handover_required(
 
     amf_gnb_t *target_gnb = NULL;
     uint32_t target_gnb_id;
+    uint8_t target_gnb_id_length;
+    ogs_plmn_id_t target_plmn_id;
 
     NGAP_InitiatingMessage_t *initiatingMessage = NULL;
     NGAP_HandoverRequired_t *HandoverRequired = NULL;
@@ -3439,11 +3465,28 @@ void ngap_handle_handover_required(
         return;
     }
 
+    if (!gnb_id_length_from_global_gnb_id(
+                globalGNB_ID, &target_gnb_id_length) ||
+            !globalGNB_ID->pLMNIdentity.buf ||
+            globalGNB_ID->pLMNIdentity.size != sizeof(target_plmn_id)) {
+        ogs_error("Invalid target Global gNB ID");
+        r = ngap_send_error_indication2(source_ue,
+                NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
+        return;
+    }
+    memcpy(&target_plmn_id, globalGNB_ID->pLMNIdentity.buf,
+            sizeof(target_plmn_id));
+
     ogs_ngap_GNB_ID_to_uint32(globalGNB_ID->gNB_ID, &target_gnb_id);
-    target_gnb = amf_gnb_find_by_gnb_id(target_gnb_id);
+    target_gnb = amf_gnb_find_by_gnb_id(
+            &target_plmn_id, target_gnb_id, target_gnb_id_length);
     if (!target_gnb) {
-        ogs_error("Handover required : cannot find target gNB-id[0x%x]",
-                target_gnb_id);
+        ogs_error("Handover required : cannot find target "
+                "gNB-id[0x%x:%d] PLMN[0x%06x]",
+                target_gnb_id, target_gnb_id_length,
+                ogs_plmn_id_hexdump(&target_plmn_id));
         r = ngap_send_error_indication2(source_ue,
                 NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
         ogs_expect(r == OGS_OK);
@@ -4821,10 +4864,14 @@ void ngap_handle_ran_configuration_update(
     }
 
     if (GlobalRANNodeID) {
-        ogs_assert(OGS_OK == amf_gnb_set_gnb_id(gnb, gnb_id, gnb_id_length));
-        /* Keep the complete Global gNB ID consistent after an update. */
-        memcpy(&gnb->plmn_id,
-                globalGNB_ID->pLMNIdentity.buf, sizeof(gnb->plmn_id));
+        /*
+         * The PLMN and gNB ID are re-indexed together as one identity. An
+         * invalid length or PLMN from the gNB was already rejected above, so
+         * this cannot fail.
+         */
+        ogs_assert(OGS_OK == amf_gnb_set_gnb_id(gnb,
+                    (ogs_plmn_id_t *)globalGNB_ID->pLMNIdentity.buf,
+                    gnb_id, gnb_id_length));
     }
 
     if (PagingDRX)

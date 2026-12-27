@@ -115,7 +115,8 @@ typedef struct amf_context_s {
     ogs_list_t      amf_ue_list;
 
     ogs_hash_t      *gnb_addr_hash; /* hash table for GNB Address */
-    ogs_hash_t      *gnb_id_hash;   /* hash table for GNB-ID */
+    /* hash table for the Global gNB ID (PLMN, gNB-ID length and value) */
+    ogs_hash_t      *gnb_id_hash;
     ogs_hash_t      *guti_ue_hash;  /* hash table (GUTI : AMF_UE) */
     ogs_hash_t      *suci_hash;     /* hash table (SUCI) */
     ogs_hash_t      *supi_hash;     /* hash table (SUPI) */
@@ -1140,8 +1141,10 @@ void amf_gnb_mark_setup_complete(amf_gnb_t *gnb);
 void amf_gnb_remove(amf_gnb_t *gnb);
 void amf_gnb_remove_all(void);
 amf_gnb_t *amf_gnb_find_by_addr(ogs_sockaddr_t *addr);
-amf_gnb_t *amf_gnb_find_by_gnb_id(uint32_t gnb_id);
-int amf_gnb_set_gnb_id(amf_gnb_t *gnb, uint32_t gnb_id, uint8_t gnb_id_length);
+amf_gnb_t *amf_gnb_find_by_gnb_id(const ogs_plmn_id_t *plmn_id,
+        uint32_t gnb_id, uint8_t gnb_id_length);
+int amf_gnb_set_gnb_id(amf_gnb_t *gnb, const ogs_plmn_id_t *plmn_id,
+        uint32_t gnb_id, uint8_t gnb_id_length);
 int amf_gnb_sock_type(ogs_sock_t *sock);
 amf_gnb_t *amf_gnb_find_by_id(ogs_pool_id_t id);
 

@@ -341,9 +341,13 @@ void s1ap_handle_s1_setup_request(mme_enb_t *enb, ogs_s1ap_message_t *message)
 
 respond:
     if (failure_group == S1AP_Cause_PR_NOTHING) {
-        /* Preserve the accepted eNB configuration if a repeat S1 Setup fails. */
-        memcpy(&enb->plmn_id,
-                Global_ENB_ID->pLMNidentity.buf, sizeof(enb->plmn_id));
+        /*
+         * Preserve the accepted eNB configuration if a repeat S1 Setup fails.
+         * The setter stores the PLMN and type together with the ID it indexes.
+         */
+        mme_enb_set_enb_id(enb,
+                (ogs_plmn_id_t *)Global_ENB_ID->pLMNidentity.buf,
+                Global_ENB_ID->eNB_ID->present, enb_id);
         ogs_debug("    PLMN_ID[MCC:%d MNC:%d]",
                 ogs_plmn_id_mcc(&enb->plmn_id), ogs_plmn_id_mnc(&enb->plmn_id));
 
@@ -362,10 +366,6 @@ respond:
             memcpy(enb->enb_name, ENBname->buf, copy_len);
             enb->enb_name[copy_len] = '\0';
         }
-
-        mme_enb_set_enb_id(enb, enb_id);
-        /* Numeric IDs alone cannot distinguish macro and home eNB IDs. */
-        enb->enb_id_type = Global_ENB_ID->eNB_ID->present;
 
         /*
          * TS 36.413 8.7.3.1: S1 Setup erases the existing UE contexts of
@@ -3594,6 +3594,7 @@ void s1ap_handle_enb_configuration_transfer(
         mme_enb_t *target_enb = NULL;
         uint32_t source_enb_id, target_enb_id;
         uint16_t source_tac, target_tac;
+        ogs_plmn_id_t target_plmn_id;
 
         if (!sourceeNB_ID || !targeteNB_ID ||
                 !sourceeNB_ID->global_ENB_ID ||
@@ -3624,6 +3625,19 @@ void s1ap_handle_enb_configuration_transfer(
             ogs_assert(r != OGS_ERROR);
             return;
         }
+
+        if (!targeteNB_ID->global_ENB_ID->pLMNidentity.buf ||
+                targeteNB_ID->global_ENB_ID->pLMNidentity.size !=
+                    sizeof(target_plmn_id)) {
+            ogs_error("Invalid target Global eNB ID PLMN Identity");
+            r = s1ap_send_error_indication(enb, NULL, NULL,
+                    S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
+            if (r != OGS_OK)
+                ogs_error("s1ap_send_error_indication() failed [%d]", r);
+            return;
+        }
+        memcpy(&target_plmn_id, targeteNB_ID->global_ENB_ID->pLMNidentity.buf,
+                sizeof(target_plmn_id));
 
         /* TS 36.413 8.15.2.1: preserve the origin of the relayed SON
          * information by binding its source ID to the sending association. */
@@ -3699,10 +3713,13 @@ void s1ap_handle_enb_configuration_transfer(
                     S1AP_ENB_ID_PR_macroENB_ID ? "Macro" : "Others",
                 target_enb_id, target_tac);
 
-        target_enb = mme_enb_find_by_enb_id(target_enb_id);
+        target_enb = mme_enb_find_by_enb_id(&target_plmn_id,
+                targeteNB_ID->global_ENB_ID->eNB_ID->present, target_enb_id);
         if (target_enb == NULL) {
             ogs_error("eNB configuration transfer : "
-                        "cannot find target eNB-id[0x%x]", target_enb_id);
+                    "cannot find target eNB-id[%d:0x%x] PLMN[0x%06x]",
+                    targeteNB_ID->global_ENB_ID->eNB_ID->present,
+                    target_enb_id, ogs_plmn_id_hexdump(&target_plmn_id));
             r = s1ap_send_error_indication(enb, NULL, NULL,
                     S1AP_Cause_PR_radioNetwork,
                     S1AP_CauseRadioNetwork_unknown_targetID);
@@ -3725,6 +3742,8 @@ static void s1ap_handle_handover_required_intralte(enb_ue_t *source_ue,
 {
     mme_enb_t *target_enb = NULL;
     uint32_t target_enb_id = 0;
+    ogs_plmn_id_t target_plmn_id;
+    S1AP_Global_ENB_ID_t *global_ENB_ID = NULL;
     mme_ue_t *mme_ue = NULL;
     int r;
 
@@ -3735,9 +3754,9 @@ static void s1ap_handle_handover_required_intralte(enb_ue_t *source_ue,
 
     switch (TargetID->present) {
     case S1AP_TargetID_PR_targeteNB_ID:
+        global_ENB_ID = TargetID->choice.targeteNB_ID->global_ENB_ID;
         if (ogs_s1ap_ENB_ID_to_uint32(
-                    TargetID->choice.targeteNB_ID->global_ENB_ID->eNB_ID,
-                    &target_enb_id) != OGS_OK) {
+                    global_ENB_ID->eNB_ID, &target_enb_id) != OGS_OK) {
             ogs_error("Invalid or unsupported target eNB-ID");
             r = s1ap_send_handover_preparation_failure(source_ue,
                     S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
@@ -3745,6 +3764,17 @@ static void s1ap_handle_handover_required_intralte(enb_ue_t *source_ue,
             ogs_assert(r != OGS_ERROR);
             return;
         }
+        if (!global_ENB_ID->pLMNidentity.buf ||
+                global_ENB_ID->pLMNidentity.size != sizeof(target_plmn_id)) {
+            ogs_error("Invalid target Global eNB ID PLMN Identity");
+            r = s1ap_send_handover_preparation_failure(source_ue,
+                    S1AP_Cause_PR_protocol, S1AP_CauseProtocol_semantic_error);
+            ogs_expect(r == OGS_OK);
+            ogs_assert(r != OGS_ERROR);
+            return;
+        }
+        memcpy(&target_plmn_id, global_ENB_ID->pLMNidentity.buf,
+                sizeof(target_plmn_id));
         break;
     default:
         ogs_error("Not implemented(%d)", TargetID->present);
@@ -3755,10 +3785,13 @@ static void s1ap_handle_handover_required_intralte(enb_ue_t *source_ue,
         return;
     }
 
-    target_enb = mme_enb_find_by_enb_id(target_enb_id);
+    target_enb = mme_enb_find_by_enb_id(
+            &target_plmn_id, global_ENB_ID->eNB_ID->present, target_enb_id);
     if (target_enb == NULL) {
-        ogs_error("Handover required : cannot find target eNB-id[0x%x]",
-                    target_enb_id);
+        ogs_error("Handover required : "
+                "cannot find target eNB-id[%d:0x%x] PLMN[0x%06x]",
+                global_ENB_ID->eNB_ID->present, target_enb_id,
+                ogs_plmn_id_hexdump(&target_plmn_id));
         r = s1ap_send_handover_preparation_failure(source_ue,
                 S1AP_Cause_PR_radioNetwork,
                 S1AP_CauseRadioNetwork_unknown_targetID);

@@ -1502,6 +1502,26 @@ void amf_gnb_mark_setup_complete(amf_gnb_t *gnb)
     self.num_of_setup_gnb++;
 }
 
+/*
+ * A gNB is globally identified by its PLMN identity and gNB ID (TS 38.413
+ * 9.3.1.6). The BIT STRING length is part of the gNB ID, so it is keyed too.
+ * The key is zeroed first so that struct padding never reaches the hash.
+ */
+typedef struct amf_gnb_key_s {
+    ogs_plmn_id_t plmn_id;
+    uint8_t gnb_id_length;
+    uint32_t gnb_id;
+} amf_gnb_key_t;
+
+static void gnb_key_build(amf_gnb_key_t *key, const ogs_plmn_id_t *plmn_id,
+        uint32_t gnb_id, uint8_t gnb_id_length)
+{
+    memset(key, 0, sizeof(*key));
+    memcpy(&key->plmn_id, plmn_id, sizeof(key->plmn_id));
+    key->gnb_id_length = gnb_id_length;
+    key->gnb_id = gnb_id;
+}
+
 void amf_gnb_remove(amf_gnb_t *gnb)
 {
     amf_event_t e;
@@ -1526,9 +1546,12 @@ void amf_gnb_remove(amf_gnb_t *gnb)
      * the old context must not erase the replacement's ID mapping. A false
      * result only skips unindexing; the old context is still torn down.
      */
-    if (gnb->gnb_id_presence == true)
-        ogs_hash_unset_if_owner(self.gnb_id_hash,
-                &gnb->gnb_id, sizeof(gnb->gnb_id), gnb);
+    if (gnb->gnb_id_presence == true) {
+        amf_gnb_key_t key;
+
+        gnb_key_build(&key, &gnb->plmn_id, gnb->gnb_id, gnb->gnb_id_length);
+        ogs_hash_unset_if_owner(self.gnb_id_hash, &key, sizeof(key), gnb);
+    }
 
     ogs_sctp_flush_and_destroy(&gnb->sctp);
 
@@ -1555,14 +1578,28 @@ amf_gnb_t *amf_gnb_find_by_addr(ogs_sockaddr_t *addr)
     return NULL;
 }
 
-amf_gnb_t *amf_gnb_find_by_gnb_id(uint32_t gnb_id)
+amf_gnb_t *amf_gnb_find_by_gnb_id(const ogs_plmn_id_t *plmn_id,
+        uint32_t gnb_id, uint8_t gnb_id_length)
 {
-    return (amf_gnb_t *)ogs_hash_get(self.gnb_id_hash, &gnb_id, sizeof(gnb_id));
+    amf_gnb_key_t key;
+
+    ogs_assert(plmn_id);
+
+    gnb_key_build(&key, plmn_id, gnb_id, gnb_id_length);
+    return (amf_gnb_t *)ogs_hash_get(self.gnb_id_hash, &key, sizeof(key));
 }
 
-int amf_gnb_set_gnb_id(amf_gnb_t *gnb, uint32_t gnb_id, uint8_t gnb_id_length)
+/*
+ * The PLMN is stored here, not by the callers, so that the old key can always
+ * be rebuilt from the context before any of its fields is overwritten.
+ */
+int amf_gnb_set_gnb_id(amf_gnb_t *gnb, const ogs_plmn_id_t *plmn_id,
+        uint32_t gnb_id, uint8_t gnb_id_length)
 {
+    amf_gnb_key_t key;
+
     ogs_assert(gnb);
+    ogs_assert(plmn_id);
 
     if (gnb_id_length < 22 || gnb_id_length > 32) {
         ogs_error("Invalid gNB-ID length[%d]", gnb_id_length);
@@ -1573,20 +1610,23 @@ int amf_gnb_set_gnb_id(amf_gnb_t *gnb, uint32_t gnb_id, uint8_t gnb_id_length)
      * Remove our previous ID before changing its key bytes, but leave it
      * alone if another association has already taken over that mapping.
      */
-    if (gnb->gnb_id_presence == true)
-        ogs_hash_unset_if_owner(self.gnb_id_hash,
-                &gnb->gnb_id, sizeof(gnb->gnb_id), gnb);
+    if (gnb->gnb_id_presence == true) {
+        gnb_key_build(&key, &gnb->plmn_id, gnb->gnb_id, gnb->gnb_id_length);
+        ogs_hash_unset_if_owner(self.gnb_id_hash, &key, sizeof(key), gnb);
+    }
 
+    memcpy(&gnb->plmn_id, plmn_id, sizeof(gnb->plmn_id));
     gnb->gnb_id = gnb_id;
     gnb->gnb_id_length = gnb_id_length;
 
     /*
-     * A reconnect can register the same gNB-ID before the old association's
-     * shutdown event is handled: the last registration wins. The hash keeps
-     * its own copy of the key, so freeing or reusing the old context does not
-     * break lookups (including handover target lookup).
+     * A reconnect can register the same Global gNB ID before the old
+     * association's shutdown event is handled: the last registration wins.
+     * The hash keeps its own copy of the key, so freeing or reusing the old
+     * context does not break lookups (including handover target lookup).
      */
-    ogs_hash_set(self.gnb_id_hash, &gnb->gnb_id, sizeof(gnb->gnb_id), gnb);
+    gnb_key_build(&key, &gnb->plmn_id, gnb->gnb_id, gnb->gnb_id_length);
+    ogs_hash_set(self.gnb_id_hash, &key, sizeof(key), gnb);
 
     gnb->gnb_id_presence = true;
 

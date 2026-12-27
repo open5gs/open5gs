@@ -607,6 +607,7 @@ void mme_gn_handle_ran_information_relay(
     ogs_eps_tai_t *target_tai;
     S1AP_Global_ENB_ID_t *global_ENB_ID = NULL;
     uint32_t target_enb_id;
+    ogs_plmn_id_t target_plmn_id;
     mme_enb_t *target_enb = NULL;
     int rv;
 
@@ -665,6 +666,14 @@ void mme_gn_handle_ran_information_relay(
         goto cleanup;
     }
 
+    if (!global_ENB_ID->pLMNidentity.buf ||
+            global_ENB_ID->pLMNidentity.size != sizeof(target_plmn_id)) {
+        ogs_error("[Gn] Rx RAN Information Relay: invalid PLMN Identity");
+        goto cleanup;
+    }
+    memcpy(&target_plmn_id, global_ENB_ID->pLMNidentity.buf,
+            sizeof(target_plmn_id));
+
     ogs_debug("    Target : ENB_ID[%s:%d], TAC[%d]",
               global_ENB_ID->eNB_ID->present ==
                   S1AP_ENB_ID_PR_homeENB_ID ? "Home" :
@@ -672,9 +681,13 @@ void mme_gn_handle_ran_information_relay(
                   S1AP_ENB_ID_PR_macroENB_ID ? "Macro" : "Others",
               target_enb_id, target_tai->tac);
 
-    target_enb = mme_enb_find_by_enb_id(target_enb_id);
+    target_enb = mme_enb_find_by_enb_id(
+            &target_plmn_id, global_ENB_ID->eNB_ID->present, target_enb_id);
     if (target_enb == NULL) {
-        ogs_warn("[Gn] Rx RAN Information Relay: cannot find target eNB-id[0x%x]", target_enb_id);
+        ogs_warn("[Gn] Rx RAN Information Relay: "
+                "cannot find target eNB-id[%d:0x%x] PLMN[0x%06x]",
+                global_ENB_ID->eNB_ID->present, target_enb_id,
+                ogs_plmn_id_hexdump(&target_plmn_id));
         goto cleanup;
     }
 
