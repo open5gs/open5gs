@@ -267,10 +267,13 @@ static int request_handler(ogs_sbi_request_t *request, void *data)
                 return OGS_ERROR;
             }
 
+            /*
+             * ogs_sbi_fqdn_in_vplmn() has checked the format, so zero is not
+             * a parsing failure here. MNC 00 is assigned to real networks.
+             * A PLMN-ID that no peer serves is rejected below.
+             */
             mcc = ogs_plmn_id_mcc_from_fqdn(headers.target_apiroot);
-            ogs_assert(mcc);
             mnc = ogs_plmn_id_mnc_from_fqdn(headers.target_apiroot);
-            ogs_assert(mnc);
 
             /*
              * Different PLMN : FROM c-SEPP TO p-SEPP

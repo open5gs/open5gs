@@ -584,9 +584,6 @@ sepp_node_t *sepp_node_find_by_plmn_id(uint16_t mcc, uint16_t mnc)
 {
     sepp_node_t *sepp_node = NULL;
 
-    ogs_assert(mcc);
-    ogs_assert(mnc);
-
     ogs_list_for_each(&self.peer_list, sepp_node) {
         int i;
         ogs_assert(sepp_node->receiver);
