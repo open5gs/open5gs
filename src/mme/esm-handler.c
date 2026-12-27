@@ -371,6 +371,8 @@ int esm_handle_bearer_resource_allocation_request(
     int r;
     mme_ue_t *mme_ue = NULL;
     mme_sess_t *sess = NULL;
+    uint8_t pti;
+    ogs_nas_esm_cause_t esm_cause;
 
     if (!bearer) {
         ogs_error("No bearer context");
@@ -387,8 +389,32 @@ int esm_handle_bearer_resource_allocation_request(
         return OGS_NOTFOUND;
     }
 
-    r = nas_eps_send_bearer_resource_allocation_reject(
-            mme_ue, sess->pti, OGS_NAS_ESM_CAUSE_NETWORK_FAILURE);
+    /*
+     * Use the PTI of the request, not sess->pti. A bearer procedure started
+     * by the network clears sess->pti, and the PTI of a request with an EPS
+     * bearer identity in the ESM header is not stored there.
+     *
+     * The UE ignores a reject with an unassigned PTI (TS 24.301 7.3.1),
+     * so such a request is only dropped.
+     */
+    pti = message->esm.h.procedure_transaction_identity;
+    if (pti == OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED) {
+        ogs_error("Bearer resource allocation request without a PTI");
+        return OGS_ERROR;
+    }
+
+    /* TS 24.301 7.3.2 c): the ESM header must have no EPS bearer identity */
+    if (message->esm.h.eps_bearer_identity !=
+            OGS_NAS_EPS_BEARER_IDENTITY_UNASSIGNED) {
+        ogs_warn("Bearer resource allocation request with EBI[%d] "
+                "in the ESM header", message->esm.h.eps_bearer_identity);
+        esm_cause = OGS_NAS_ESM_CAUSE_INVALID_EPS_BEARER_IDENTITY;
+    } else {
+        /* The MME does not support this procedure */
+        esm_cause = OGS_NAS_ESM_CAUSE_NETWORK_FAILURE;
+    }
+
+    r = nas_eps_send_bearer_resource_allocation_reject(mme_ue, pti, esm_cause);
     ogs_expect(r == OGS_OK);
     ogs_assert(r != OGS_ERROR);
 
@@ -400,6 +426,7 @@ int esm_handle_bearer_resource_modification_request(
 {
     int r;
     mme_ue_t *mme_ue = NULL;
+    uint8_t pti;
 
     if (!bearer) {
         ogs_error("No bearer context");
@@ -412,23 +439,39 @@ int esm_handle_bearer_resource_modification_request(
     }
 
     /*
+     * The UE ignores a reject with an unassigned PTI (TS 24.301 7.3.1),
+     * so such a request is only dropped.
+     */
+    pti = message->esm.h.procedure_transaction_identity;
+    if (pti == OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED) {
+        ogs_error("Bearer resource modification request without a PTI");
+        return OGS_ERROR;
+    }
+
+    /* TS 24.301 7.3.2 d): the ESM header must have no EPS bearer identity */
+    if (message->esm.h.eps_bearer_identity !=
+            OGS_NAS_EPS_BEARER_IDENTITY_UNASSIGNED) {
+        ogs_error("Bearer resource modification request with EBI[%d] "
+                "in the ESM header", message->esm.h.eps_bearer_identity);
+        r = nas_eps_send_bearer_resource_modification_reject(
+                mme_ue, pti, OGS_NAS_ESM_CAUSE_INVALID_EPS_BEARER_IDENTITY);
+        ogs_expect(r == OGS_OK);
+        ogs_assert(r != OGS_ERROR);
+        return OGS_ERROR;
+    }
+
+    /*
      * TS 24.301 9.9.4.15: the Traffic flow aggregate description is
      * M LV 2-256, so it cannot be empty, and an empty TAD cannot be
      * encoded in the Bearer Resource Command.
-     * Reject it with ESM cause #96 as in TS 24.301 7.5.3 h. The UE
-     * ignores a reject with an unassigned PTI (TS 24.301 7.3.1),
-     * so such a request is only dropped.
+     * Reject it with ESM cause #96 as in TS 24.301 7.5.3 h.
      */
     if (message->esm.bearer_resource_modification_request.
             traffic_flow_aggregate.length == 0) {
         ogs_error("[%s] Empty Traffic flow aggregate description",
                 mme_ue->imsi_bcd);
-        if (message->esm.h.procedure_transaction_identity ==
-                OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED)
-            return OGS_ERROR;
         r = nas_eps_send_bearer_resource_modification_reject(
-                mme_ue, message->esm.h.procedure_transaction_identity,
-                OGS_NAS_ESM_CAUSE_INVALID_MANDATORY_INFORMATION);
+                mme_ue, pti, OGS_NAS_ESM_CAUSE_INVALID_MANDATORY_INFORMATION);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
         return OGS_ERROR;

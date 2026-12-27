@@ -328,9 +328,30 @@ static void test1_func(abts_case *tc, void *data)
     rv = testenb_s1ap_send(s1ap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
+    /*
+     * Issue #5388
+     *
+     * Send Bearer resource allocation request with an EBI in the ESM header.
+     * The procedures of the dedicated bearer cleared the PTI of the session in
+     * the MME, so the reject must have the PTI of this request.
+     */
+    sess->pti = 5;
+    esmbuf = testesm_build_bearer_resource_allocation_request(
+            bearer, bearer->ebi);
+    ABTS_PTR_NOTNULL(tc, esmbuf);
+    sendbuf = test_s1ap_build_uplink_nas_transport(test_ue, esmbuf);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testenb_s1ap_send(s1ap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /* Receive Bearer resource allocation reject */
+    recvbuf = testenb_s1ap_read(s1ap);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    tests1ap_recv(test_ue, recvbuf);
+
     /* Send Bearer resource allocation request */
     sess->pti = 6;
-    esmbuf = testesm_build_bearer_resource_allocation_request(bearer);
+    esmbuf = testesm_build_bearer_resource_allocation_request(bearer, 0);
     ABTS_PTR_NOTNULL(tc, esmbuf);
     sendbuf = test_s1ap_build_uplink_nas_transport(test_ue, esmbuf);
     ABTS_PTR_NOTNULL(tc, sendbuf);

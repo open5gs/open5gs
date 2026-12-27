@@ -410,7 +410,7 @@ ogs_pkbuf_t *testesm_build_deactivate_eps_bearer_context_accept(
 }
 
 ogs_pkbuf_t *testesm_build_bearer_resource_allocation_request(
-        test_bearer_t *bearer)
+        test_bearer_t *bearer, uint8_t header_ebi)
 {
     ogs_nas_eps_message_t message;
 
@@ -443,6 +443,8 @@ ogs_pkbuf_t *testesm_build_bearer_resource_allocation_request(
        OGS_NAS_SECURITY_HEADER_INTEGRITY_PROTECTED_AND_CIPHERED;
     message.h.protocol_discriminator = OGS_NAS_PROTOCOL_DISCRIMINATOR_EMM;
 
+    /* 0 in a valid request */
+    message.esm.h.eps_bearer_identity = header_ebi;
     message.esm.h.protocol_discriminator = OGS_NAS_PROTOCOL_DISCRIMINATOR_ESM;
 
     if (!sess->pti) {

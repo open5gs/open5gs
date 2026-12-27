@@ -1647,12 +1647,21 @@ void mme_s11_handle_update_bearer_request(
                 "Both QoS and TFT is NULL");
 
         if (xact->xid & OGS_GTP_CMD_XACT_ID) {
-            /* MME received Bearer Resource Modification Request */
-            r = nas_eps_send_bearer_resource_modification_reject(
-                    mme_ue, sess->pti,
-                    OGS_NAS_ESM_CAUSE_SERVICE_OPTION_NOT_SUPPORTED);
-            ogs_expect(r == OGS_OK);
-            ogs_assert(r != OGS_ERROR);
+            /*
+             * MME received Bearer Resource Modification Request.
+             *
+             * If the transaction of the command has already been removed,
+             * this is a new one without the PTI of the request.
+             */
+            if (xact->procedure_transaction_id.presence) {
+                r = nas_eps_send_bearer_resource_modification_reject(
+                        mme_ue, xact->procedure_transaction_id.u8,
+                        OGS_NAS_ESM_CAUSE_SERVICE_OPTION_NOT_SUPPORTED);
+                ogs_expect(r == OGS_OK);
+                ogs_assert(r != OGS_ERROR);
+            } else {
+                ogs_error("No transaction of Bearer Resource Command");
+            }
         }
 
         ogs_assert(OGS_OK ==
@@ -2313,6 +2322,7 @@ void mme_s11_handle_bearer_resource_failure_indication(
 {
     int r, rv;
     uint8_t cause_value = OGS_GTP2_CAUSE_UNDEFINED_VALUE;
+    uint8_t pti;
 
     mme_bearer_t *bearer = NULL;
     mme_sess_t *sess = NULL;
@@ -2332,6 +2342,9 @@ void mme_s11_handle_bearer_resource_failure_indication(
         if (sess)
             mme_ue = mme_ue_find_by_id(sess->mme_ue_id);
     }
+
+    /* Read the PTI of the request before the commit frees the transaction */
+    pti = xact->procedure_transaction_id.u8;
 
     rv = ogs_gtp_xact_commit(xact);
     if (rv != OGS_OK) {
@@ -2382,7 +2395,7 @@ void mme_s11_handle_bearer_resource_failure_indication(
             mme_ue->mme_s11_teid, sgw_ue->sgw_s11_teid);
 
     r = nas_eps_send_bearer_resource_modification_reject(
-            mme_ue, sess->pti, esm_cause_from_gtp(cause_value));
+            mme_ue, pti, esm_cause_from_gtp(cause_value));
     ogs_expect(r == OGS_OK);
     ogs_assert(r != OGS_ERROR);
 

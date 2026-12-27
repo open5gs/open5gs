@@ -997,6 +997,14 @@ int mme_gtp_send_bearer_resource_command(
     xact->xid |= OGS_GTP_CMD_XACT_ID;
     xact->local_teid = mme_ue->gn.mme_gn_teid;
 
+    /*
+     * Keep the PTI of the request for a reject. sess->pti can be changed by
+     * another bearer procedure before the SGW-C answers.
+     */
+    xact->procedure_transaction_id.presence = 1;
+    xact->procedure_transaction_id.u8 =
+        nas_message->esm.h.procedure_transaction_identity;
+
     rv = ogs_gtp_xact_commit(xact);
     ogs_expect(rv == OGS_OK);
 

@@ -40,7 +40,7 @@ ogs_pkbuf_t *testesm_build_deactivate_eps_bearer_context_accept(
         test_bearer_t *bearer);
 
 ogs_pkbuf_t *testesm_build_bearer_resource_allocation_request(
-        test_bearer_t *bearer);
+        test_bearer_t *bearer, uint8_t header_ebi);
 ogs_pkbuf_t *testesm_build_bearer_resource_modification_request(
     test_bearer_t *bearer, uint8_t tft_code, uint8_t qci, uint8_t esm_cause);
 

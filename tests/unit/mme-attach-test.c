@@ -44,7 +44,7 @@ static struct {
     int detach_requests, pdn_requests;
     int confirms;
     uint8_t air_tsc, air_ksi;
-    uint8_t reject_cause;
+    uint8_t reject_cause, reject_pti;
     uint32_t m_tmsi;
 } *f;
 
@@ -132,6 +132,14 @@ static int attach_reject(enb_ue_t *enb, mme_ue_t *ue,
 { f->rejects++; f->reject_cause = emm_cause; return OGS_OK; }
 static int attach_service_reject(enb_ue_t *enb, mme_ue_t *ue, uint8_t cause)
 { f->rejects++; f->reject_cause = cause; return OGS_OK; }
+static int attach_modification_reject(mme_ue_t *ue, uint8_t pti,
+        ogs_nas_esm_cause_t cause)
+{
+    f->rejects++;
+    f->reject_pti = pti;
+    f->reject_cause = cause;
+    return OGS_OK;
+}
 static int attach_setup(mme_ue_t *ue)
 { f->setups++; return OGS_OK; }
 static int attach_tau_send(mme_ue_t *ue, S1AP_ProcedureCode_t code)
@@ -258,6 +266,8 @@ void emm_state_exception(ogs_fsm_t *, mme_event_t *);
 #define mme_s11_handle_delete_indirect_data_forwarding_tunnel_response attach_delete_tunnel_response
 #define mme_s11_handle_bearer_resource_failure_indication attach_bearer_failure
 #define nas_eps_send_emm_to_esm attach_pdn_request
+#define nas_eps_send_bearer_resource_modification_reject \
+    attach_modification_reject
 #include "../../src/mme/mme-s11-handler.c"
 #undef nas_eps_send_emm_to_esm
 
@@ -1276,6 +1286,42 @@ static void update_bearer_holding_expiry(abts_case *tc, void *data)
     fixture_final();
 }
 
+/*
+ * Issue #5388
+ *
+ * A bearer procedure started by the network can clear the PTI of the session
+ * before the SGW-C rejects the Bearer Resource Command. The reject to the UE
+ * must have the PTI kept in the transaction.
+ */
+static void bearer_failure_uses_request_pti(abts_case *tc, void *data)
+{
+    ogs_gtp_xact_t xact = {0};
+    ogs_gtp2_cause_t cause = {0};
+    ogs_gtp2_bearer_resource_failure_indication_t ind = {0};
+
+    fixture_init(true);
+    f->bearer[0].id = 5;
+    f->bearer[0].sess_id = f->sess[0].id;
+
+    xact.data = OGS_UINT_TO_POINTER(f->bearer[0].id);
+    xact.procedure_transaction_id.presence = 1;
+    xact.procedure_transaction_id.u8 = 1;
+    f->sess[0].pti = OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED;
+
+    cause.value = OGS_GTP2_CAUSE_SERVICE_NOT_SUPPORTED;
+    ind.cause.presence = 1;
+    ind.cause.data = &cause;
+    ind.cause.len = sizeof(cause);
+
+    mme_s11_handle_bearer_resource_failure_indication(&xact, &f->ue, &ind);
+    ABTS_INT_EQUAL(tc, 1, f->rejects);
+    ABTS_INT_EQUAL(tc, 1, f->reject_pti);
+    ABTS_INT_EQUAL(tc, OGS_NAS_ESM_CAUSE_SERVICE_OPTION_NOT_SUPPORTED,
+            f->reject_cause);
+
+    fixture_final();
+}
+
 static void request_ksi_selects_authentication(abts_case *tc, void *data)
 {
     static const struct {
@@ -1532,6 +1578,7 @@ abts_suite *test_mme_attach(abts_suite *suite)
     abts_run_test(suite, eir_policy_completes_attach, NULL);
     abts_run_test(suite, delete_timeout_cancels_attach, NULL);
     abts_run_test(suite, update_bearer_holding_expiry, NULL);
+    abts_run_test(suite, bearer_failure_uses_request_pti, NULL);
     abts_run_test(suite, request_ksi_selects_authentication,
             OGS_UINT_TO_POINTER(OGS_NAS_EPS_ATTACH_REQUEST));
     abts_run_test(suite, request_ksi_selects_authentication,
