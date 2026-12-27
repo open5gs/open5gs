@@ -3619,6 +3619,13 @@ static void registration_idle_test1_func(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
     /*
+     * Wait until the user plane is deactivated. The AMF answers this Service
+     * request without the SMF. If the UPF still forwards downlink data, the
+     * PDUSessionResourceSetupRequest below is never sent.
+     */
+    ogs_msleep(300);
+
+    /*
      * Send InitialUEMessage +
      * Service request
      *  - PDU Session Status
