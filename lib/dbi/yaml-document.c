@@ -20,8 +20,9 @@
 #include "yaml-document-private.h"
 
 static const ogs_dbi_field_t bitrate_fields[] = {
+    /* The WebUI stores only the unit of an MBR or GBR that is left empty */
     { .key = OGS_VALUE_STRING, .type = OGS_DBI_FIELD_INT32, .min = 1,
-        .max = INT32_MAX, .required = true },
+        .max = INT32_MAX, .required = true, .optional_in_mongodb = true },
     { .key = OGS_UNIT_STRING, .type = OGS_DBI_FIELD_INT32, .max = 4,
         .required = true },
     { .key = NULL },
@@ -30,9 +31,11 @@ static const ogs_dbi_field_t bitrate_fields[] = {
 /* AMBR, MBR and GBR */
 const ogs_dbi_field_t ogs_dbi_ambr_fields[] = {
     { .key = OGS_DOWNLINK_STRING, .type = OGS_DBI_FIELD_OBJECT,
-        .child = bitrate_fields, .required = true },
+        .child = bitrate_fields, .required = true,
+        .optional_in_mongodb = true },
     { .key = OGS_UPLINK_STRING, .type = OGS_DBI_FIELD_OBJECT,
-        .child = bitrate_fields, .required = true },
+        .child = bitrate_fields, .required = true,
+        .optional_in_mongodb = true },
     { .key = NULL },
 };
 
@@ -42,15 +45,19 @@ static const uint8_t allowed_qos_index[] = {
     79, 80, 82, 83, 84, 85, 86, 0
 };
 
+/* A subscriber in MongoDB may have no pre-emption values, or 0. EPC then uses
+ * default values. The UDR and PCF reject such a session. */
 static const ogs_dbi_field_t arp_fields[] = {
     { .key = OGS_PRIORITY_LEVEL_STRING, .type = OGS_DBI_FIELD_INT32, .min = 1,
         .max = 15, .required = true },
     { .key = OGS_PRE_EMPTION_CAPABILITY_STRING, .type = OGS_DBI_FIELD_INT32,
         .min = OGS_5GC_PRE_EMPTION_DISABLED,
-        .max = OGS_5GC_PRE_EMPTION_ENABLED, .required = true },
+        .max = OGS_5GC_PRE_EMPTION_ENABLED, .required = true,
+        .optional_in_mongodb = true },
     { .key = OGS_PRE_EMPTION_VULNERABILITY_STRING, .type = OGS_DBI_FIELD_INT32,
         .min = OGS_5GC_PRE_EMPTION_DISABLED,
-        .max = OGS_5GC_PRE_EMPTION_ENABLED, .required = true },
+        .max = OGS_5GC_PRE_EMPTION_ENABLED, .required = true,
+        .optional_in_mongodb = true },
     { .key = NULL },
 };
 
@@ -92,16 +99,18 @@ const ogs_dbi_field_t ogs_dbi_pcc_rule_fields[] = {
     { .key = NULL },
 };
 
-static bool number_is_allowed(const ogs_dbi_field_t *field, uint64_t number)
+static bool number_is_allowed(const ogs_dbi_field_t *field, const char *value)
 {
     int i;
+    uint64_t number = 0;
 
     ogs_assert(field);
+    ogs_assert(value);
 
-    if (number < field->min || number > field->max)
-        return false;
     if (!field->allowed)
         return true;
+    if (!ogs_uint64_from_string_decimal(&number, value))
+        return false;
 
     for (i = 0; field->allowed[i]; i++) {
         if (field->allowed[i] == number)
@@ -168,10 +177,10 @@ static bool bool_from_string(bool *result, const char *value)
     return false;
 }
 
-/* Check a scalar value and append it with the type of the field. Do not log
- * the value, because it can be a secret key. */
-static int append_scalar(bson_t *bson,
-        const ogs_dbi_field_t *field, const char *stored_key, const char *value)
+/* Do not log the value, because it can be a secret key */
+int ogs_dbi_append_scalar(bson_t *bson,
+        const ogs_dbi_field_t *field, const char *stored_key,
+        const char *value)
 {
     bool valid = false, appended = false;
     uint64_t number = 0;
@@ -184,7 +193,8 @@ static int append_scalar(bson_t *bson,
 
     switch (field->type) {
     case OGS_DBI_FIELD_STRING:
-        valid = value[0] != 0;
+        valid = value[0] != 0 &&
+            (!field->max || strlen(value) <= field->max);
         break;
     case OGS_DBI_FIELD_BCD:
         valid = ogs_bcd_string_is_valid(value, field->max) &&
@@ -208,7 +218,7 @@ static int append_scalar(bson_t *bson,
     case OGS_DBI_FIELD_INT32:
     case OGS_DBI_FIELD_INT64:
         valid = ogs_uint64_from_string_decimal(&number, value) &&
-            number_is_allowed(field, number);
+            number >= field->min && number <= field->max;
         break;
     case OGS_DBI_FIELD_BOOL:
         valid = bool_from_string(&boolean, value);
@@ -265,9 +275,14 @@ static int append_value(bson_t *bson,
             return OGS_ERROR;
         }
 
-        rv = append_scalar(bson, field, stored_key, value);
+        if (!number_is_allowed(field, value)) {
+            ogs_error("Unsupported value of `%s`", field->key);
+            return OGS_ERROR;
+        }
+
+        rv = ogs_dbi_append_scalar(bson, field, stored_key, value);
         if (rv != OGS_OK)
-            ogs_error("append_scalar() failed for `%s`", field->key);
+            ogs_error("ogs_dbi_append_scalar() failed for `%s`", field->key);
         return rv;
     }
 
@@ -363,8 +378,10 @@ static int append_list(bson_t *bson,
     return rv;
 }
 
-static const char *stored_key_of(const ogs_dbi_field_t *field)
+const char *ogs_dbi_stored_key(const ogs_dbi_field_t *field)
 {
+    ogs_assert(field);
+
     return field->stored_key ? field->stored_key : field->key;
 }
 
@@ -390,7 +407,7 @@ int ogs_dbi_append_yaml_mapping(
         }
         field = &fields[i];
 
-        if (!field->key) {
+        if (!field->key || field->mongodb_only) {
             ogs_error("Unknown key `%s`", key);
             return OGS_ERROR;
         }
@@ -408,9 +425,9 @@ int ogs_dbi_append_yaml_mapping(
             choice = true;
 
         if (field->max_num_of_item)
-            rv = append_list(bson, field, stored_key_of(field), iter);
+            rv = append_list(bson, field, ogs_dbi_stored_key(field), iter);
         else
-            rv = append_value(bson, field, stored_key_of(field), iter);
+            rv = append_value(bson, field, ogs_dbi_stored_key(field), iter);
         if (rv != OGS_OK) {
             ogs_error("Cannot parse `%s`", key);
             return rv;
@@ -432,8 +449,8 @@ int ogs_dbi_append_yaml_mapping(
             return OGS_ERROR;
         }
         if (field->default_value) {
-            rv = append_scalar(bson,
-                    field, stored_key_of(field), field->default_value);
+            rv = ogs_dbi_append_scalar(bson,
+                    field, ogs_dbi_stored_key(field), field->default_value);
             if (rv != OGS_OK) {
                 ogs_error("Cannot set the default of `%s`", field->key);
                 return rv;

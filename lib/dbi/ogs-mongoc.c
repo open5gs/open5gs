@@ -66,7 +66,8 @@ static char *masked_db_uri(const char *db_uri)
         masked = ogs_msprintf("mongodb://*****:*****@%s", array[1]);
         ogs_assert(masked);
     } else {
-        masked = ogs_strdup(array[0]);
+        /* There is no token if db_uri has only the delimiter */
+        masked = ogs_strdup(array[0] ? array[0] : "");
         ogs_assert(masked);
     }
 
@@ -110,7 +111,10 @@ int ogs_mongoc_init(const char *db_uri)
     ogs_assert(uri);
 
     self.name = mongoc_uri_get_database(uri);
-    ogs_assert(self.name);
+    if (!self.name) {
+        ogs_error("No database name in DB URI [%s]", self.masked_db_uri);
+        return OGS_ERROR;
+    }
 
     self.database = mongoc_client_get_database(self.client, self.name);
     ogs_assert(self.database);

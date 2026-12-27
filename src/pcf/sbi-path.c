@@ -351,6 +351,27 @@ bool pcf_sbi_send_smpolicycontrol_create_response(
         goto cleanup;
     }
 
+    /* TS 29.571 requires both in Arp. EPC has default values, so a subscriber
+     * in MongoDB may not have them. */
+    if (session->qos.arp.pre_emption_capability !=
+            OGS_5GC_PRE_EMPTION_DISABLED &&
+        session->qos.arp.pre_emption_capability !=
+            OGS_5GC_PRE_EMPTION_ENABLED) {
+        strerror = ogs_msprintf("[%s:%d] Invalid Pre-emption Capability",
+                pcf_ue_sm->supi, sess->psi);
+        status = OGS_SBI_HTTP_STATUS_BAD_REQUEST;
+        goto cleanup;
+    }
+    if (session->qos.arp.pre_emption_vulnerability !=
+            OGS_5GC_PRE_EMPTION_DISABLED &&
+        session->qos.arp.pre_emption_vulnerability !=
+            OGS_5GC_PRE_EMPTION_ENABLED) {
+        strerror = ogs_msprintf("[%s:%d] Invalid Pre-emption Vulnerability",
+                pcf_ue_sm->supi, sess->psi);
+        status = OGS_SBI_HTTP_STATUS_BAD_REQUEST;
+        goto cleanup;
+    }
+
     if (!session->ambr.uplink && !session->ambr.downlink) {
         strerror = ogs_msprintf("[%s:%d] No Session-AMBR",
                 pcf_ue_sm->supi, sess->psi);

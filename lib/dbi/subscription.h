@@ -47,6 +47,17 @@ bson_t *ogs_dbi_subscriber_find(const char *supi);
 bson_t *ogs_dbi_subscriber_find_by_imsi_or_msisdn(
         const char *imsi_or_msisdn_bcd);
 
+/*
+ * Check a subscriber from MongoDB, which can have any keys and types. Return a
+ * new document with only the keys that we read, with the types that the code
+ * reading it expects. The caller frees it with bson_destroy(). Return NULL if
+ * a value is invalid, or a required one is missing.
+ *
+ * ogs_dbi_subscriber_find() and ogs_dbi_subscriber_find_by_imsi_or_msisdn()
+ * use this for each document from MongoDB.
+ */
+bson_t *ogs_dbi_subscriber_from_mongodb(const bson_t *source);
+
 int ogs_dbi_auth_info(char *supi, ogs_dbi_auth_info_t *auth_info);
 int ogs_dbi_update_sqn(char *supi, uint64_t sqn);
 int ogs_dbi_increment_sqn(char *supi);

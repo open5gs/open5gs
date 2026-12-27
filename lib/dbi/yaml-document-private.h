@@ -32,7 +32,7 @@ extern "C" {
 #endif
 
 typedef enum {
-    OGS_DBI_FIELD_STRING,
+    OGS_DBI_FIELD_STRING,       /* Up to max characters, if max is not 0 */
     OGS_DBI_FIELD_BCD,          /* String of min to max decimal digits */
     OGS_DBI_FIELD_HEX,          /* String of exactly max hexadecimal digits */
     OGS_DBI_FIELD_IPV4,
@@ -51,6 +51,8 @@ typedef enum {
  * documents expects the types used in MongoDB. A table of these, ended by a
  * NULL key, gives the type of each key in a mapping, and lets us reject what
  * that code would silently ignore.
+ *
+ * mongodb-document.c checks the subscribers in MongoDB with the same tables.
  */
 typedef struct ogs_dbi_field_s {
     const char *key;
@@ -58,10 +60,21 @@ typedef struct ogs_dbi_field_s {
     ogs_dbi_field_type_e type;
     uint64_t min;
     uint64_t max;
-    const uint8_t *allowed;         /* If not all of min to max. Ends with 0 */
+    const uint8_t *allowed;         /* If not all of min to max. Ends with 0.
+                                     * Not checked in MongoDB */
     int max_num_of_item;            /* 0 if the value is not a list */
     bool required;                  /* If a list, at least 1 entry */
+    bool optional_in_mongodb;       /* Not required in MongoDB. The number 0
+                                     * is the same as no value */
+    bool mongodb_only;              /* Unknown key in a file */
     bool choice;                    /* Exactly one of the keys with this */
+    bool choice_compat;             /* MongoDB only: this key can be used with
+                                     * another choice that has this too */
+    bool runtime_metadata;          /* MongoDB only, STRING or BOOL: written
+                                     * by an NF at runtime. A list of only
+                                     * that type is ignored silently. Another
+                                     * type is logged and left out, and does
+                                     * not reject the subscriber */
     const char *default_value;      /* If the key is not in the file */
     const struct ogs_dbi_field_s *child;
 } ogs_dbi_field_t;
@@ -70,6 +83,16 @@ typedef struct ogs_dbi_field_s {
 extern const ogs_dbi_field_t ogs_dbi_ambr_fields[];
 extern const ogs_dbi_field_t ogs_dbi_session_qos_fields[];
 extern const ogs_dbi_field_t ogs_dbi_pcc_rule_fields[];
+
+extern const ogs_dbi_field_t ogs_dbi_subscriber_fields[];
+
+/* The key in the document */
+const char *ogs_dbi_stored_key(const ogs_dbi_field_t *field);
+
+/* Check a scalar value, and append it with the type of the field */
+int ogs_dbi_append_scalar(bson_t *bson,
+        const ogs_dbi_field_t *field, const char *stored_key,
+        const char *value);
 
 /*
  * Read a YAML file, and check its top-level keys. The value of each key is a

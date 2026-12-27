@@ -22,7 +22,8 @@
 /*
  * Subscribers in subscriber_file are converted to the documents that MongoDB
  * would return, and read by the same code. To add a key, add it to the tables
- * below or in yaml-document.c, and to the code that reads the documents.
+ * below or in yaml-document.c, and to the code that reads the documents. The
+ * subscribers in MongoDB are checked with the same tables.
  */
 
 static OGS_LIST(subscriber_list);
@@ -34,11 +35,13 @@ static const ogs_dbi_field_t ip_fields[] = {
 };
 
 static const ogs_dbi_field_t session_fields[] = {
-    { .key = OGS_NAME_STRING, .type = OGS_DBI_FIELD_STRING, .required = true },
+    { .key = OGS_NAME_STRING, .type = OGS_DBI_FIELD_STRING,
+        .max = OGS_MAX_DNN_LEN, .required = true },
     { .key = OGS_TYPE_STRING, .type = OGS_DBI_FIELD_INT32, .min = 1,
         .max = OGS_PDU_SESSION_TYPE_IPV4V6, .required = true },
     { .key = OGS_AMBR_STRING, .type = OGS_DBI_FIELD_OBJECT,
-        .child = ogs_dbi_ambr_fields, .required = true },
+        .child = ogs_dbi_ambr_fields, .required = true,
+        .optional_in_mongodb = true },
     { .key = OGS_QOS_STRING, .type = OGS_DBI_FIELD_OBJECT,
         .child = ogs_dbi_session_qos_fields, .required = true },
     { .key = OGS_PCC_RULE_STRING, .type = OGS_DBI_FIELD_OBJECT,
@@ -54,6 +57,7 @@ static const ogs_dbi_field_t session_fields[] = {
     { .key = NULL },
 };
 
+/* TS 29.503 requires at least 1 DNN in SnssaiInfo, so also in MongoDB */
 static const ogs_dbi_field_t slice_fields[] = {
     { .key = OGS_SST_STRING, .type = OGS_DBI_FIELD_INT32, .max = UINT8_MAX,
         .required = true },
@@ -69,11 +73,14 @@ static const ogs_dbi_field_t security_fields[] = {
     { .key = OGS_K_STRING, .type = OGS_DBI_FIELD_HEX, .max = OGS_KEY_LEN * 2,
         .required = true },
     { .key = OGS_OPC_STRING, .type = OGS_DBI_FIELD_HEX, .max = OGS_KEY_LEN * 2,
-        .choice = true },
+        .choice = true, .choice_compat = true },
     { .key = OGS_OP_STRING, .type = OGS_DBI_FIELD_HEX, .max = OGS_KEY_LEN * 2,
-        .choice = true },
+        .choice = true, .choice_compat = true },
     { .key = OGS_AMF_STRING, .type = OGS_DBI_FIELD_HEX, .max = OGS_AMF_LEN * 2,
         .required = true },
+    /* A fixed RAND, if it is not 0. Only the HSS uses it */
+    { .key = OGS_RAND_STRING, .type = OGS_DBI_FIELD_HEX,
+        .max = OGS_RAND_LEN * 2, .mongodb_only = true },
     /* Always stored, so that it can be updated in place */
     { .key = OGS_SQN_STRING, .type = OGS_DBI_FIELD_INT64, .max = OGS_MAX_SQN,
         .default_value = "0" },
@@ -134,7 +141,7 @@ static const ogs_dbi_field_t ifc_fields[] = {
 };
 
 /* The default values are the same as in the WebUI */
-static const ogs_dbi_field_t subscriber_fields[] = {
+const ogs_dbi_field_t ogs_dbi_subscriber_fields[] = {
     { .key = "supi", .stored_key = OGS_IMSI_STRING, .type = OGS_DBI_FIELD_BCD,
         .max = OGS_MAX_IMSI_BCD_LEN, .required = true },
     { .key = OGS_SECURITY_STRING, .type = OGS_DBI_FIELD_OBJECT,
@@ -143,10 +150,11 @@ static const ogs_dbi_field_t subscriber_fields[] = {
         .max = OGS_MAX_MSISDN_BCD_LEN,
         .max_num_of_item = OGS_MAX_NUM_OF_MSISDN },
     { .key = OGS_AMBR_STRING, .type = OGS_DBI_FIELD_OBJECT,
-        .child = ogs_dbi_ambr_fields, .required = true },
+        .child = ogs_dbi_ambr_fields, .required = true,
+        .optional_in_mongodb = true },
     { .key = OGS_SLICE_STRING, .type = OGS_DBI_FIELD_OBJECT,
         .child = slice_fields, .max_num_of_item = OGS_MAX_NUM_OF_SLICE,
-        .required = true },
+        .required = true, .optional_in_mongodb = true },
     { .key = "ifc", .type = OGS_DBI_FIELD_OBJECT, .child = ifc_fields,
         .max_num_of_item = OGS_MAX_NUM_OF_IFC },
     { .key = OGS_ACCESS_RESTRICTION_DATA_STRING, .type = OGS_DBI_FIELD_INT32,
@@ -159,9 +167,17 @@ static const ogs_dbi_field_t subscriber_fields[] = {
         .max = INT32_MAX, .default_value = "0" },
     { .key = OGS_SUBSCRIBED_RAU_TAU_TIMER_STRING, .type = OGS_DBI_FIELD_INT32,
         .max = INT32_MAX, .default_value = "12" },
+    /* The HSS writes these, and the WebUI can store an empty list for them.
+     * They are optional, so a value of another type is left out. The length
+     * of a string is limited by the code that reads it. */
+    { .key = OGS_MME_HOST_STRING, .type = OGS_DBI_FIELD_STRING,
+        .mongodb_only = true, .runtime_metadata = true },
+    { .key = OGS_MME_REALM_STRING, .type = OGS_DBI_FIELD_STRING,
+        .mongodb_only = true, .runtime_metadata = true },
+    { .key = OGS_PURGE_FLAG_STRING, .type = OGS_DBI_FIELD_BOOL,
+        .mongodb_only = true, .runtime_metadata = true },
     { .key = NULL },
 };
-
 
 /* Check what the table of fields cannot express. The subscriber must be in
  * subscriber_list, because it is read back like at runtime. */
@@ -241,7 +257,7 @@ static int subscriber_add(ogs_yaml_iter_t *iter)
     subscriber->document = bson_new();
 
     rv = ogs_dbi_append_yaml_mapping(
-            subscriber->document, subscriber_fields, iter);
+            subscriber->document, ogs_dbi_subscriber_fields, iter);
     if (rv != OGS_OK) {
         ogs_error("ogs_dbi_append_yaml_mapping() failed");
         subscriber_free(subscriber);

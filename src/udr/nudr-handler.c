@@ -952,6 +952,23 @@ bool udr_nudr_dr_handle_subscription_provisioned(
                     continue;
                 }
 
+                /* TS 29.571 requires both in Arp. EPC has default values, so
+                 * a subscriber in MongoDB may not have them. */
+                if (session->qos.arp.pre_emption_capability !=
+                        OGS_5GC_PRE_EMPTION_DISABLED &&
+                    session->qos.arp.pre_emption_capability !=
+                        OGS_5GC_PRE_EMPTION_ENABLED) {
+                    ogs_error("Invalid Pre-emption Capability");
+                    continue;
+                }
+                if (session->qos.arp.pre_emption_vulnerability !=
+                        OGS_5GC_PRE_EMPTION_DISABLED &&
+                    session->qos.arp.pre_emption_vulnerability !=
+                        OGS_5GC_PRE_EMPTION_ENABLED) {
+                    ogs_error("Invalid Pre-emption Vulnerability");
+                    continue;
+                }
+
                 if (!session->ambr.uplink && !session->ambr.downlink) {
                     ogs_error("No Session-AMBR");
                     continue;

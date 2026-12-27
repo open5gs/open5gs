@@ -20,6 +20,7 @@ libdbi_sources = files('''
 
     ogs-mongoc.h
     yaml-document-private.h
+    mongodb-document-private.h
     policy.h
     policy-file.h
     subscriber-file.h
@@ -28,6 +29,7 @@ libdbi_sources = files('''
 
     ogs-mongoc.c
     yaml-document.c
+    mongodb-document.c
     policy.c
     policy-file.c
     subscriber-file.c

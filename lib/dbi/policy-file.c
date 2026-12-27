@@ -27,7 +27,8 @@
  */
 
 static const ogs_dbi_field_t session_fields[] = {
-    { .key = OGS_NAME_STRING, .type = OGS_DBI_FIELD_STRING, .required = true },
+    { .key = OGS_NAME_STRING, .type = OGS_DBI_FIELD_STRING,
+        .max = OGS_MAX_DNN_LEN, .required = true },
     { .key = OGS_TYPE_STRING, .type = OGS_DBI_FIELD_INT32, .min = 1,
         .max = OGS_PDU_SESSION_TYPE_IPV4V6, .required = true },
     { .key = OGS_AMBR_STRING, .type = OGS_DBI_FIELD_OBJECT,
@@ -303,13 +304,13 @@ static int supi_range_parse(
             /* Split the string on '-' */
             start_str = strsep(&v, "-");
             if (start_str == NULL || strlen(start_str) == 0) {
-                ogs_error("Invalid supi_range starter bound: %s", v);
+                ogs_error("No starter bound in supi_range");
                 return OGS_ERROR;
             }
 
             end_str = v;
             if (end_str == NULL || strlen(end_str) == 0) {
-                ogs_error("Invalid supi_range upper bound: %s", v);
+                ogs_error("No upper bound in supi_range: %s", start_str);
                 return OGS_ERROR;
             }
 

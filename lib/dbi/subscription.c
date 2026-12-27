@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "ogs-dbi.h"
+#include "mongodb-document-private.h"
 
 bson_t *ogs_dbi_subscriber_query(const char *supi)
 {
@@ -32,7 +32,33 @@ bson_t *ogs_dbi_subscriber_query(const char *supi)
     return BCON_NEW(OGS_IMSI_STRING, BCON_UTF8(imsi));
 }
 
-/* Return a copy of the first document in MongoDB, or NULL. Free query.
+bson_t *ogs_dbi_subscriber_from_mongodb(const bson_t *source)
+{
+    int rv;
+    bson_t *document = NULL;
+    bson_iter_t iter;
+
+    ogs_assert(source);
+
+    if (!bson_iter_init(&iter, source)) {
+        ogs_error("bson_iter_init() failed");
+        return NULL;
+    }
+
+    document = bson_new();
+    rv = ogs_dbi_append_mongodb_document(
+            document, ogs_dbi_subscriber_fields, &iter);
+    if (rv != OGS_OK) {
+        ogs_error("ogs_dbi_append_mongodb_document() failed");
+        bson_destroy(document);
+        return NULL;
+    }
+
+    return document;
+}
+
+/* Return the first document in MongoDB after checking it, or NULL if there is
+ * none or it is invalid. Free query.
  *
  * Skip a subscriber that is also in subscriber_file. Its MSISDN in MongoDB can
  * be different from the one in the file, and must not find the subscriber. */
@@ -53,9 +79,16 @@ static bson_t *mongodb_find_one(bson_t *query)
             MONGOC_QUERY_NONE, 0, 0, 0, query, NULL, NULL);
 #endif
 
-    while (!document && mongoc_cursor_next(cursor, &found)) {
-        if (!ogs_dbi_file_subscriber_find_by_document(found))
-            document = bson_copy(found);
+    while (mongoc_cursor_next(cursor, &found)) {
+        if (ogs_dbi_file_subscriber_find_by_document(found))
+            continue;
+
+        document = ogs_dbi_subscriber_from_mongodb(found);
+        if (!document) {
+            /* The caller logs the SUPI, as for an unknown subscriber */
+            ogs_error("Invalid subscriber in MongoDB");
+        }
+        break;
     }
 
     if (!document && mongoc_cursor_error(cursor, &error))
