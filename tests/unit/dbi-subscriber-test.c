@@ -95,12 +95,17 @@ static bson_t *new_subscriber(const char *op, int capability, int vulnerability)
 static bson_t *check_subscriber(bson_t *source, bool valid)
 {
     bson_t *document = NULL;
+    int core = ogs_log_get_domain_id("core");
+    ogs_log_level_e core_level = ogs_log_get_domain_level(core);
     ogs_log_level_e level = ogs_log_get_domain_level(__ogs_dbi_domain);
 
     /* Silence only the errors that an invalid subscriber is expected to log */
-    if (!valid)
+    if (!valid) {
+        ogs_log_set_domain_level(core, OGS_LOG_NONE);
         ogs_log_set_domain_level(__ogs_dbi_domain, OGS_LOG_NONE);
+    }
     document = ogs_dbi_subscriber_from_mongodb(source);
+    ogs_log_set_domain_level(core, core_level);
     ogs_log_set_domain_level(__ogs_dbi_domain, level);
 
     bson_destroy(source);
