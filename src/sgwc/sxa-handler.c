@@ -874,6 +874,16 @@ void sgwc_sxa_handle_session_modification_response(
                 ogs_error("GTP transaction(S5C) has already been removed [%d]",
                         pfcp_xact->assoc_xact_id);
                 ogs_pfcp_xact_commit(pfcp_xact);
+
+                /*
+                 * The PGW has given up the bearer, so nobody else would
+                 * remove it. Only the UL tunnel has been created.
+                 */
+                rv = sgwc_pfcp_send_bearer_modification_request(
+                        bearer, OGS_INVALID_POOL_ID, NULL,
+                        OGS_PFCP_MODIFY_UL_ONLY|OGS_PFCP_MODIFY_REMOVE);
+                if (rv != OGS_OK)
+                    ogs_error("Cannot remove bearer[EBI=%d]", bearer->ebi);
                 return;
             }
 
@@ -930,6 +940,16 @@ void sgwc_sxa_handle_session_modification_response(
                 ogs_error("GTP transaction(S5C) has already been removed [%d]",
                         pfcp_xact->assoc_xact_id);
                 ogs_pfcp_xact_commit(pfcp_xact);
+
+                /*
+                 * The PGW has given up the bearer, so nobody else would
+                 * remove it. Both tunnels have been created.
+                 */
+                rv = sgwc_pfcp_send_bearer_modification_request(
+                        bearer, OGS_INVALID_POOL_ID, NULL,
+                        OGS_PFCP_MODIFY_REMOVE);
+                if (rv != OGS_OK)
+                    ogs_error("Cannot remove bearer[EBI=%d]", bearer->ebi);
                 return;
             }
 

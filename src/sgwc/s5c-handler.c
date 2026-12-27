@@ -896,6 +896,13 @@ void sgwc_s5c_handle_update_bearer_request(
             ogs_error("ogs_gtp_xact_update_tx() failed");
             return;
         }
+
+        /*
+         * This is the transaction of the Bearer Resource Command. Save the
+         * bearer in it like in a new one, so that the response of the MME
+         * finds the bearer even if the S5-C transaction has expired.
+         */
+        s11_xact->data = OGS_UINT_TO_POINTER(bearer->id);
     }
     s11_xact->local_teid = sgwc_ue->sgw_s11_teid;
 
@@ -1057,6 +1064,13 @@ void sgwc_s5c_handle_delete_bearer_request(
             ogs_error("ogs_gtp_xact_update_tx() failed");
             return;
         }
+
+        /*
+         * This is the transaction of the Bearer Resource Command. Save the
+         * bearer in it like in a new one, so that the response of the MME
+         * finds the bearer even if the S5-C transaction has expired.
+         */
+        s11_xact->data = OGS_UINT_TO_POINTER(bearer->id);
     }
     s11_xact->local_teid = sgwc_ue->sgw_s11_teid;
 

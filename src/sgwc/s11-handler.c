@@ -945,28 +945,15 @@ void sgwc_s11_handle_create_bearer_response(
      ********************/
     ogs_assert(s11_xact);
     s5c_xact = ogs_gtp_xact_find_by_id(s11_xact->assoc_xact_id);
-    ogs_assert(s5c_xact);
+    /* s5c_xact may be NULL; handled after the transaction is committed. */
 
-    if (s11_xact->xid & OGS_GTP_CMD_XACT_ID) {
-        /* MME received Bearer Resource Modification Request */
-        ogs_assert(s5c_xact->data);
-        bearer_id = OGS_POINTER_TO_UINT(s5c_xact->data);
-        ogs_assert(bearer_id >= OGS_MIN_POOL_ID &&
-                bearer_id <= OGS_MAX_POOL_ID);
+    ogs_assert(s11_xact->data);
+    bearer_id = OGS_POINTER_TO_UINT(s11_xact->data);
+    ogs_assert(bearer_id >= OGS_MIN_POOL_ID && bearer_id <= OGS_MAX_POOL_ID);
 
-        bearer = sgwc_bearer_find_by_id(bearer_id);
-        if (!bearer)
-            ogs_error("No Bearer ID [%d]", bearer_id);
-    } else {
-        ogs_assert(s11_xact->data);
-        bearer_id = OGS_POINTER_TO_UINT(s11_xact->data);
-        ogs_assert(bearer_id >= OGS_MIN_POOL_ID &&
-                bearer_id <= OGS_MAX_POOL_ID);
-
-        bearer = sgwc_bearer_find_by_id(bearer_id);
-        if (!bearer)
-            ogs_error("No Bearer ID [%d]", bearer_id);
-    }
+    bearer = sgwc_bearer_find_by_id(bearer_id);
+    if (!bearer)
+        ogs_error("No Bearer ID [%d]", bearer_id);
 
     if (bearer) {
         sess = sgwc_sess_find_by_id(bearer->sess_id);
@@ -982,6 +969,31 @@ void sgwc_s11_handle_create_bearer_response(
 
     rv = ogs_gtp_xact_commit(s11_xact);
     ogs_expect(rv == OGS_OK);
+
+    if (!s5c_xact) {
+        /*
+         * The S5-C transaction of the Create Bearer Request has already
+         * expired. The S11 transaction starts later, when the SGW-U has
+         * answered, so a late response of the MME is still valid here.
+         *
+         * The PGW has given up the bearer and there is nothing to relay.
+         * Nobody else would remove the bearer in the SGW, so remove it. Only
+         * the UL tunnel has been created in the SGW-U.
+         */
+        ogs_warn("S5-C transaction has already been removed");
+        if (!bearer || !sess) {
+            ogs_error("No Bearer/Session context after S5-C transaction "
+                    "expiry; nothing to clean up");
+            return;
+        }
+
+        rv = sgwc_pfcp_send_bearer_modification_request(
+                bearer, OGS_INVALID_POOL_ID, NULL,
+                OGS_PFCP_MODIFY_UL_ONLY|OGS_PFCP_MODIFY_REMOVE);
+        if (rv != OGS_OK)
+            ogs_error("Cannot remove bearer[EBI=%d]", bearer->ebi);
+        return;
+    }
 
     /*****************************************
      * Check Mandatory/Conditional IE Missing
@@ -1198,26 +1210,13 @@ void sgwc_s11_handle_update_bearer_response(
         return;
     }
 
-    if (s11_xact->xid & OGS_GTP_CMD_XACT_ID) {
-        /* MME received Bearer Resource Modification Request */
-        ogs_assert(s5c_xact->data);
-        bearer_id = OGS_POINTER_TO_UINT(s5c_xact->data);
-        ogs_assert(bearer_id >= OGS_MIN_POOL_ID &&
-                bearer_id <= OGS_MAX_POOL_ID);
+    ogs_assert(s11_xact->data);
+    bearer_id = OGS_POINTER_TO_UINT(s11_xact->data);
+    ogs_assert(bearer_id >= OGS_MIN_POOL_ID && bearer_id <= OGS_MAX_POOL_ID);
 
-        bearer = sgwc_bearer_find_by_id(bearer_id);
-        if (!bearer)
-            ogs_error("No Bearer ID [%d]", bearer_id);
-    } else {
-        ogs_assert(s11_xact->data);
-        bearer_id = OGS_POINTER_TO_UINT(s11_xact->data);
-        ogs_assert(bearer_id >= OGS_MIN_POOL_ID &&
-                bearer_id <= OGS_MAX_POOL_ID);
-
-        bearer = sgwc_bearer_find_by_id(bearer_id);
-        if (!bearer)
-            ogs_error("No Bearer ID [%d]", bearer_id);
-    }
+    bearer = sgwc_bearer_find_by_id(bearer_id);
+    if (!bearer)
+        ogs_error("No Bearer ID [%d]", bearer_id);
 
     if (bearer) {
         sess = sgwc_sess_find_by_id(bearer->sess_id);
@@ -1358,27 +1357,13 @@ void sgwc_s11_handle_delete_bearer_response(
     s5c_xact = ogs_gtp_xact_find_by_id(s11_xact->assoc_xact_id);
     /* s5c_xact may be NULL; handled after the transaction is committed. */
 
-    if (s11_xact->xid & OGS_GTP_CMD_XACT_ID) {
-        /* MME received Bearer Resource Modification Request */
-        ogs_assert(s5c_xact);
-        ogs_assert(s5c_xact->data);
-        bearer_id = OGS_POINTER_TO_UINT(s5c_xact->data);
-        ogs_assert(bearer_id >= OGS_MIN_POOL_ID &&
-                bearer_id <= OGS_MAX_POOL_ID);
+    ogs_assert(s11_xact->data);
+    bearer_id = OGS_POINTER_TO_UINT(s11_xact->data);
+    ogs_assert(bearer_id >= OGS_MIN_POOL_ID && bearer_id <= OGS_MAX_POOL_ID);
 
-        bearer = sgwc_bearer_find_by_id(bearer_id);
-        if (!bearer)
-            ogs_error("No Bearer ID [%d]", bearer_id);
-    } else {
-        ogs_assert(s11_xact->data);
-        bearer_id = OGS_POINTER_TO_UINT(s11_xact->data);
-        ogs_assert(bearer_id >= OGS_MIN_POOL_ID &&
-                bearer_id <= OGS_MAX_POOL_ID);
-
-        bearer = sgwc_bearer_find_by_id(bearer_id);
-        if (!bearer)
-            ogs_error("No Bearer ID [%d]", bearer_id);
-    }
+    bearer = sgwc_bearer_find_by_id(bearer_id);
+    if (!bearer)
+        ogs_error("No Bearer ID [%d]", bearer_id);
 
     if (bearer) {
         sess = sgwc_sess_find_by_id(bearer->sess_id);
