@@ -596,11 +596,10 @@ ogs_pkbuf_t *gmm_build_configuration_update_command(
     return ogs_nas_5gs_plain_encode(&message);
 }
 
-ogs_pkbuf_t *gmm_build_dl_nas_transport(amf_sess_t *sess,
+ogs_pkbuf_t *gmm_build_dl_nas_transport(amf_ue_t *amf_ue, uint8_t psi,
         uint8_t payload_container_type, ogs_pkbuf_t *payload_container,
         ogs_nas_5gmm_cause_t cause, uint8_t backoff_time)
 {
-    amf_ue_t *amf_ue = NULL;
     ogs_pkbuf_t *gmmbuf = NULL;
 
     ogs_nas_5gs_message_t message;
@@ -611,8 +610,6 @@ ogs_pkbuf_t *gmm_build_dl_nas_transport(amf_sess_t *sess,
     ogs_nas_5gmm_cause_t *gmm_cause = NULL;
     ogs_nas_gprs_timer_3_t *back_off_timer_value = NULL;
 
-    ogs_assert(sess);
-    amf_ue = amf_ue_find_by_id(sess->amf_ue_id);
     ogs_assert(amf_ue);
     ogs_assert(payload_container_type);
     ogs_assert(payload_container);
@@ -648,7 +645,7 @@ ogs_pkbuf_t *gmm_build_dl_nas_transport(amf_sess_t *sess,
 
     dl_nas_transport->presencemask |=
         OGS_NAS_5GS_DL_NAS_TRANSPORT_PDU_SESSION_ID_PRESENT;
-    *pdu_session_id = sess->psi;
+    *pdu_session_id = psi;
 
     if (cause) {
         dl_nas_transport->presencemask |=

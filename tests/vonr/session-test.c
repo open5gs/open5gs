@@ -1736,7 +1736,10 @@ static void test5_func(abts_case *tc, void *data)
 
     ogs_nas_5gs_mobile_identity_suci_t mobile_identity_suci;
     test_ue_t *test_ue = NULL;
-    test_sess_t *sess5 = NULL, *sess6 = NULL;
+    test_sess_t *sess5 = NULL, *sess6 = NULL, *invalid_sess = NULL;
+    uint8_t invalid_psi[] = { 0, 16, 255 };
+    ogs_nas_s_nssai_ie_t *s_nssai = NULL;
+    uint8_t allowed_sst = 0;
     test_bearer_t *qos_flow1 = NULL, *qos_flow2 = NULL;
 
     bson_t *doc = NULL;
@@ -1943,7 +1946,7 @@ static void test5_func(abts_case *tc, void *data)
     rv = testgnb_ngap_send(ngap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
-    /* Receive 5GMM Status */
+    /* Receive the PDU session establishment request back */
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
@@ -1951,8 +1954,131 @@ static void test5_func(abts_case *tc, void *data)
             NGAP_ProcedureCode_id_DownlinkNASTransport,
             test_ue->ngap_procedure_code);
     ABTS_INT_EQUAL(tc,
-            OGS_NAS_5GS_5GMM_STATUS,
+            OGS_NAS_5GS_DL_NAS_TRANSPORT,
             test_ue->gmm_message_type);
+    ABTS_INT_EQUAL(tc,
+            OGS_5GMM_CAUSE_DNN_NOT_SUPPORTED_OR_NOT_SUBSCRIBED_IN_THE_SLICE,
+            test_ue->dl_nas_transport_cause);
+    ABTS_INT_EQUAL(tc, sess6->psi, test_ue->dl_nas_transport_psi);
+    ABTS_INT_EQUAL(tc,
+            OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST,
+            test_ue->gsm_message_type);
+
+    /* Send PDU session establishment request with a slice not allowed */
+    invalid_sess = test_sess_add_by_dnn_and_psi(test_ue, "internet", 7);
+    ogs_assert(invalid_sess);
+
+    invalid_sess->ul_nas_transport_param.request_type =
+        OGS_NAS_5GS_REQUEST_TYPE_INITIAL;
+    invalid_sess->ul_nas_transport_param.dnn = 1;
+    invalid_sess->ul_nas_transport_param.s_nssai = 1;
+
+    invalid_sess->pdu_session_establishment_param.ssc_mode = 1;
+    invalid_sess->pdu_session_establishment_param.epco = 1;
+
+    s_nssai = &test_ue->allowed_nssai.s_nssai[
+        test_ue->allowed_nssai.num_of_s_nssai-1];
+    allowed_sst = s_nssai->sst;
+    s_nssai->sst = allowed_sst + 1;
+
+    gsmbuf = testgsm_build_pdu_session_establishment_request(invalid_sess);
+    ABTS_PTR_NOTNULL(tc, gsmbuf);
+    gmmbuf = testgmm_build_ul_nas_transport(invalid_sess,
+            OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, gsmbuf);
+    ABTS_PTR_NOTNULL(tc, gmmbuf);
+    sendbuf = testngap_build_uplink_nas_transport(test_ue, gmmbuf);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testgnb_ngap_send(ngap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /* Receive the PDU session establishment request back */
+    recvbuf = testgnb_ngap_read(ngap);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            NGAP_ProcedureCode_id_DownlinkNASTransport,
+            test_ue->ngap_procedure_code);
+    ABTS_INT_EQUAL(tc,
+            OGS_NAS_5GS_DL_NAS_TRANSPORT,
+            test_ue->gmm_message_type);
+    ABTS_INT_EQUAL(tc,
+            OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
+            test_ue->dl_nas_transport_cause);
+    ABTS_INT_EQUAL(tc, invalid_sess->psi, test_ue->dl_nas_transport_psi);
+    ABTS_INT_EQUAL(tc,
+            OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST,
+            test_ue->gsm_message_type);
+
+    s_nssai->sst = allowed_sst;
+
+    /* Send PDU session establishment request with ID 0 and reserved IDs */
+    for (i = 0; i < OGS_ARRAY_SIZE(invalid_psi); i++) {
+        invalid_sess->psi = invalid_psi[i];
+
+        gsmbuf = testgsm_build_pdu_session_establishment_request(invalid_sess);
+        ABTS_PTR_NOTNULL(tc, gsmbuf);
+        gmmbuf = testgmm_build_ul_nas_transport(invalid_sess,
+                OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, gsmbuf);
+        ABTS_PTR_NOTNULL(tc, gmmbuf);
+        sendbuf = testngap_build_uplink_nas_transport(test_ue, gmmbuf);
+        ABTS_PTR_NOTNULL(tc, sendbuf);
+        rv = testgnb_ngap_send(ngap, sendbuf);
+        ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+        /* Receive the PDU session establishment request back */
+        recvbuf = testgnb_ngap_read(ngap);
+        ABTS_PTR_NOTNULL(tc, recvbuf);
+        testngap_recv(test_ue, recvbuf);
+        ABTS_INT_EQUAL(tc,
+                NGAP_ProcedureCode_id_DownlinkNASTransport,
+                test_ue->ngap_procedure_code);
+        ABTS_INT_EQUAL(tc,
+                OGS_NAS_5GS_DL_NAS_TRANSPORT,
+                test_ue->gmm_message_type);
+        ABTS_INT_EQUAL(tc,
+                OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
+                test_ue->dl_nas_transport_cause);
+        ABTS_INT_EQUAL(tc, invalid_sess->psi, test_ue->dl_nas_transport_psi);
+        ABTS_INT_EQUAL(tc,
+                OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST,
+                test_ue->gsm_message_type);
+    }
+
+    /* Send PDU session release request without a session in the AMF */
+    sess6->ul_nas_transport_param.request_type = 0;
+    sess6->ul_nas_transport_param.dnn = 0;
+    sess6->ul_nas_transport_param.s_nssai = 0;
+
+    sess6->pdu_session_establishment_param.ssc_mode = 0;
+    sess6->pdu_session_establishment_param.epco = 0;
+
+    gsmbuf = testgsm_build_pdu_session_release_request(sess6);
+    ABTS_PTR_NOTNULL(tc, gsmbuf);
+    gmmbuf = testgmm_build_ul_nas_transport(sess6,
+            OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, gsmbuf);
+    ABTS_PTR_NOTNULL(tc, gmmbuf);
+    sendbuf = testngap_build_uplink_nas_transport(test_ue, gmmbuf);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testgnb_ngap_send(ngap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /* Receive the PDU session release request back */
+    recvbuf = testgnb_ngap_read(ngap);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            NGAP_ProcedureCode_id_DownlinkNASTransport,
+            test_ue->ngap_procedure_code);
+    ABTS_INT_EQUAL(tc,
+            OGS_NAS_5GS_DL_NAS_TRANSPORT,
+            test_ue->gmm_message_type);
+    ABTS_INT_EQUAL(tc,
+            OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED,
+            test_ue->dl_nas_transport_cause);
+    ABTS_INT_EQUAL(tc, sess6->psi, test_ue->dl_nas_transport_psi);
+    ABTS_INT_EQUAL(tc,
+            OGS_NAS_5GS_PDU_SESSION_RELEASE_REQUEST,
+            test_ue->gsm_message_type);
 
     /* Waiting for deleting PDU session */
     ogs_msleep(100);
@@ -2219,7 +2345,7 @@ static void test6_func(abts_case *tc, void *data)
     rv = testgnb_ngap_send(ngap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
 
-    /* Receive 5GMM Status */
+    /* Receive the PDU session establishment request back */
     recvbuf = testgnb_ngap_read(ngap);
     ABTS_PTR_NOTNULL(tc, recvbuf);
     testngap_recv(test_ue, recvbuf);
@@ -2227,8 +2353,15 @@ static void test6_func(abts_case *tc, void *data)
             NGAP_ProcedureCode_id_DownlinkNASTransport,
             test_ue->ngap_procedure_code);
     ABTS_INT_EQUAL(tc,
-            OGS_NAS_5GS_5GMM_STATUS,
+            OGS_NAS_5GS_DL_NAS_TRANSPORT,
             test_ue->gmm_message_type);
+    ABTS_INT_EQUAL(tc,
+            OGS_5GMM_CAUSE_DNN_NOT_SUPPORTED_OR_NOT_SUBSCRIBED_IN_THE_SLICE,
+            test_ue->dl_nas_transport_cause);
+    ABTS_INT_EQUAL(tc, sess6->psi, test_ue->dl_nas_transport_psi);
+    ABTS_INT_EQUAL(tc,
+            OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST,
+            test_ue->gsm_message_type);
 
     /* Remove All Test Session */
     test_sess_remove(sess6);

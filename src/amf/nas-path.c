@@ -754,7 +754,7 @@ int nas_send_pdu_session_setup_request(amf_sess_t *sess,
     }
 
     if (n1smbuf) {
-        gmmbuf = gmm_build_dl_nas_transport(sess,
+        gmmbuf = gmm_build_dl_nas_transport(amf_ue, sess->psi,
                 OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, n1smbuf, 0, 0);
         if (!gmmbuf) {
             /* The builder consumed N1, but N2 has not been handed to NGAP. */
@@ -820,7 +820,7 @@ int nas_send_pdu_session_modification_command(amf_sess_t *sess,
     }
 
     if (n1smbuf) {
-        gmmbuf = gmm_build_dl_nas_transport(sess,
+        gmmbuf = gmm_build_dl_nas_transport(amf_ue, sess->psi,
                 OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, n1smbuf, 0, 0);
         if (!gmmbuf) {
             /* The builder consumed N1, but N2 has not been handed to NGAP. */
@@ -900,7 +900,7 @@ int nas_send_pdu_session_release_command(amf_sess_t *sess,
     }
 
     if (n1smbuf) {
-        gmmbuf = gmm_build_dl_nas_transport(sess,
+        gmmbuf = gmm_build_dl_nas_transport(amf_ue, sess->psi,
                 OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, n1smbuf, 0, 0);
         if (!gmmbuf) {
             if (n2smbuf) ogs_pkbuf_free(n2smbuf);
@@ -1088,37 +1088,24 @@ int nas_5gs_send_gmm_reject_from_sbi(amf_ue_t *amf_ue, int status)
     return rv;
 }
 
-int nas_5gs_send_dl_nas_transport(ran_ue_t *ran_ue, amf_sess_t *sess,
+/* The builder frees payload_container, also when it fails. */
+int nas_5gs_send_dl_nas_transport(
+        ran_ue_t *ran_ue, amf_ue_t *amf_ue, uint8_t psi,
         uint8_t payload_container_type, ogs_pkbuf_t *payload_container,
         ogs_nas_5gmm_cause_t cause, uint8_t backoff_time)
 {
     int rv;
 
     ogs_pkbuf_t *gmmbuf = NULL;
-    amf_ue_t *amf_ue = NULL;
 
-    if (!sess) {
-        ogs_error("Session has already been removed");
-        return OGS_NOTFOUND;
-    }
-
-    amf_ue = amf_ue_find_by_id(sess->amf_ue_id);
-    if (!amf_ue) {
-        ogs_error("UE(amf-ue) context has already been removed");
-        return OGS_NOTFOUND;
-    }
-
-    if (!ran_ue) {
-        ogs_error("[%s] NG context has already been removed", amf_ue->supi);
-        return OGS_NOTFOUND;
-    }
-
+    ogs_assert(ran_ue);
+    ogs_assert(amf_ue);
     ogs_assert(payload_container_type);
     ogs_assert(payload_container);
 
     ogs_warn("[%s] DL NAS transport", amf_ue->suci);
 
-    gmmbuf = gmm_build_dl_nas_transport(sess,
+    gmmbuf = gmm_build_dl_nas_transport(amf_ue, psi,
             payload_container_type, payload_container, cause, backoff_time);
     if (!gmmbuf) {
         ogs_error("gmm_build_dl_nas_transport() failed");
@@ -1171,7 +1158,8 @@ int nas_5gs_send_gsm_reject(ran_ue_t *ran_ue, amf_sess_t *sess,
     ogs_assert(payload_container);
 
     rv = nas_5gs_send_dl_nas_transport(
-            ran_ue, sess, payload_container_type, payload_container, 0, 0);
+            ran_ue, amf_ue, sess->psi,
+            payload_container_type, payload_container, 0, 0);
     ogs_expect(rv == OGS_OK);
 
     return rv;
@@ -1215,7 +1203,7 @@ int nas_5gs_send_back_gsm_message(
     }
 
     rv = nas_5gs_send_dl_nas_transport(
-            ran_ue, sess, sess->payload_container_type, pbuf,
+            ran_ue, amf_ue, sess->psi, sess->payload_container_type, pbuf,
             cause, backoff_time);
     ogs_expect(rv == OGS_OK);
 

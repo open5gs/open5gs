@@ -1284,6 +1284,40 @@ ogs_nas_5gmm_cause_t gmm_handle_security_mode_complete(amf_ue_t *amf_ue,
     return OGS_5GMM_CAUSE_REQUEST_ACCEPTED;
 }
 
+/*
+ * Return the N1 SM message that the UE has just sent, because the AMF does
+ * not accept it. The 5GSM layer of the UE then learns of the refusal.
+ *
+ * TS 24.501 7.3.2 c): cause #90 for a reserved PDU session ID and for an ID
+ * without a session. The clause does not name an initial request with the
+ * unassigned ID 0. The AMF answers it in the same way.
+ *
+ * TS 24.501 5.4.5.3.1 e): cause #91 if the DNN is the reason, otherwise #90.
+ */
+static void send_back_received_gsm_message(
+        ran_ue_t *ran_ue, amf_ue_t *amf_ue, uint8_t psi,
+        ogs_nas_payload_container_t *payload_container,
+        ogs_nas_5gmm_cause_t cause)
+{
+    int rv;
+    ogs_pkbuf_t *gsmbuf = NULL;
+
+    gsmbuf = ogs_pkbuf_alloc(NULL, payload_container->length);
+    if (!gsmbuf) {
+        ogs_error("[%s:%d] ogs_pkbuf_alloc() failed [%d]",
+                amf_ue->supi, psi, payload_container->length);
+        return;
+    }
+    ogs_pkbuf_put_data(gsmbuf,
+            payload_container->buffer, payload_container->length);
+
+    rv = nas_5gs_send_dl_nas_transport(ran_ue, amf_ue, psi,
+            OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, gsmbuf, cause, 0);
+    if (rv != OGS_OK)
+        ogs_error("[%s:%d] nas_5gs_send_dl_nas_transport() failed [%d]",
+                amf_ue->supi, psi, rv);
+}
+
 int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
         ogs_nas_5gs_ul_nas_transport_t *ul_nas_transport)
 {
@@ -1347,16 +1381,6 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
     }
 
     pdu_session_id = &ul_nas_transport->pdu_session_id;
-    if (*pdu_session_id == OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED) {
-        ogs_error("[%s] PDU session identity is unassigned",
-                amf_ue->supi);
-        r = nas_5gs_send_gmm_status(
-                amf_ue, OGS_5GMM_CAUSE_INVALID_MANDATORY_INFORMATION);
-        ogs_expect(r == OGS_OK);
-        ogs_assert(r != OGS_ERROR);
-        return OGS_ERROR;
-    }
-
     request_type = &ul_nas_transport->request_type;
 
     switch (payload_container_type->value) {
@@ -1368,6 +1392,21 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
                     amf_ue, OGS_5GMM_CAUSE_INVALID_MANDATORY_INFORMATION);
             ogs_expect(r == OGS_OK);
             ogs_assert(r != OGS_ERROR);
+            return OGS_ERROR;
+        }
+
+        /*
+         * A UE can use only 1 to 15. PDU session status and the other
+         * session lists in NAS have no bit for a higher ID, so the AMF
+         * would release such a session at the next Service request.
+         */
+        if (*pdu_session_id == OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED ||
+            *pdu_session_id > OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX) {
+            ogs_warn("[%s] Invalid PDU session identity [%d]",
+                    amf_ue->supi, *pdu_session_id);
+            send_back_received_gsm_message(
+                    ran_ue, amf_ue, *pdu_session_id, payload_container,
+                    OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED);
             return OGS_ERROR;
         }
 
@@ -1396,12 +1435,11 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
         } else {
             sess = amf_sess_find_by_psi(amf_ue, *pdu_session_id);
             if (!sess) {
-                ogs_error("[%s] No Session Context [%d]",
-                    amf_ue->supi, gsm_header->message_type);
-                r = nas_5gs_send_gmm_status(amf_ue,
-                    OGS_5GMM_CAUSE_INSUFFICIENT_USER_PLANE_RESOURCES_FOR_THE_PDU_SESSION);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                ogs_warn("[%s:%d] No Session Context [%d]",
+                    amf_ue->supi, *pdu_session_id, gsm_header->message_type);
+                send_back_received_gsm_message(
+                        ran_ue, amf_ue, *pdu_session_id, payload_container,
+                        OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED);
                 return OGS_ERROR;
             }
         }
@@ -1436,6 +1474,8 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
                 OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST) {
 
             int i, j, k;
+            ogs_nas_5gmm_cause_t cause =
+                OGS_5GMM_CAUSE_PAYLOAD_WAS_NOT_FORWARDED;
 
             nas_s_nssai = &ul_nas_transport->s_nssai;
             ogs_assert(nas_s_nssai);
@@ -1480,6 +1520,9 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
                             amf_ue->allowed_nssai.s_nssai[j].sst &&
                         amf_ue->slice[i].s_nssai.sd.v ==
                             amf_ue->allowed_nssai.s_nssai[j].sd.v) {
+
+                        /* The slice is allowed. Only the DNN can fail now. */
+                        cause = OGS_5GMM_CAUSE_DNN_NOT_SUPPORTED_OR_NOT_SUBSCRIBED_IN_THE_SLICE;
 
                         if (ul_nas_transport->presencemask &
                                 OGS_NAS_5GS_UL_NAS_TRANSPORT_DNN_PRESENT) {
@@ -1533,10 +1576,9 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
             if (!selected_slice || !sess->dnn) {
                 ogs_warn("[%s] Ue requested DNN \"%s\" Not Supported OR "
                             "Not Subscribed in the Slice", amf_ue->supi, dnn->value);
-                r = nas_5gs_send_gmm_status(amf_ue,
-                        OGS_5GMM_CAUSE_DNN_NOT_SUPPORTED_OR_NOT_SUBSCRIBED_IN_THE_SLICE);
-                ogs_expect(r == OGS_OK);
-                ogs_assert(r != OGS_ERROR);
+                send_back_received_gsm_message(
+                        ran_ue, amf_ue, *pdu_session_id, payload_container,
+                        cause);
 
                 /*
                  * If this function created the session context,

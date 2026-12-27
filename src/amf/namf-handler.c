@@ -183,7 +183,7 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
         }
 
         if (n1buf) {
-            gmmbuf = gmm_build_dl_nas_transport(sess,
+            gmmbuf = gmm_build_dl_nas_transport(amf_ue, sess->psi,
                     OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, n1buf, 0, 0);
             if (!gmmbuf) {
                 /* The NAS builder consumed n1buf. The N2 copy is still ours. */

@@ -56,7 +56,7 @@ typedef struct gmm_configuration_update_command_param_s {
 ogs_pkbuf_t *gmm_build_configuration_update_command(
         amf_ue_t *amf_ue, gmm_configuration_update_command_param_t *param);
 
-ogs_pkbuf_t *gmm_build_dl_nas_transport(amf_sess_t *sess,
+ogs_pkbuf_t *gmm_build_dl_nas_transport(amf_ue_t *amf_ue, uint8_t psi,
         uint8_t payload_container_type, ogs_pkbuf_t *payload,
         ogs_nas_5gmm_cause_t cause, uint8_t backoff_time);
 

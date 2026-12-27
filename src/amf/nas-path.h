@@ -70,7 +70,8 @@ int nas_5gs_send_gmm_reject(
         ran_ue_t *ran_ue, amf_ue_t *amf_ue, ogs_nas_5gmm_cause_t gmm_cause);
 int nas_5gs_send_gmm_reject_from_sbi(amf_ue_t *amf_ue, int status);
 
-int nas_5gs_send_dl_nas_transport(ran_ue_t *ran_ue, amf_sess_t *sess,
+int nas_5gs_send_dl_nas_transport(
+        ran_ue_t *ran_ue, amf_ue_t *amf_ue, uint8_t psi,
         uint8_t payload_container_type, ogs_pkbuf_t *payload_container,
         ogs_nas_5gmm_cause_t cause, uint8_t backoff_time);
 

@@ -207,8 +207,30 @@ void testgmm_handle_dl_nas_transport(test_ue_t *test_ue,
         ogs_nas_5gs_dl_nas_transport_t *dl_nas_transport)
 {
     test_sess_t *sess = NULL;
+    ogs_nas_5gsm_header_t *gsm_header = NULL;
+
     ogs_assert(test_ue);
     ogs_assert(dl_nas_transport);
+
+    ogs_assert(dl_nas_transport->presencemask &
+            OGS_NAS_5GS_DL_NAS_TRANSPORT_PDU_SESSION_ID_PRESENT);
+    test_ue->dl_nas_transport_psi = dl_nas_transport->pdu_session_id;
+
+    test_ue->dl_nas_transport_cause = 0;
+    if (dl_nas_transport->presencemask &
+            OGS_NAS_5GS_DL_NAS_TRANSPORT_5GMM_CAUSE_PRESENT) {
+        /* The payload is the message of the UE that was not forwarded. */
+        test_ue->dl_nas_transport_cause = dl_nas_transport->gmm_cause;
+        ogs_assert(dl_nas_transport->payload_container_type.value ==
+                OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION);
+        ogs_assert(dl_nas_transport->payload_container.length >=
+                sizeof(*gsm_header));
+        gsm_header = dl_nas_transport->payload_container.buffer;
+        ogs_assert(gsm_header->pdu_session_identity ==
+                dl_nas_transport->pdu_session_id);
+        test_ue->gsm_message_type = gsm_header->message_type;
+        return;
+    }
 
     sess = test_sess_find_by_psi(test_ue, dl_nas_transport->pdu_session_id);
     ogs_assert(sess);
