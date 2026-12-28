@@ -104,9 +104,11 @@ testunit_upf_exe = executable('upf-unit',
 
 test('upf-unit', testunit_upf_exe, is_parallel : false, suite: 'unit')
 
-# SMF UE identity tests link libsmf alone.
+# SMF UE identity and session context tests link libsmf alone.
 testunit_smf_exe = executable('smf-unit',
-    sources : files('smf-abts-main.c', 'smf-identity-test.c'),
+    sources : files('smf-abts-main.c',
+                    'smf-identity-test.c',
+                    'smf-context-test.c'),
     c_args : testunit_core_cc_flags,
     include_directories : [srcinc, include_directories('../../src/smf')],
     dependencies : [libsmf_dep])

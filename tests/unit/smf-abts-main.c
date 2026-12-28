@@ -23,11 +23,13 @@
 extern int __smf_log_domain;
 
 abts_suite *test_smf_identity(abts_suite *suite);
+abts_suite *test_smf_context(abts_suite *suite);
 
 const struct testlist {
     abts_suite *(*func)(abts_suite *suite);
 } alltests[] = {
     {test_smf_identity},
+    {test_smf_context},
     {NULL},
 };
 

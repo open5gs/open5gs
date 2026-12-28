@@ -1871,6 +1871,17 @@ smf_sess_t *smf_sess_add_by_gtp1_message(ogs_gtp1_message_t *message)
     }
 
     sess = smf_sess_add_by_apn(smf_ue, apn, req->rat_type.u8);
+    if (!sess) {
+        ogs_error("smf_sess_add_by_apn() failed [APN:%s]", apn);
+        /*
+         * No session is left in the pool. Do not keep a UE without a session,
+         * because a UE is only removed together with its last session.
+         * A UE with other sessions stays as it is.
+         */
+        if (ogs_list_empty(&smf_ue->sess_list))
+            smf_ue_remove(smf_ue);
+        return NULL;
+    }
     sess->gtp.version = 1;
     smf_metrics_inst_global_inc(SMF_METR_GLOB_GAUGE_GTP1_PDPCTXS_ACTIVE);
     return sess;
@@ -1955,6 +1966,17 @@ smf_sess_t *smf_sess_add_by_gtp2_message(ogs_gtp2_message_t *message)
     }
 
     sess = smf_sess_add_by_apn(smf_ue, apn, req->rat_type.u8);
+    if (!sess) {
+        ogs_error("smf_sess_add_by_apn() failed [APN:%s]", apn);
+        /*
+         * No session is left in the pool. Do not keep a UE without a session,
+         * because a UE is only removed together with its last session.
+         * A UE with other sessions stays as it is.
+         */
+        if (ogs_list_empty(&smf_ue->sess_list))
+            smf_ue_remove(smf_ue);
+        return NULL;
+    }
     sess->gtp.version = 2;
     smf_metrics_inst_global_inc(SMF_METR_GLOB_GAUGE_GTP2_SESSIONS_ACTIVE);
     return sess;
