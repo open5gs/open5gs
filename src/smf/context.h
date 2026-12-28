@@ -702,6 +702,16 @@ typedef struct smf_sess_s {
     ogs_list_t      bearer_list;
 
     ogs_list_t      pdr_to_modify_list;
+
+    /*
+     * Use this list only until the current event is handled. Another request
+     * can replace it before the response arrives, and it is not updated when
+     * a QoS flow is removed. The 5GC response handler builds it again from
+     * the QFIs in the PFCP transaction.
+     *
+     * In Home-Routed Roaming, the H-SMF still reads this list when the V-SMF
+     * answers the creation of a QoS flow, so it may be wrong there.
+     */
     ogs_list_t      qos_flow_to_modify_list;
 
     ogs_gtp_node_t  *gnode;

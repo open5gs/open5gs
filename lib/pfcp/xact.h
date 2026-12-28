@@ -132,6 +132,9 @@ typedef struct ogs_pfcp_xact_s {
 
     ogs_list_t      pdr_to_create_list;
     ogs_list_t      bearer_to_modify_list;
+
+    /* The QoS flows that the SMF modifies in 5GC. Bit N is QFI N (0..63). */
+    uint64_t        qfi_bitmap;
 } ogs_pfcp_xact_t;
 
 int ogs_pfcp_xact_init(void);

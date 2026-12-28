@@ -266,6 +266,25 @@ uint8_t smf_5gc_n4_handle_session_establishment_response(
     return OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
 }
 
+/*
+ * Build the list again from the QFIs of the request.
+ * A QoS flow that has been removed since then is left out.
+ */
+static void restore_qos_flow_to_modify_list(
+        smf_sess_t *sess, uint64_t qfi_bitmap)
+{
+    smf_bearer_t *qos_flow = NULL;
+
+    ogs_assert(sess);
+
+    ogs_list_init(&sess->qos_flow_to_modify_list);
+    ogs_list_for_each(&sess->bearer_list, qos_flow) {
+        if (qfi_bitmap & ((uint64_t)1 << qos_flow->qfi))
+            ogs_list_add(&sess->qos_flow_to_modify_list,
+                            &qos_flow->to_modify_node);
+    }
+}
+
 void smf_5gc_n4_handle_session_modification_response(
         smf_sess_t *sess, ogs_pfcp_xact_t *xact,
         ogs_pfcp_session_modification_response_t *rsp)
@@ -275,6 +294,7 @@ void smf_5gc_n4_handle_session_modification_response(
     ogs_pfcp_pdr_t *pdr = NULL;
     ogs_pfcp_far_t *far = NULL;
     uint64_t flags = 0;
+    uint64_t qfi_bitmap = 0;
     int trigger = 0;
     ogs_sbi_stream_t *stream = NULL;
     smf_bearer_t *qos_flow = NULL;
@@ -288,6 +308,7 @@ void smf_5gc_n4_handle_session_modification_response(
 
     flags = xact->modify_flags;
     ogs_assert(flags);
+    qfi_bitmap = xact->qfi_bitmap;
     trigger = xact->delete_trigger;
 
     /* The delayed indirect tunnel REMOVE, if this is it, is done */
@@ -421,6 +442,27 @@ void smf_5gc_n4_handle_session_modification_response(
             smf_sbi_send_sm_context_update_error_log(
                     stream, status, "No UP F_TEID", NULL);
         return;
+    }
+
+    if (qfi_bitmap) {
+        restore_qos_flow_to_modify_list(sess, qfi_bitmap);
+
+        /*
+         * For example, two requests removed the same QoS flow. There is
+         * nothing to tell the UE and gNB, and the messages cannot be built
+         * without a QoS flow.
+         */
+        if (ogs_list_count(&sess->qos_flow_to_modify_list) == 0) {
+            ogs_error("[Session:%d PSI:%d] QoS flows have already been removed "
+                    "[QFI bitmap:0x%llx flags:0x%llx]",
+                    sess->id, sess->psi,
+                    (long long)qfi_bitmap, (long long)flags);
+            if (stream)
+                smf_sbi_send_sm_context_update_error_log(
+                        stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
+                        "QoS flows have already been removed", NULL);
+            return;
+        }
     }
 
     if (flags & OGS_PFCP_MODIFY_HOME_ROUTED_ROAMING) {

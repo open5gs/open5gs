@@ -715,6 +715,7 @@ int smf_5gc_pfcp_send_qos_flow_list_modification_request(
 {
     int rv;
     ogs_pfcp_xact_t *xact = NULL;
+    smf_bearer_t *qos_flow = NULL;
 
     ogs_assert(sess);
 
@@ -733,6 +734,17 @@ int smf_5gc_pfcp_send_qos_flow_list_modification_request(
 
     xact->local_seid = sess->smf_n4_seid;
     xact->modify_flags = flags | OGS_PFCP_MODIFY_SESSION;
+
+    /*
+     * The response must handle the QoS flows of this request, even if another
+     * request has replaced the list by then. The response to an activation
+     * does not need them.
+     */
+    if ((flags & OGS_PFCP_MODIFY_ACTIVATE) == 0) {
+        ogs_list_for_each_entry(
+                &sess->qos_flow_to_modify_list, qos_flow, to_modify_node)
+            xact->qfi_bitmap |= (uint64_t)1 << qos_flow->qfi;
+    }
 
     rv = smf_pfcp_send_modify_list(
             sess, smf_n4_build_qos_flow_to_modify_list, xact, duration);
