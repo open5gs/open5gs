@@ -1231,7 +1231,13 @@ bool smf_s5c_handle_delete_bearer_response(
         return true;
     }
 
-    if (rsp->linked_eps_bearer_id.presence) {
+    /*
+     * Do not decide this by the Linked EPS Bearer ID of the response. The MME
+     * leaves it out if it rejects the request, e.g. if it cannot page the UE.
+     * Only the default bearer would be removed, and the session would remain
+     * without it.
+     */
+    if (bearer == smf_default_bearer_in_sess(sess)) {
         /*
          * 1. SMF sends Delete Bearer Request(DEFAULT BEARER) to SGW/MME.
          * 2. MME sends Delete Bearer Response to SGW/SMF.
