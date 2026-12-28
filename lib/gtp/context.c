@@ -72,6 +72,28 @@ static int ogs_gtp_context_validation(const char *local)
     return OGS_OK;
 }
 
+/* Returns OGS_GTPU_INTERFACE_ANY if the NF does not have the interface */
+static ogs_gtpu_interface_e gtpu_interface_from_string(
+        const char *local, const char *interface)
+{
+    ogs_assert(local);
+    ogs_assert(interface);
+
+    if (!strcmp(local, "upf")) {
+        if (!ogs_strcasecmp(interface, "n3"))
+            return OGS_GTPU_INTERFACE_N3_S1U;
+        if (!ogs_strcasecmp(interface, "n9"))
+            return OGS_GTPU_INTERFACE_N9_S5U;
+    } else if (!strcmp(local, "sgwu")) {
+        if (!ogs_strcasecmp(interface, "s1u"))
+            return OGS_GTPU_INTERFACE_N3_S1U;
+        if (!ogs_strcasecmp(interface, "s5u"))
+            return OGS_GTPU_INTERFACE_N9_S5U;
+    }
+
+    return OGS_GTPU_INTERFACE_ANY;
+}
+
 int ogs_gtp_context_parse_config(const char *local, const char *remote)
 {
     int rv;
@@ -314,8 +336,9 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                 ogs_sockaddr_t *adv_addr6 = NULL;
                                 const char *teid_range_indication = NULL;
                                 const char *teid_range = NULL;
-                                const char *network_instance = NULL;
-                                const char *source_interface = NULL;
+                                const char *dnn = NULL;
+                                ogs_gtpu_interface_e interface =
+                                    OGS_GTPU_INTERFACE_ANY;
 
                                 ogs_sockopt_t option;
                                 bool is_option = false;
@@ -474,10 +497,28 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                             return OGS_ERROR;
                                         }
                                     } else if (!strcmp(server_key,
-                                                "network_instance")) {
-                                        network_instance =
+                                                "interface")) {
+                                        const char *v =
                                             ogs_yaml_iter_value(&server_iter);
-                                        if (!network_instance) {
+                                        if (!v) {
+                                            ogs_error("Cannot read "
+                                                    "gtpu.server.interface");
+                                            return OGS_ERROR;
+                                        }
+                                        interface =
+                                            gtpu_interface_from_string(
+                                                    local, v);
+                                        if (interface ==
+                                                OGS_GTPU_INTERFACE_ANY) {
+                                            ogs_error("Invalid gtpu.server."
+                                                    "interface `%s` in %s",
+                                                    v, local);
+                                            return OGS_ERROR;
+                                        }
+                                    } else if (!strcmp(server_key, "apn") ||
+                                                !strcmp(server_key, "dnn")) {
+                                        dnn = ogs_yaml_iter_value(&server_iter);
+                                        if (!dnn) {
                                             ogs_error("Cannot read "
                                                     "gtpu.server.%s",
                                                     server_key);
@@ -485,14 +526,24 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                         }
                                     } else if (!strcmp(server_key,
                                                 "source_interface")) {
-                                        source_interface =
-                                            ogs_yaml_iter_value(&server_iter);
-                                        if (!source_interface) {
-                                            ogs_error("Cannot read "
-                                                    "gtpu.server.%s",
-                                                    server_key);
-                                            return OGS_ERROR;
-                                        }
+                                        /*
+                                         * A home UPF receives both N3 and N9
+                                         * with Source Interface Access(0).
+                                         * The number cannot be converted to
+                                         * an interface, so do not guess.
+                                         */
+                                        ogs_error("gtpu.server."
+                                                "source_interface is not "
+                                                "supported. Use `interface` "
+                                                "(UPF: n3 or n9, "
+                                                "SGW-U: s1u or s5u)");
+                                        return OGS_ERROR;
+                                    } else if (!strcmp(server_key,
+                                                "network_instance")) {
+                                        ogs_error("gtpu.server."
+                                                "network_instance is not "
+                                                "supported. Use `dnn`");
+                                        return OGS_ERROR;
                                     } else
                                         ogs_warn("unknown key `%s`",
                                                 server_key);
@@ -559,6 +610,25 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                 rv = ogs_filteraddrinfo(&adv_addr6, AF_INET6);
                                 ogs_assert(rv == OGS_OK);
 
+                                /*
+                                 * A name in `advertise` can have both an IPv4
+                                 * and an IPv6 address. Without a local address
+                                 * of the same family, there is no socket to
+                                 * send and receive GTP-U.
+                                 */
+                                if (adv_addr && !ogs_list_first(&list)) {
+                                    ogs_warn("Ignore IPv4 in gtpu.server."
+                                            "advertise: no local IPv4 address");
+                                    ogs_freeaddrinfo(adv_addr);
+                                    adv_addr = NULL;
+                                }
+                                if (adv_addr6 && !ogs_list_first(&list6)) {
+                                    ogs_warn("Ignore IPv6 in gtpu.server."
+                                            "advertise: no local IPv6 address");
+                                    ogs_freeaddrinfo(adv_addr6);
+                                    adv_addr6 = NULL;
+                                }
+
                                 if (adv_addr || adv_addr6) {
                                     rv = ogs_sockaddr_to_ip(
                                             adv_addr, adv_addr6,
@@ -597,6 +667,7 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                 node6 = ogs_list_first(&list6);
                                 if (node || node6) {
                                     ogs_user_plane_ip_resource_info_t info;
+                                    ogs_gtpu_resource_t *resource = NULL;
 
                                     memset(&info, 0, sizeof(info));
                                     ogs_sockaddr_to_user_plane_ip_resource_info(
@@ -613,20 +684,16 @@ int ogs_gtp_context_parse_config(const char *local, const char *remote)
                                             info.teid_range = atoi(teid_range);
                                         }
                                     }
-                                    if (network_instance) {
-                                        info.assoni = 1;
-                                        ogs_cpystrn(info.network_instance,
-                                            network_instance,
-                                            OGS_MAX_APN_LEN+1);
-                                    }
-                                    if (source_interface) {
-                                        info.assosi = 1;
-                                        info.source_interface =
-                                            atoi(source_interface);
-                                    }
 
-                                    ogs_gtpu_resource_add(
+                                    resource = ogs_gtpu_resource_add(
                                         &self.gtpu_resource_list, &info);
+                                    ogs_assert(resource);
+                                    resource->interface = interface;
+                                    if (dnn)
+                                        ogs_cpystrn(resource->dnn, dnn,
+                                                sizeof(resource->dnn));
+                                    resource->node = node;
+                                    resource->node6 = node6;
                                 }
 
                                 ogs_list_for_each_safe(&list, next_iter, iter)
@@ -883,6 +950,7 @@ ogs_gtpu_resource_t *ogs_gtpu_resource_add(ogs_list_t *list,
 
     ogs_pool_alloc(&ogs_gtpu_resource_pool, &resource);
     ogs_assert(resource);
+    memset(resource, 0, sizeof(*resource));
 
     memcpy(&resource->info, info, sizeof(*info));
 

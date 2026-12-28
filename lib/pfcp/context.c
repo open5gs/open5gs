@@ -1335,40 +1335,105 @@ bool ogs_pfcp_node_id_compare(
     }
 }
 
+/*
+ * An entry without `interface` or `dnn` matches all interfaces or DNNs, but
+ * an entry with the same value is preferred. `interface` is compared first.
+ * If two entries are equally good, the first one in the file is used.
+ *
+ * 'dnn' is NULL if it was not received, since Network Instance is optional.
+ * The SMF does not send it for the tunnel to itself. An address for a specific
+ * DNN is the last choice then, even if its `interface` is the same. It is not
+ * excluded, because all entries may have `dnn`.
+ */
+static ogs_gtpu_resource_t *find_gtpu_resource_by_interface(ogs_list_t *list,
+        const char *dnn, ogs_gtpu_interface_e interface, bool ipv4, bool ipv6)
+{
+    ogs_gtpu_resource_t *resource = NULL, *best = NULL;
+    int score, best_score = -1;
+
+    ogs_assert(list);
+
+    ogs_list_for_each(list, resource) {
+        /* IPv4 and IPv6 addresses can be in different entries */
+        if (!(ipv4 && resource->info.v4) && !(ipv6 && resource->info.v6))
+            continue;
+
+        score = 0;
+
+        if (resource->interface != OGS_GTPU_INTERFACE_ANY) {
+            if (resource->interface != interface)
+                continue;
+            score += 2;
+        }
+
+        if (!dnn) {
+            /* More than the score of `interface` */
+            if (!strlen(resource->dnn))
+                score += 4;
+        } else if (strlen(resource->dnn)) {
+            if (ogs_strcasecmp(resource->dnn, dnn) != 0)
+                continue;
+            score += 1;
+        }
+
+        if (score > best_score) {
+            best = resource;
+            best_score = score;
+        }
+    }
+
+    return best;
+}
+
+/*
+ * Find the gtpu.server entry for a tunnel of the UPF or SGW-U.
+ *
+ * 'pfcp_interface' and 'interface_type' are the Source Interface of a PDR
+ * or the Destination Interface of a FAR. The type is optional, and it is 0
+ * (S1-U) if it was not received.
+ *
+ * Returns NULL if no entry can be used. The caller shall reject the tunnel,
+ * because an address of another interface or DNN is on the wrong network.
+ */
 ogs_gtpu_resource_t *ogs_pfcp_find_gtpu_resource(ogs_list_t *list,
-        char *dnn, ogs_pfcp_interface_t source_interface)
+        const char *dnn, ogs_pfcp_interface_t pfcp_interface,
+        ogs_pfcp_3gpp_interface_type_t interface_type, bool ipv4, bool ipv6)
 {
     ogs_gtpu_resource_t *resource = NULL;
 
     ogs_assert(list);
 
-    ogs_list_for_each(list, resource) {
-        bool match = true;
+    /*
+     * N9 is Core in the visited UPF but Access in the home UPF, where only
+     * the type is different from N3. N6 has no GTP-U tunnel, so Core is
+     * always N9 in the UPF and S5-U in the SGW-U.
+     */
+    if (pfcp_interface == OGS_PFCP_INTERFACE_CORE ||
+        interface_type == OGS_PFCP_3GPP_INTERFACE_TYPE_N9 ||
+        interface_type == OGS_PFCP_3GPP_INTERFACE_TYPE_N9_FOR_ROAMING ||
+        interface_type == OGS_PFCP_3GPP_INTERFACE_TYPE_N9_FOR_DATA_FORWARDING)
+        return find_gtpu_resource_by_interface(
+                list, dnn, OGS_GTPU_INTERFACE_N9_S5U, ipv4, ipv6);
 
-        if (resource->info.assoni &&
-            strlen(resource->info.network_instance) &&
-            dnn && strlen(dnn) &&
-            ogs_strcasecmp(dnn, resource->info.network_instance) != 0) {
-            match = false;
-        }
+    resource = find_gtpu_resource_by_interface(
+            list, dnn, OGS_GTPU_INTERFACE_N3_S1U, ipv4, ipv6);
 
-        if (resource->info.assosi &&
-            resource->info.source_interface <= OGS_PFCP_INTERFACE_LI_FUNCTION &&
-            source_interface <= OGS_PFCP_INTERFACE_LI_FUNCTION &&
-            source_interface != resource->info.source_interface) {
-            match = false;
-        }
+    /*
+     * The tunnel to the SMF is neither N3 nor N9. A home UPF may have only
+     * an N9 address, so use it for this tunnel as well.
+     */
+    if (!resource && pfcp_interface == OGS_PFCP_INTERFACE_CP_FUNCTION)
+        resource = find_gtpu_resource_by_interface(
+                list, dnn, OGS_GTPU_INTERFACE_N9_S5U, ipv4, ipv6);
 
-        if (match == true) return resource;
-    }
-
-    return NULL;
+    return resource;
 }
 
 /*
  * GTP-U peer nodes in gtpu_peer_list are created on demand by
  * ogs_pfcp_setup_far_gtpu_node()/ogs_pfcp_setup_pdr_gtpu_node() and
- * shared by all FARs/PDRs carrying the same IP. gnode->gtpu_ref_count
+ * shared by all FARs/PDRs carrying the same IP. In the UPF and SGW-U, the
+ * local socket shall be the same as well. gnode->gtpu_ref_count
  * counts those FARs/PDRs; when the last one is removed, the peer is
  * removed from gtpu_peer_list and returned to the pool. Without this,
  * a peer whose eNB/gNB was renumbered would occupy a pool entry until
@@ -1384,11 +1449,33 @@ static void gtpu_peer_release(ogs_gtp_node_t *gnode)
         ogs_gtp_node_remove(&ogs_gtp_self()->gtpu_peer_list, gnode);
 }
 
+/*
+ * A gNB can use a different local address for each DNN. Compare the socket
+ * too, or the second DNN would send from the address of the first one.
+ */
+static ogs_gtp_node_t *gtpu_peer_find(
+        ogs_ip_t *ip, ogs_sock_t *sock, ogs_sock_t *sock6)
+{
+    ogs_gtp_node_t *gnode = NULL;
+
+    ogs_assert(ip);
+
+    ogs_list_for_each(&ogs_gtp_self()->gtpu_peer_list, gnode) {
+        if (memcmp(&gnode->ip, ip, sizeof(*ip)) == 0 &&
+            (gnode->sock == sock || gnode->sock == sock6))
+            return gnode;
+    }
+
+    return NULL;
+}
+
 int ogs_pfcp_setup_far_gtpu_node(ogs_pfcp_far_t *far)
 {
     int rv;
     ogs_ip_t ip;
     ogs_gtp_node_t *gnode = NULL;
+    ogs_gtpu_resource_t *resource = NULL;
+    ogs_sock_t *sock = NULL, *sock6 = NULL;
 
     ogs_assert(far);
 
@@ -1397,7 +1484,29 @@ int ogs_pfcp_setup_far_gtpu_node(ogs_pfcp_far_t *far)
     /* No Outer Header Creation */
     if (ip.len == 0) return OGS_DONE;
 
-    gnode = ogs_gtp_node_find_by_ip(&ogs_gtp_self()->gtpu_peer_list, &ip);
+    /*
+     * The F-TEID of the opposite direction is allocated by the same rule, so
+     * the packets are sent from the address given to the peer. The exception
+     * is IPv4 and IPv6 in separate entries, where only the first one is given
+     * but the peer may have the other family only.
+     */
+    resource = ogs_pfcp_find_gtpu_resource(
+            &ogs_gtp_self()->gtpu_resource_list,
+            far->dnn, far->dst_if, far->dst_if_type, ip.ipv4, ip.ipv6);
+    if (!resource) {
+        ogs_error("No gtpu.server for FAR-ID[%u] "
+                "Destination-Interface[%u] Type[%u] DNN[%s] "
+                "IPv4[%d] IPv6[%d]",
+                far->id, far->dst_if, far->dst_if_type,
+                far->dnn ? far->dnn : "", ip.ipv4, ip.ipv6);
+        return OGS_ERROR;
+    }
+    if (resource->node)
+        sock = resource->node->sock;
+    if (resource->node6)
+        sock6 = resource->node6->sock;
+
+    gnode = gtpu_peer_find(&ip, sock, sock6);
     if (!gnode) {
         gnode = ogs_gtp_node_add_by_ip(
             &ogs_gtp_self()->gtpu_peer_list, &ip, ogs_gtp_self()->gtpu_port);
@@ -1408,8 +1517,7 @@ int ogs_pfcp_setup_far_gtpu_node(ogs_pfcp_far_t *far)
             return OGS_ERROR;
         }
 
-        rv = ogs_gtp_connect(
-                ogs_gtp_self()->gtpu_sock, ogs_gtp_self()->gtpu_sock6, gnode);
+        rv = ogs_gtp_connect(sock, sock6, gnode);
         if (rv != OGS_OK) {
             ogs_error("Cannot connect GTP-U peer "
                     "[FAR-ID:%u TEID:0x%x rv:%d]",
@@ -1418,9 +1526,9 @@ int ogs_pfcp_setup_far_gtpu_node(ogs_pfcp_far_t *far)
              * ogs_gtp_node_new() zeroes gnode->addr, and only a successful
              * ogs_gtp_connect() fills it in. On failure the node stays in
              * gtpu_peer_list with ogs_sa_family == 0, so the next request
-             * carrying the same IP address finds it through
-             * ogs_gtp_node_find_by_ip(), skips ogs_gtp_connect() entirely
-             * and reaches ogs_pfcp_far_f_teid_hash_set(), which aborts:
+             * carrying the same IP address could find it through
+             * gtpu_peer_find(), skip ogs_gtp_connect() entirely
+             * and reach ogs_pfcp_far_f_teid_hash_set(), which aborts:
              *
              *   [pfcp] FATAL: Unknown family(0) (../lib/pfcp/context.c)
              *
@@ -1870,51 +1978,29 @@ uint8_t ogs_pfcp_object_teid_hash_set(
             ogs_gtpu_resource_t *resource = NULL;
             resource = ogs_pfcp_find_gtpu_resource(
                     &ogs_gtp_self()->gtpu_resource_list,
-                    pdr->dnn, pdr->src_if);
-            if (resource) {
-                if (!((resource->info.v4 && pdr->f_teid.ipv4) ||
-                      (resource->info.v6 && pdr->f_teid.ipv6))) {
-                    ogs_error("CH F-TEID address family mismatch: "
-                            "resource[v4:%d v6:%d] fteid[v4:%d v6:%d]",
-                            resource->info.v4, resource->info.v6,
-                            pdr->f_teid.ipv4, pdr->f_teid.ipv6);
-                    return OGS_PFCP_CAUSE_REQUEST_REJECTED;
-                }
-                if (OGS_OK != ogs_pfcp_user_plane_ip_resource_info_to_f_teid(
-                        &resource->info, &pdr->f_teid, &pdr->f_teid_len)) {
-                    ogs_error("user_plane_ip_resource_info_to_f_teid() "
-                            "failed in CH path");
-                    return OGS_PFCP_CAUSE_REQUEST_REJECTED;
-                }
-                if (resource->info.teidri)
-                    pdr->f_teid.teid = OGS_PFCP_GTPU_INDEX_TO_TEID(
-                            pdr->teid, resource->info.teidri,
-                            resource->info.teid_range);
-                else
-                    pdr->f_teid.teid = pdr->teid;
-            } else {
-                if (!((ogs_gtp_self()->gtpu_addr && pdr->f_teid.ipv4) ||
-                    (ogs_gtp_self()->gtpu_addr6 && pdr->f_teid.ipv6))) {
-                    ogs_error("CH F-TEID address family mismatch with local "
-                            "GTP-U address: gtpu[v4:%p v6:%p] "
-                            "fteid[v4:%d v6:%d]",
-                            ogs_gtp_self()->gtpu_addr,
-                            ogs_gtp_self()->gtpu_addr6,
-                            pdr->f_teid.ipv4, pdr->f_teid.ipv6);
-                    return OGS_PFCP_CAUSE_REQUEST_REJECTED;
-                }
-                if (OGS_OK != ogs_pfcp_sockaddr_to_f_teid(
-                        pdr->f_teid.ipv4 ?
-                            ogs_gtp_self()->gtpu_addr : NULL,
-                        pdr->f_teid.ipv6 ?
-                            ogs_gtp_self()->gtpu_addr6 : NULL,
-                        &pdr->f_teid, &pdr->f_teid_len)) {
-                    ogs_error("ogs_pfcp_sockaddr_to_f_teid() "
-                            "failed in CH path");
-                    return OGS_PFCP_CAUSE_REQUEST_REJECTED;
-                }
-                pdr->f_teid.teid = pdr->teid;
+                    pdr->dnn, pdr->src_if, pdr->src_if_type,
+                    pdr->f_teid.ipv4, pdr->f_teid.ipv6);
+            if (!resource) {
+                ogs_error("No gtpu.server for PDR-ID[%u] "
+                        "Source-Interface[%u] Type[%u] DNN[%s] "
+                        "IPv4[%d] IPv6[%d]",
+                        pdr->id, pdr->src_if, pdr->src_if_type,
+                        pdr->dnn ? pdr->dnn : "",
+                        pdr->f_teid.ipv4, pdr->f_teid.ipv6);
+                return OGS_PFCP_CAUSE_REQUEST_REJECTED;
             }
+            if (OGS_OK != ogs_pfcp_user_plane_ip_resource_info_to_f_teid(
+                    &resource->info, &pdr->f_teid, &pdr->f_teid_len)) {
+                ogs_error("user_plane_ip_resource_info_to_f_teid() "
+                        "failed in CH path");
+                return OGS_PFCP_CAUSE_REQUEST_REJECTED;
+            }
+            if (resource->info.teidri)
+                pdr->f_teid.teid = OGS_PFCP_GTPU_INDEX_TO_TEID(
+                        pdr->teid, resource->info.teidri,
+                        resource->info.teid_range);
+            else
+                pdr->f_teid.teid = pdr->teid;
         }
     }
 

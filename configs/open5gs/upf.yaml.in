@@ -46,21 +46,35 @@ upf:
 #      - dev: ens3
 #        advertise: upf1.5gc.mnc001.mcc001.3gppnetwork.org
 #
-#  o User Plane IP Resource information
+#  o Use different GTP-U addresses for N3 and N9
+#   - Without 'interface', the address is used for both.
+#   - 'n3' also includes the tunnels to the SMF and SGW-U.
+#  gtpu:
+#    server:
+#      - address: 127.0.0.7
+#        interface: n3
+#      - address: 127.0.10.7
+#        interface: n9
+#
+#  o Use a different GTP-U address for a specific DNN/APN(e.g 'ims')
+#   - Without 'dnn', the address is used for all DNN/APNs.
+#   - 'interface' and 'dnn' can be used together.
+#   - Put IPv4 and IPv6 in one 'address' list to advertise both of them.
 #  gtpu:
 #    server:
 #      - address:
 #        - 127.0.0.7
 #        - ::1
+#      - address: 127.0.10.7
+#        dnn: ims
+#
+#  o Set the upper bits of the TEIDs allocated by the UPF
+#   - The upper 4 bits are set to 10 in this example.
+#  gtpu:
+#    server:
+#      - address: 127.0.0.7
 #        teid_range_indication: 4
 #        teid_range: 10
-#        network_instance: internet
-#        source_interface: 0
-#      - address: 127.0.10.4
-#        teid_range_indication: 4
-#        teid_range: 5
-#        network_instance: ims
-#        source_interface: 1
 #
 ################################################################################
 # 3GPP Specification

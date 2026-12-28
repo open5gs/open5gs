@@ -1111,6 +1111,105 @@ static void test_parse_f_seid(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, 0, memcmp(buf, &wire, 29));
 }
 
+/* The order of the entries shall not change the selected address. */
+static void test_find_gtpu_resource(abts_case *tc, void *data)
+{
+#define ACCESS  OGS_PFCP_INTERFACE_ACCESS
+#define CORE    OGS_PFCP_INTERFACE_CORE
+#define CP      OGS_PFCP_INTERFACE_CP_FUNCTION
+#define N3      OGS_PFCP_3GPP_INTERFACE_TYPE_N3_3GPP_ACCESS
+#define N9      OGS_PFCP_3GPP_INTERFACE_TYPE_N9_FOR_ROAMING
+    enum { ANY, N3_ONLY, N9_ONLY, N3_IMS, N9_IMS, IPV6, MAX_ENTRY };
+    ogs_gtpu_resource_t entry[MAX_ENTRY];
+    struct {
+        int entry[3];       /* -1 : End of the list */
+        const char *dnn;
+        ogs_pfcp_interface_t interface;
+        ogs_pfcp_3gpp_interface_type_t type;
+        bool ipv4, ipv6;
+        int expected;       /* -1 : Not found */
+    } t[] = {
+        /* Without `interface`, the address is used for both N3 and N9 */
+        { { ANY, -1 }, "internet", ACCESS, N3, 1, 1, ANY },
+        { { ANY, -1 }, "internet", CORE, N9, 1, 1, ANY },
+        { { ANY, N9_ONLY, -1 }, "internet", ACCESS, N3, 1, 1, ANY },
+        { { ANY, N9_ONLY, -1 }, "internet", CORE, N9, 1, 1, N9_ONLY },
+
+        /* N9 is Core in the visited UPF, and Access in the home UPF */
+        { { N3_ONLY, N9_ONLY, -1 }, "internet", ACCESS, N3, 1, 1, N3_ONLY },
+        { { N3_ONLY, N9_ONLY, -1 }, "internet", CORE, N9, 1, 1, N9_ONLY },
+        { { N3_ONLY, N9_ONLY, -1 }, "internet", ACCESS, N9, 1, 1, N9_ONLY },
+        /* The interface type is optional */
+        { { N3_ONLY, N9_ONLY, -1 }, "internet", ACCESS, 0, 1, 1, N3_ONLY },
+        { { N3_ONLY, N9_ONLY, -1 }, "internet", CORE, 0, 1, 1, N9_ONLY },
+
+        /* DNN */
+        { { N3_ONLY, N3_IMS, N9_ONLY }, "IMS", ACCESS, N3, 1, 1, N3_IMS },
+        { { N3_ONLY, N3_IMS, N9_ONLY }, "internet", ACCESS, N3, 1, 1,
+            N3_ONLY },
+        { { N3_ONLY, N3_IMS, N9_ONLY }, "ims", CORE, N9, 1, 1, N9_ONLY },
+
+        /* Do not use an address of another interface or DNN */
+        { { N3_ONLY, N9_IMS, -1 }, "internet", CORE, N9, 1, 1, -1 },
+        { { N9_ONLY, -1 }, "internet", ACCESS, N3, 1, 1, -1 },
+
+        /* Without a DNN, prefer the address for all DNNs */
+        { { N9_IMS, N9_ONLY, -1 }, NULL, CORE, N9, 1, 1, N9_ONLY },
+        { { N3_IMS, N3_ONLY, -1 }, NULL, CP, 0, 1, 1, N3_ONLY },
+        { { ANY, N9_IMS, -1 }, NULL, CORE, N9, 1, 1, ANY },
+        { { ANY, N3_IMS, -1 }, NULL, CP, 0, 1, 1, ANY },
+        { { ANY, N9_IMS, -1 }, "ims", CORE, N9, 1, 1, N9_IMS },
+
+        /* The tunnel to the SMF has no DNN */
+        { { N3_ONLY, N9_ONLY, -1 }, NULL, CP, 0, 1, 1, N3_ONLY },
+        { { N3_IMS, N9_ONLY, -1 }, NULL, CP, 0, 1, 1, N3_IMS },
+        { { N9_ONLY, -1 }, NULL, CP, 0, 1, 1, N9_ONLY },
+
+        /* IPv4 and IPv6 addresses in different entries */
+        { { ANY, IPV6, -1 }, "internet", ACCESS, N3, 1, 0, ANY },
+        { { ANY, IPV6, -1 }, "internet", ACCESS, N3, 0, 1, IPV6 },
+        { { ANY, -1 }, "internet", ACCESS, N3, 0, 1, -1 },
+    };
+    size_t i;
+    int j, reverse;
+
+    memset(entry, 0, sizeof(entry));
+    for (i = 0; i < MAX_ENTRY; i++)
+        entry[i].info.v4 = 1;
+    entry[N3_ONLY].interface = OGS_GTPU_INTERFACE_N3_S1U;
+    entry[N9_ONLY].interface = OGS_GTPU_INTERFACE_N9_S5U;
+    entry[N3_IMS].interface = OGS_GTPU_INTERFACE_N3_S1U;
+    ogs_cpystrn(entry[N3_IMS].dnn, "ims", sizeof(entry[N3_IMS].dnn));
+    entry[N9_IMS].interface = OGS_GTPU_INTERFACE_N9_S5U;
+    ogs_cpystrn(entry[N9_IMS].dnn, "ims", sizeof(entry[N9_IMS].dnn));
+    entry[IPV6].info.v4 = 0;
+    entry[IPV6].info.v6 = 1;
+
+    for (i = 0; i < OGS_ARRAY_SIZE(t); i++) {
+        for (reverse = 0; reverse < 2; reverse++) {
+            ogs_gtpu_resource_t *found = NULL;
+            ogs_list_t list;
+
+            ogs_list_init(&list);
+            for (j = 0; j < 3 && t[i].entry[j] >= 0; j++) {
+                if (reverse)
+                    ogs_list_prepend(&list, &entry[t[i].entry[j]]);
+                else
+                    ogs_list_add(&list, &entry[t[i].entry[j]]);
+            }
+
+            found = ogs_pfcp_find_gtpu_resource(&list, t[i].dnn,
+                    t[i].interface, t[i].type, t[i].ipv4, t[i].ipv6);
+            ABTS_INT_EQUAL(tc, t[i].expected, found ? found - entry : -1);
+        }
+    }
+#undef ACCESS
+#undef CORE
+#undef CP
+#undef N3
+#undef N9
+}
+
 abts_suite *test_pfcp_rule(abts_suite *suite)
 {
     ogs_log_level_e level = ogs_log_get_domain_level(__ogs_pfcp_domain);
@@ -1143,6 +1242,7 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
     abts_run_test(suite, test_remove_referenced_rules, NULL);
     abts_run_test(suite, test_find_by_packet_address_family, NULL);
     abts_run_test(suite, test_parse_f_seid, NULL);
+    abts_run_test(suite, test_find_gtpu_resource, NULL);
 
     ogs_pfcp_context_final();
     ogs_runtime_context_final();

@@ -81,10 +81,31 @@ typedef struct ogs_gtp_node_s {
     ogs_list_t      remote_list;
 } ogs_gtp_node_t;
 
+/*
+ * gtpu.server.interface
+ *
+ * The UPF has N3 and N9, and the SGW-U has S1-U and S5-U. N3 and S1-U are
+ * on the RAN side, N9 and S5-U are between two user plane nodes.
+ */
+typedef enum {
+    OGS_GTPU_INTERFACE_ANY = 0,     /* Not configured: all interfaces */
+    OGS_GTPU_INTERFACE_N3_S1U,
+    OGS_GTPU_INTERFACE_N9_S5U,
+} ogs_gtpu_interface_e;
+
+/* An entry of gtpu.server */
 typedef struct ogs_gtpu_resource_s {
     ogs_lnode_t lnode;
 
+    ogs_gtpu_interface_e interface;
+    char dnn[OGS_MAX_DNN_LEN+1];    /* Empty if not configured: all DNNs */
+
+    /* IP addresses to be advertised and TEID range */
     ogs_user_plane_ip_resource_info_t info;
+
+    /* Local sockets in gtpu_list. NULL if there is no address */
+    ogs_socknode_t *node;           /* IPv4 */
+    ogs_socknode_t *node6;          /* IPv6 */
 } ogs_gtpu_resource_t;
 
 void ogs_gtp_context_init(int num_of_gtpu_resource);
