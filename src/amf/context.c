@@ -2495,26 +2495,36 @@ static bool amf_namf_comm_parse_guti(ogs_nas_5gs_guti_t *guti, char *ue_context_
     char mnc_string[MAX_LENGTH_OF_MNC + 1];
     OpenAPI_plmn_id_t Plmn_id;
     ogs_plmn_id_t plmn_id;
+    size_t length;
 
     /* TS29.518 6.1.3.2.2 Guti pattern (27 or 28 characters):
     "5g-guti-[0-9]{5,6}[0-9a-fA-F]{14}" */
 
     short index = 8; /* start parsing guti after "5g-guti-" */
 
+    /*
+     * The caller matches the "5g-guti" prefix only, so the length has to be
+     * settled before the first read at index 8. The {ueContextId} path
+     * segment is url-decoded into an allocation of its own length plus the
+     * NUL, and a shorter one is read past the end of that allocation.
+     */
+    length = strlen(ue_context_id);
+    if (length != OGS_MAX_5G_GUTI_LEN - 1 && length != OGS_MAX_5G_GUTI_LEN) {
+        ogs_error("Invalid Ue context id [%s]", ue_context_id);
+        return false;
+    }
+
     ogs_cpystrn(mcc_string, &ue_context_id[index], LENGTH_OF_MCC+1);
     index += LENGTH_OF_MCC;
 
-    if (strlen(ue_context_id) == OGS_MAX_5G_GUTI_LEN - 1) {
+    if (length == OGS_MAX_5G_GUTI_LEN - 1) {
         /* mnc is 2 characters long */
         ogs_cpystrn(mnc_string, &ue_context_id[index], MIN_LENGTH_OF_MNC+1);
         index += MIN_LENGTH_OF_MNC;
-    } else if (strlen(ue_context_id) == OGS_MAX_5G_GUTI_LEN) {
+    } else {
         /* mnc is 3 characters long */
         ogs_cpystrn(mnc_string, &ue_context_id[index], MAX_LENGTH_OF_MNC+1);
         index += MAX_LENGTH_OF_MNC;
-    } else {
-        ogs_error("Invalid Ue context id");
-        return false;
     }
 
     ogs_cpystrn(amf_id_string, &ue_context_id[index], LENGTH_OF_AMF_ID+1);
