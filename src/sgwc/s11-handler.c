@@ -1029,10 +1029,14 @@ void sgwc_s11_handle_create_bearer_response(
     if (rsp->cause.presence == 0) {
         ogs_error("No Cause");
         cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+    } else if (ogs_gtp2_cause_check(&rsp->cause) != OGS_OK) {
+        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
     }
     if (rsp->bearer_contexts.cause.presence == 0) {
         ogs_error("No Bearer Cause");
         cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+    } else if (ogs_gtp2_cause_check(&rsp->bearer_contexts.cause) != OGS_OK) {
+        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
     }
 
     if (!bearer) {
@@ -1250,10 +1254,14 @@ void sgwc_s11_handle_update_bearer_response(
     if (rsp->cause.presence == 0) {
         ogs_error("No Cause");
         cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+    } else if (ogs_gtp2_cause_check(&rsp->cause) != OGS_OK) {
+        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
     }
     if (rsp->bearer_contexts.cause.presence == 0) {
         ogs_error("No Bearer Cause");
         cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+    } else if (ogs_gtp2_cause_check(&rsp->bearer_contexts.cause) != OGS_OK) {
+        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
     }
 
     if (!bearer) {
@@ -1404,9 +1412,8 @@ void sgwc_s11_handle_delete_bearer_response(
          * case, so keeping the local state on a failure Cause would
          * leave the SGW forwarding into a dead S5-U tunnel.
          */
-        if (rsp->cause.presence) {
+        if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
             ogs_gtp2_cause_t *cause = rsp->cause.data;
-            ogs_assert(cause);
             if (cause->value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED)
                 ogs_error("GTP Cause [Value:%d]", cause->value);
         } else
@@ -1475,9 +1482,8 @@ void sgwc_s11_handle_delete_bearer_response(
         * procedure. This matches how the Error Indication is handled in
         * sgwc_sxa_handle_session_report_request().
         */
-        if (rsp->cause.presence) {
+        if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
             ogs_gtp2_cause_t *cause = rsp->cause.data;
-            ogs_assert(cause);
 
             cause_value = cause->value;
             if (cause_value == OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
@@ -1511,15 +1517,14 @@ void sgwc_s11_handle_delete_bearer_response(
             ogs_error("No EPS Bearer ID");
         }
 
-        if (rsp->cause.presence) {
+        if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
             ogs_gtp2_cause_t *cause = rsp->cause.data;
-            ogs_assert(cause);
 
             cause_value = cause->value;
             if (cause_value == OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
-                if (rsp->bearer_contexts.cause.presence) {
+                if (ogs_gtp2_cause_check(
+                            &rsp->bearer_contexts.cause) == OGS_OK) {
                     cause = rsp->bearer_contexts.cause.data;
-                    ogs_assert(cause);
 
                     if (cause_value == OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
                     } else {
@@ -1673,9 +1678,8 @@ out:
     /************************
      * Check SGWC-UE Context
      ************************/
-    if (ack->cause.presence) {
+    if (ogs_gtp2_cause_check(&ack->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = ack->cause.data;
-        ogs_assert(cause);
 
         cause_value = cause->value;
         if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED && 

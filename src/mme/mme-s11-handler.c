@@ -401,9 +401,8 @@ void mme_s11_handle_create_session_response(
         goto fail;
     }
 
-    if (rsp->cause.data) {
+    if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
         session_cause = cause->value;
     } else {
         fail_cause = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
@@ -484,8 +483,13 @@ void mme_s11_handle_create_session_response(
         if (rsp->bearer_contexts_created[i].cause.presence == 0) {
             break;
         }
+        if (ogs_gtp2_cause_check(
+                    &rsp->bearer_contexts_created[i].cause) != OGS_OK) {
+            fail_cause = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            fail_reason = "Invalid Bearer Context Cause IE";
+            goto fail;
+        }
         cause = rsp->bearer_contexts_created[i].cause.data;
-        ogs_assert(cause);
 
         bearer_cause = cause->value;
         if (bearer_cause != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
@@ -845,9 +849,8 @@ void mme_s11_handle_modify_bearer_response(
     /************************
      * Getting Cause Value
      ************************/
-    if (rsp->cause.presence && rsp->cause.data) {
+    if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
         session_cause = cause->value;
     }
 
@@ -1024,9 +1027,8 @@ void mme_s11_handle_delete_session_response(
     /********************
      * Check Cause Value
      ********************/
-    if (rsp->cause.presence) {
+    if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
 
         cause_value = cause->value;
         if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED)
@@ -1803,7 +1805,8 @@ void mme_s11_handle_delete_bearer_request(
      * PDN, so the last-PDN case does not arise here. The last default
      * bearer is deactivated with ESM cause #39 as well.
      */
-    if (req->cause.presence && req->cause.data &&
+    if (req->cause.presence &&
+            ogs_gtp2_cause_check(&req->cause) == OGS_OK &&
             req->linked_eps_bearer_id.presence) {
         ogs_gtp2_cause_t *cause = req->cause.data;
         if (cause->value == OGS_GTP2_CAUSE_REACTIVATION_REQUESTED)
@@ -1869,9 +1872,8 @@ void mme_s11_handle_release_access_bearers_response(
     /********************
      * Check Cause Value
      ********************/
-    if (rsp->cause.presence) {
+    if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
 
         cause_value = cause->value;
         if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED)
@@ -1963,9 +1965,9 @@ void mme_s11_handle_downlink_data_notification(
     ogs_assert(xact->id >= OGS_MIN_POOL_ID && xact->id <= OGS_MAX_POOL_ID);
     bearer->notify.xact_id = xact->id;
 
-    if (noti->cause.presence) {
+    if (noti->cause.presence &&
+            ogs_gtp2_cause_check(&noti->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = noti->cause.data;
-        ogs_assert(cause);
 
         cause_value = cause->value;
     }
@@ -2080,9 +2082,8 @@ void mme_s11_handle_create_indirect_data_forwarding_tunnel_response(
     /************************
      * Getting Cause Value
      ************************/
-    if (rsp->cause.presence && rsp->cause.data) {
+    if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
         session_cause = cause->value;
     }
 
@@ -2232,9 +2233,8 @@ void mme_s11_handle_delete_indirect_data_forwarding_tunnel_response(
     /************************
      * Getting Cause Value
      ************************/
-    if (rsp->cause.presence && rsp->cause.data) {
+    if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
         session_cause = cause->value;
     }
 
@@ -2375,9 +2375,8 @@ void mme_s11_handle_bearer_resource_failure_indication(
     /********************
      * Check Cause Value
      ********************/
-    if (ind->cause.presence) {
+    if (ogs_gtp2_cause_check(&ind->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = ind->cause.data;
-        ogs_assert(cause);
 
         cause_value = cause->value;
         ogs_warn("GTP Cause [VALUE:%d] - Ignored", cause_value);

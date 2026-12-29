@@ -146,9 +146,8 @@ void sgwc_s5c_handle_create_session_response(
     /************************
      * Getting Cause Value
      ************************/
-    if (rsp->cause.presence && rsp->cause.data) {
+    if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
         session_cause = cause->value;
     }
 
@@ -221,11 +220,12 @@ void sgwc_s5c_handle_create_session_response(
             break;
         }
 
-        cause = rsp->bearer_contexts_created[i].cause.data;
-        if (cause == NULL) {
-            ogs_error("No Cause Data");
-            continue;
+        if (ogs_gtp2_cause_check(
+                    &rsp->bearer_contexts_created[i].cause) != OGS_OK) {
+            cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_INCORRECT;
+            goto cleanup;
         }
+        cause = rsp->bearer_contexts_created[i].cause.data;
         bearer_cause = cause->value;
         if (bearer_cause != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
             ogs_error("GTP Bearer Cause [VALUE:%d]", bearer_cause);
@@ -425,9 +425,8 @@ void sgwc_s5c_handle_modify_bearer_response(
     /************************
      * Getting Cause Value
      ************************/
-    if (rsp->cause.presence && rsp->cause.data) {
+    if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
         session_cause = cause->value;
     }
 
@@ -591,9 +590,8 @@ void sgwc_s5c_handle_delete_session_response(
     /************************
      * Getting Cause Value
      ************************/
-    if (rsp->cause.presence && rsp->cause.data) {
+    if (ogs_gtp2_cause_check(&rsp->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
         session_cause = cause->value;
     }
 
@@ -1126,9 +1124,8 @@ void sgwc_s5c_handle_bearer_resource_failure_indication(
     /********************
      * Check Cause Value
      ********************/
-    if (ind->cause.presence) {
+    if (ogs_gtp2_cause_check(&ind->cause) == OGS_OK) {
         ogs_gtp2_cause_t *cause = ind->cause.data;
-        ogs_assert(cause);
 
         cause_value = cause->value;
     } else {

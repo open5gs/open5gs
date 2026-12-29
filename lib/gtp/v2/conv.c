@@ -20,6 +20,30 @@
 #include "ogs-gtp.h"
 
 /*
+ * Cause is decoded as OGS_TLV_VAR_STR, so the IE length is whatever the
+ * peer sent, zero included. TS 29.274 8.4 Figure 8.4-1 makes the cause
+ * value and the flags octet mandatory, and every reader casts the value to
+ * ogs_gtp2_cause_t, so require both octets before the cause is read.
+ */
+int ogs_gtp2_cause_check(ogs_gtp2_tlv_cause_t *octet)
+{
+    ogs_assert(octet);
+
+    if (!octet->presence || !octet->data) {
+        ogs_error("No Cause");
+        return OGS_ERROR;
+    }
+
+    if (octet->len < sizeof(ogs_gtp2_cause_t)) {
+        ogs_error("Invalid Cause length [%d < %d]",
+                octet->len, (int)sizeof(ogs_gtp2_cause_t));
+        return OGS_ERROR;
+    }
+
+    return OGS_OK;
+}
+
+/*
  * F-TEID is decoded as OGS_TLV_VAR_STR, so the IE length is whatever the
  * peer sent. Check that the value holds the TEID and every address
  * announced by the V4/V6 flags before it is used as ogs_gtp2_f_teid_t.
