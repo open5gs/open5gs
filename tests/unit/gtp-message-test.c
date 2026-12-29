@@ -587,6 +587,72 @@ static void gtp2_f_teid_length_test(abts_case *tc, void *data)
     ogs_log_set_domain_level(id, level);
 }
 
+static void gtp2_cause_length_test(abts_case *tc, void *data)
+{
+    /*
+     * Create Session Response IEs in T1_L2_I1 mode: an empty Cause (type 2)
+     * followed by a Bearer Context (type 93) holding EPS Bearer ID 5.
+     */
+    uint8_t empty_cause[] = {
+        0x02, 0x00, 0x00, 0x00,
+        0x5d, 0x00, 0x05, 0x00,
+            0x49, 0x00, 0x01, 0x00, 0x05,
+    };
+    /* The same Cause with the two octets of TS 29.274 Figure 8.4-1 */
+    uint8_t full_cause[] = {
+        0x02, 0x00, 0x02, 0x00, 0x10, 0x00,
+    };
+    ogs_gtp2_create_session_response_t rsp;
+    ogs_gtp2_cause_t *cause = NULL;
+    ogs_pkbuf_t *pkbuf = NULL;
+    int id = ogs_log_get_domain_id("gtp");
+    ogs_log_level_e level = ogs_log_get_domain_level(id);
+
+    pkbuf = ogs_pkbuf_alloc(NULL, sizeof(empty_cause));
+    ogs_assert(pkbuf);
+    ogs_pkbuf_put_data(pkbuf, empty_cause, sizeof(empty_cause));
+
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+
+    memset(&rsp, 0, sizeof(rsp));
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_tlv_parse_msg(&rsp,
+                &ogs_gtp2_tlv_desc_create_session_response, pkbuf,
+                OGS_TLV_MODE_T1_L2_I1));
+
+    /* The decoder reports the empty IE as present */
+    ABTS_INT_EQUAL(tc, 1, rsp.cause.presence);
+    ABTS_INT_EQUAL(tc, 0, rsp.cause.len);
+
+    /*
+     * Without the check, cause->value is the first octet after the IE: here
+     * the Type of the Bearer Context, which the peer picks.
+     */
+    cause = rsp.cause.data;
+    ABTS_INT_EQUAL(tc, 0x5d, cause->value);
+
+    ABTS_INT_EQUAL(tc, OGS_ERROR, ogs_gtp2_cause_check(&rsp.cause));
+
+    ogs_log_set_domain_level(id, level);
+    ogs_pkbuf_free(pkbuf);
+
+    pkbuf = ogs_pkbuf_alloc(NULL, sizeof(full_cause));
+    ogs_assert(pkbuf);
+    ogs_pkbuf_put_data(pkbuf, full_cause, sizeof(full_cause));
+
+    memset(&rsp, 0, sizeof(rsp));
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_tlv_parse_msg(&rsp,
+                &ogs_gtp2_tlv_desc_create_session_response, pkbuf,
+                OGS_TLV_MODE_T1_L2_I1));
+
+    ABTS_INT_EQUAL(tc, 2, rsp.cause.len);
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_gtp2_cause_check(&rsp.cause));
+    cause = rsp.cause.data;
+    ABTS_INT_EQUAL(tc, OGS_GTP2_CAUSE_REQUEST_ACCEPTED, cause->value);
+
+    ogs_pkbuf_free(pkbuf);
+}
+
 abts_suite *test_gtp_message(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
@@ -597,6 +663,7 @@ abts_suite *test_gtp_message(abts_suite *suite)
     abts_run_test(suite, gtp1_mm_context_test, NULL);
     abts_run_test(suite, gtp2_tft_ipv6_prefix_length_test, NULL);
     abts_run_test(suite, gtp2_f_teid_length_test, NULL);
+    abts_run_test(suite, gtp2_cause_length_test, NULL);
 
     return suite;
 }
