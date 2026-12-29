@@ -670,6 +670,17 @@ void sgsap_handle_paging_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
         goto paging_reject;
     }
 
+    /*
+     * The UE is known, but no VLR serves its tracking area, so it has no
+     * SGs association. The VLR can still page it, for example after the UE
+     * left the area of that VLR (TS 29.118 5.1.3.1).
+     */
+    if (!mme_ue->csmap) {
+        ogs_error("[%s] No VLR serves the UE", mme_ue->imsi_bcd);
+        sgs_cause = SGSAP_SGS_CAUSE_IMSI_DETACHED_NON_EPS;
+        goto paging_reject;
+    }
+
     switch (*service_indicator) {
     case SGSAP_CS_CALL_SERVICE_INDICATOR:
     case SGSAP_SMS_SERVICE_INDICATOR:
