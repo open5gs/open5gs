@@ -1421,8 +1421,17 @@ int amf_nsmf_pdusession_handle_release_sm_context(
                      * 5. Deregistration request
                      * 6. UEContextReleaseCommand
                      * 7. UEContextReleaseComplete
+                     *
+                     * [Issue #5395]
+                     * From here on this is the UE-initiated de-registration
+                     * of step 5, so send the cleanup requests with its state.
+                     * If the UE registers again before a response arrives,
+                     * the response is then recognized as a late one of that
+                     * de-registration. With AMF_RELEASE_SM_CONTEXT_NO_STATE
+                     * it would abort the AMF in gmm_state_registered().
                      */
-                    r = amf_sbi_send_de_registration_cleanup(amf_ue, state);
+                    r = amf_sbi_send_de_registration_cleanup(
+                            amf_ue, AMF_UE_INITIATED_DE_REGISTERED);
                     if (r == OGS_DONE) {
                         r = nas_5gs_send_de_registration_accept(amf_ue);
                         ogs_expect(r == OGS_OK);

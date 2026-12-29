@@ -42,6 +42,7 @@ static struct {
     amf_m_tmsi_t m_tmsi;
     int auth, releases, continuation, eir, rejects, smc, ran_releases;
     int service_accepts, deregistration_accepts;
+    int sdm_requests, sdm_state;
     uint8_t auth_tsc, auth_ksi;
     ogs_sbi_client_t ausf_client;
     int auth_packets, auth_decode_result;
@@ -122,6 +123,10 @@ static int registration_send(OpenAPI_service_name_e service,
         ue->nas.amf.tsc = 0;
     } else if (service == OpenAPI_service_name_nudm_uecm)
         f->continuation++;
+    else if (service == OpenAPI_service_name_nudm_sdm) {
+        f->sdm_requests++;
+        f->sdm_state = state;
+    }
     return OGS_OK;
 }
 static int registration_eir(amf_ue_t *ue)
@@ -1841,6 +1846,29 @@ static void late_release_keeps_reestablished_session(
     fixture_final();
 }
 
+static void session_release_continues_ue_deregistration(
+        abts_case *tc, void *data)
+{
+    fixture_init(1);
+    f->ue.data_change_subscription.resource_uri =
+        ogs_strdup("http://127.0.0.1/nudm-sdm/v2/test/sdm-subscriptions/1");
+    f->ue.data_change_subscription.id = ogs_strdup("1");
+
+    /* The UE deregistered while its PDU session release was pending. */
+    OGS_FSM_TRAN(&f->ue.sm, gmm_state_de_registered);
+    f->xact[0].state = AMF_RELEASE_SM_CONTEXT_NO_STATE;
+    release_response(0);
+
+    /* The cleanup must carry the state of the deregistration, by which
+     * a response that arrives after a new Registration is ignored. */
+    ABTS_INT_EQUAL(tc, 0, ogs_list_count(&f->ue.sess_list));
+    ABTS_INT_EQUAL(tc, 1, f->sdm_requests);
+    ABTS_INT_EQUAL(tc, AMF_UE_INITIATED_DE_REGISTERED, f->sdm_state);
+
+    UDM_SDM_CLEAR(&f->ue);
+    fixture_final();
+}
+
 abts_suite *test_amf_registration(abts_suite *suite)
 {
     int sessions[] = { 1, 2 };
@@ -1861,6 +1889,7 @@ abts_suite *test_amf_registration(abts_suite *suite)
     abts_run_test(suite, late_sdm_delete_in_security_mode, NULL);
     abts_run_test(suite, late_ausf_delete_timeout_keeps_registration, NULL);
     abts_run_test(suite, late_release_keeps_reestablished_session, NULL);
+    abts_run_test(suite, session_release_continues_ue_deregistration, NULL);
     for (i = 0; i < OGS_ARRAY_SIZE(sessions); i++) {
         abts_run_test(suite, mismatched_registration_failure_restores_context,
                 &sessions[i]);
