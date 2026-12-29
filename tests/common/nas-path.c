@@ -107,6 +107,9 @@ void testgsm_recv(test_sess_t *sess, ogs_pkbuf_t *pkbuf)
         break;
     case OGS_NAS_5GS_PDU_SESSION_RELEASE_REJECT:
         break;
+    case OGS_NAS_5GS_5GSM_STATUS:
+        test_ue->gsm_status_cause = message.gsm.gsm_status.gsm_cause;
+        break;
     default:
         ogs_error("Unknown message[%d]", message.gsm.h.message_type);
         break;

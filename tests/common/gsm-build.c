@@ -100,6 +100,21 @@ ogs_pkbuf_t *testgsm_build_pdu_session_establishment_request(
     return ogs_nas_5gs_plain_encode(&message);
 }
 
+/*
+ * Issue #5398
+ *
+ * test_sess->pti holds the PTI of the last message from the network, which
+ * is unassigned after a network-requested procedure. A UE allocates a PTI
+ * for each request (TS 24.501 7.3.1), so assign the default one again.
+ */
+static void assign_pti_for_ue_request(test_sess_t *test_sess)
+{
+    ogs_assert(test_sess);
+
+    if (test_sess->pti == OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED)
+        test_sess->pti = 1; /* Default PTI : 1 */
+}
+
 ogs_pkbuf_t *testgsm_build_pdu_session_modification_request(
         test_bearer_t *qos_flow, uint8_t gsm_cause,
         uint8_t qos_rule_code, uint8_t qos_flow_description_code)
@@ -131,6 +146,8 @@ ogs_pkbuf_t *testgsm_build_pdu_session_modification_request(
     ogs_assert(test_sess);
     test_ue = test_sess;
     ogs_assert(test_ue);
+
+    assign_pti_for_ue_request(test_sess);
 
     memset(&message, 0, sizeof(message));
 
@@ -332,6 +349,8 @@ ogs_pkbuf_t *testgsm_build_pdu_session_release_request(test_sess_t *test_sess)
     ogs_assert(test_sess);
     test_ue = test_sess;
     ogs_assert(test_ue);
+
+    assign_pti_for_ue_request(test_sess);
 
     memset(&message, 0, sizeof(message));
 

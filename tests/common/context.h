@@ -410,6 +410,7 @@ typedef struct test_ue_s {
     ogs_nas_5gmm_cause_t dl_nas_transport_cause; /* 0 without 5GMM cause */
     uint8_t dl_nas_transport_psi;
     uint8_t gsm_message_type;
+    uint8_t gsm_status_cause;
 
     /* EPC: Last received message */
     S1AP_ProcedureCode_t s1ap_procedure_code;

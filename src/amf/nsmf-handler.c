@@ -1049,7 +1049,7 @@ int amf_nsmf_pdusession_handle_update_sm_context(
                  * NOTE : The pkbuf created in the SBI message will be removed
                  *        from ogs_sbi_message_free(), so it must be copied.
                  */
-                ogs_error("[%d:%d] PDU session establishment reject [state:%d]",
+                ogs_warn("[%d:%d] 5GSM message rejected by SMF [state:%d]",
                         sess->psi, sess->pti, state);
 
                 n1smbuf = ogs_pkbuf_copy(n1smbuf);

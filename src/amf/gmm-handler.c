@@ -1413,6 +1413,22 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
         gsm_header = (ogs_nas_5gsm_header_t *)payload_container->buffer;
         ogs_assert(gsm_header);
 
+        /*
+         * Issue #5398
+         *
+         * TS 24.501 7.3.1: the network ignores a 5GSM message with
+         * the reserved PTI. Drop it here, before a session is added or
+         * changed. The SMF has to answer every request from the AMF, and
+         * its error to a Create SM Context would reach the UE as
+         * 5GMM cause #90.
+         */
+        if (gsm_header->procedure_transaction_identity ==
+                OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_RESERVED) {
+            ogs_warn("[PSI:%d] Ignore 5GSM message [%d] with reserved PTI",
+                    *pdu_session_id, gsm_header->message_type);
+            return OGS_OK;
+        }
+
         if (gsm_header->message_type ==
                 OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST) {
             sess = amf_sess_find_by_psi(amf_ue, *pdu_session_id);

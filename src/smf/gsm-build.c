@@ -615,6 +615,34 @@ ogs_pkbuf_t *gsm_build_pdu_session_release_reject(
     return ogs_nas_5gs_plain_encode(&message);
 }
 
+/*
+ * Issue #5398
+ *
+ * TS 24.501 7.3.1: the answer to a PDU session establishment, modification
+ * or release request with an unassigned PTI is 5GSM STATUS, cause #81.
+ *
+ * The status carries the unassigned PTI of the request. sess->pti is not
+ * used, because it can belong to another procedure of this session.
+ */
+ogs_pkbuf_t *gsm_build_invalid_pti_status(smf_sess_t *sess)
+{
+    ogs_nas_5gs_message_t message;
+
+    ogs_assert(sess);
+
+    memset(&message, 0, sizeof(message));
+    message.gsm.h.extended_protocol_discriminator =
+            OGS_NAS_EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM;
+    message.gsm.h.pdu_session_identity = sess->psi;
+    message.gsm.h.procedure_transaction_identity =
+            OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED;
+    message.gsm.h.message_type = OGS_NAS_5GS_5GSM_STATUS;
+
+    message.gsm.gsm_status.gsm_cause = OGS_5GSM_CAUSE_INVALID_PTI_VALUE;
+
+    return ogs_nas_5gs_plain_encode(&message);
+}
+
 void gsm_encode_default_qos_rule(
         ogs_nas_qos_rule_t *qos_rule, smf_bearer_t *qos_flow)
 {

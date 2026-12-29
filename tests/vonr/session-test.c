@@ -19,6 +19,33 @@
 
 #include "test-common.h"
 
+static void send_release_request_with_pti(abts_case *tc,
+        ogs_socknode_t *ngap, test_sess_t *sess, uint8_t pti)
+{
+    int rv;
+    ogs_nas_5gsm_header_t *gsm_header = NULL;
+    ogs_pkbuf_t *gsmbuf = NULL;
+    ogs_pkbuf_t *gmmbuf = NULL;
+    ogs_pkbuf_t *sendbuf = NULL;
+
+    sess->ul_nas_transport_param.request_type = 0;
+    sess->ul_nas_transport_param.dnn = 0;
+    sess->ul_nas_transport_param.s_nssai = 0;
+
+    gsmbuf = testgsm_build_pdu_session_release_request(sess);
+    ABTS_PTR_NOTNULL(tc, gsmbuf);
+    gsm_header = (ogs_nas_5gsm_header_t *)gsmbuf->data;
+    gsm_header->procedure_transaction_identity = pti;
+
+    gmmbuf = testgmm_build_ul_nas_transport(sess,
+            OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, gsmbuf);
+    ABTS_PTR_NOTNULL(tc, gmmbuf);
+    sendbuf = testngap_build_uplink_nas_transport(sess->test_ue, gmmbuf);
+    ABTS_PTR_NOTNULL(tc, sendbuf);
+    rv = testgnb_ngap_send(ngap, sendbuf);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+}
+
 static void test1_func(abts_case *tc, void *data)
 {
     int rv;
@@ -391,6 +418,38 @@ static void test1_func(abts_case *tc, void *data)
     /* Wait to setup N3 data connection.
      * Otherwise, network-triggered service request is initiated */
     ogs_msleep(100);
+
+    /* Send GTP-U ICMP Packet */
+    rv = test_gtpu_send_ping(gtpu, qos_flow, TEST_PING_IPV4);
+    ABTS_INT_EQUAL(tc, OGS_OK, rv);
+
+    /* Receive GTP-U ICMP Packet */
+    recvbuf = testgnb_gtpu_read(gtpu);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    ogs_pkbuf_free(recvbuf);
+
+    /*
+     * Issue #5398
+     *
+     * TS 24.501 7.3.1: the network ignores a message with the reserved PTI
+     * and answers a request with an unassigned PTI with 5GSM STATUS, cause
+     * #81. The PDU session is kept in both cases.
+     */
+    send_release_request_with_pti(tc, ngap, sess,
+            OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_RESERVED);
+    send_release_request_with_pti(tc, ngap, sess,
+            OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED);
+
+    /* Receive DL NAS transport + 5GSM status */
+    recvbuf = testgnb_ngap_read(ngap);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            NGAP_ProcedureCode_id_DownlinkNASTransport,
+            test_ue->ngap_procedure_code);
+    ABTS_INT_EQUAL(tc, OGS_NAS_5GS_5GSM_STATUS, test_ue->gsm_message_type);
+    ABTS_INT_EQUAL(tc,
+            OGS_5GSM_CAUSE_INVALID_PTI_VALUE, test_ue->gsm_status_cause);
 
     /* Send GTP-U ICMP Packet */
     rv = test_gtpu_send_ping(gtpu, qos_flow, TEST_PING_IPV4);

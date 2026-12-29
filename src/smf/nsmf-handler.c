@@ -103,9 +103,11 @@ bool smf_nsmf_handle_create_sm_context(
     sess->pti = gsm_header->procedure_transaction_identity;
     if (sess->pti == OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED) {
         ogs_error("[%s:%d] No PTI", smf_ue->supi, sess->psi);
+        /* Issue #5398: the AMF forwards the 5GSM STATUS to the UE. */
+        n1smbuf = gsm_build_invalid_pti_status(sess);
         smf_sbi_send_sm_context_create_error(stream,
-                OGS_SBI_HTTP_STATUS_BAD_REQUEST, OGS_SBI_APP_ERRNO_NULL,
-                "No PTI", smf_ue->supi, NULL);
+                OGS_SBI_HTTP_STATUS_FORBIDDEN, OGS_SBI_APP_ERRNO_N1_SM_ERRNO,
+                "No PTI", smf_ue->supi, n1smbuf);
         return false;
 
     }
@@ -722,6 +724,34 @@ bool smf_nsmf_handle_update_sm_context(
 
         gsm_header = (ogs_nas_5gsm_header_t *)n1smbuf->data;
         ogs_assert(gsm_header);
+
+        /*
+         * Issue #5398
+         *
+         * TS 24.501 7.3.1: a modification or release request must have
+         * an assigned PTI. Reject it before sess->pti is changed, so that
+         * the session is kept and a running procedure keeps its PTI.
+         *
+         * Other messages can have an unassigned PTI, for example the
+         * complete message of a network-requested procedure.
+         */
+        if (gsm_header->procedure_transaction_identity ==
+                OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED &&
+            (gsm_header->message_type ==
+                OGS_NAS_5GS_PDU_SESSION_MODIFICATION_REQUEST ||
+             gsm_header->message_type ==
+                OGS_NAS_5GS_PDU_SESSION_RELEASE_REQUEST)) {
+            ogs_warn("[PSI:%d] No PTI in 5GSM message [%d]",
+                    sess->psi, gsm_header->message_type);
+            n1smbuf = gsm_build_invalid_pti_status(sess);
+            smf_sbi_send_sm_context_update_error(stream,
+                    OGS_SBI_HTTP_STATUS_FORBIDDEN,
+                    OGS_SBI_APP_ERRNO_N1_SM_ERRNO,
+                    "No PTI", NULL, n1smbuf, NULL,
+                    OpenAPI_n2_sm_info_type_NULL, OpenAPI_up_cnx_state_NULL);
+            return false;
+        }
+
         sess->pti = gsm_header->procedure_transaction_identity;
 
         if (HOME_ROUTED_ROAMING_IN_VSMF(sess)) {
