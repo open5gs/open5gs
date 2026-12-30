@@ -209,6 +209,7 @@ Architecture: any
 Multi-Arch: same
 Depends: ${shlibs:Depends},
          ${misc:Depends},
+         openssl,
          open5gs-common (= ${binary:Version})
 Description: UDM (Unified Data Management)
  Open5GS is a C-language implementation of 5G Core and EPC

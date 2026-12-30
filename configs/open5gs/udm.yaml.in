@@ -41,6 +41,9 @@ udm:
 ################################################################################
 # Home Network Public Key
 ################################################################################
+#  o The installation creates the private keys above if they do not exist.
+#    Make a backup. SIM cards need the public keys that belong to them.
+#
 #  o Generate the private key as below.
 #  $ openssl genpkey -algorithm X25519 -out /etc/open5gs/hnet/curve25519-1.key
 #  $ openssl ecparam -name prime256v1 -genkey -conv_form compressed -out /etc/open5gs/hnet/secp256r1-2.key

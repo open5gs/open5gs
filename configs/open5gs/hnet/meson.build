@@ -28,11 +28,15 @@ hnet_security = '''
   secp256r1-6.key
 '''.split()
 
+# These keys are public. They are only used by the tests in the build directory.
 foreach file : hnet_security
-    gen = configure_file(
+    configure_file(
             input : file,
             output : file,
             configuration : conf_data)
-    meson.add_install_script(python3_exe, '-c',
-            install_conf.format(gen, hnet_sysconfdir))
 endforeach
+
+# Every installation gets its own keys.
+meson.add_install_script(
+        join_paths(open5gs_source_dir, 'misc', 'install-hnkey.sh'),
+        hnet_sysconfdir)

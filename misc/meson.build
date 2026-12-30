@@ -22,4 +22,10 @@ conf_data.set('sysconfdir', sysconfdir)
 conf_data.set('libdir', libdir)
 conf_data.set('localstatedir', localstatedir)
 
+# Used by the post-installation script of the Debian package
+configure_file(
+        input : 'install-hnkey.sh',
+        output : 'install-hnkey.sh',
+        configuration : conf_data)
+
 subdir('db')

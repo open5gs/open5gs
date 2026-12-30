@@ -33,6 +33,7 @@ libdir = join_paths(prefix, get_option('libdir'))
 sysconfdir = join_paths(prefix, get_option('sysconfdir'))
 localstatedir = join_paths(prefix, get_option('localstatedir'))
 
+open5gs_source_dir = meson.current_source_dir()
 open5gs_build_dir = meson.current_build_dir()
 
 cc = meson.get_compiler('c')
