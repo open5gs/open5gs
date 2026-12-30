@@ -19,12 +19,13 @@
 
 #include "test-common.h"
 
-static void send_release_request_with_pti(abts_case *tc,
-        ogs_socknode_t *ngap, test_sess_t *sess, uint8_t pti)
+/* Send a 5GSM request with the given PSI and PTI in its 5GSM header. */
+static void send_gsm_request(abts_case *tc,
+        ogs_socknode_t *ngap, test_sess_t *sess, ogs_pkbuf_t *gsmbuf,
+        uint8_t psi, uint8_t pti)
 {
     int rv;
     ogs_nas_5gsm_header_t *gsm_header = NULL;
-    ogs_pkbuf_t *gsmbuf = NULL;
     ogs_pkbuf_t *gmmbuf = NULL;
     ogs_pkbuf_t *sendbuf = NULL;
 
@@ -32,11 +33,12 @@ static void send_release_request_with_pti(abts_case *tc,
     sess->ul_nas_transport_param.dnn = 0;
     sess->ul_nas_transport_param.s_nssai = 0;
 
-    gsmbuf = testgsm_build_pdu_session_release_request(sess);
     ABTS_PTR_NOTNULL(tc, gsmbuf);
     gsm_header = (ogs_nas_5gsm_header_t *)gsmbuf->data;
+    gsm_header->pdu_session_identity = psi;
     gsm_header->procedure_transaction_identity = pti;
 
+    /* The UL NAS TRANSPORT always has the PSI of the session. */
     gmmbuf = testgmm_build_ul_nas_transport(sess,
             OGS_NAS_PAYLOAD_CONTAINER_N1_SM_INFORMATION, gsmbuf);
     ABTS_PTR_NOTNULL(tc, gmmbuf);
@@ -44,6 +46,33 @@ static void send_release_request_with_pti(abts_case *tc,
     ABTS_PTR_NOTNULL(tc, sendbuf);
     rv = testgnb_ngap_send(ngap, sendbuf);
     ABTS_INT_EQUAL(tc, OGS_OK, rv);
+}
+
+/* Receive the reject of a request with an invalid PSI. */
+static void recv_invalid_psi_reject(abts_case *tc,
+        ogs_socknode_t *ngap, test_sess_t *sess,
+        uint8_t message_type, uint8_t psi, uint8_t pti)
+{
+    test_ue_t *test_ue = sess->test_ue;
+    ogs_pkbuf_t *recvbuf = NULL;
+
+    recvbuf = testgnb_ngap_read(ngap);
+    ABTS_PTR_NOTNULL(tc, recvbuf);
+    testngap_recv(test_ue, recvbuf);
+    ABTS_INT_EQUAL(tc,
+            NGAP_ProcedureCode_id_DownlinkNASTransport,
+            test_ue->ngap_procedure_code);
+    ABTS_INT_EQUAL(tc, message_type, test_ue->gsm_message_type);
+    ABTS_INT_EQUAL(tc, OGS_5GSM_CAUSE_INVALID_PDU_SESSION_IDENTITY,
+            test_ue->gsm_reject_cause);
+
+    /*
+     * The DL NAS TRANSPORT has the PSI of the session. The reject has the
+     * PSI and PTI of the request.
+     */
+    ABTS_INT_EQUAL(tc, sess->psi, test_ue->dl_nas_transport_psi);
+    ABTS_INT_EQUAL(tc, psi, test_ue->gsm_psi);
+    ABTS_INT_EQUAL(tc, pti, sess->pti);
 }
 
 static void test1_func(abts_case *tc, void *data)
@@ -58,6 +87,7 @@ static void test1_func(abts_case *tc, void *data)
     ogs_pkbuf_t *recvbuf;
     ogs_ngap_message_t message;
     int i;
+    uint8_t invalid_psi[] = { 0, 16, 7 };
 
     uint8_t tmp[OGS_HUGE_LEN];
     char *_gtp_payload = "34ff0024"
@@ -435,10 +465,12 @@ static void test1_func(abts_case *tc, void *data)
      * and answers a request with an unassigned PTI with 5GSM STATUS, cause
      * #81. The PDU session is kept in both cases.
      */
-    send_release_request_with_pti(tc, ngap, sess,
-            OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_RESERVED);
-    send_release_request_with_pti(tc, ngap, sess,
-            OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED);
+    send_gsm_request(tc, ngap, sess,
+            testgsm_build_pdu_session_release_request(sess),
+            sess->psi, OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_RESERVED);
+    send_gsm_request(tc, ngap, sess,
+            testgsm_build_pdu_session_release_request(sess),
+            sess->psi, OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED);
 
     /* Receive DL NAS transport + 5GSM status */
     recvbuf = testgnb_ngap_read(ngap);
@@ -450,6 +482,42 @@ static void test1_func(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, OGS_NAS_5GS_5GSM_STATUS, test_ue->gsm_message_type);
     ABTS_INT_EQUAL(tc,
             OGS_5GSM_CAUSE_INVALID_PTI_VALUE, test_ue->gsm_status_cause);
+
+    /*
+     * Issue #5402
+     *
+     * The PSI of the 5GSM header is not the one of the UL NAS TRANSPORT (6).
+     *
+     * PSI 5 is another active session, so the network ignores the requests.
+     * The next message that the UE receives is the reject of PSI 0 below.
+     */
+    send_gsm_request(tc, ngap, sess,
+            testgsm_build_pdu_session_modification_request(qos_flow, 0, 0, 0),
+            5, 9);
+    ogs_msleep(100);
+    send_gsm_request(tc, ngap, sess,
+            testgsm_build_pdu_session_release_request(sess), 5, 10);
+    ogs_msleep(100);
+
+    /* Unassigned, reserved and inactive PSI: reject, cause #43 */
+    for (i = 0; i < OGS_ARRAY_SIZE(invalid_psi); i++) {
+        send_gsm_request(tc, ngap, sess,
+                testgsm_build_pdu_session_modification_request(
+                    qos_flow, 0, 0, 0),
+                invalid_psi[i], 11);
+        recv_invalid_psi_reject(tc, ngap, sess,
+                OGS_NAS_5GS_PDU_SESSION_MODIFICATION_REJECT,
+                invalid_psi[i], 11);
+
+        send_gsm_request(tc, ngap, sess,
+                testgsm_build_pdu_session_release_request(sess),
+                invalid_psi[i], 12);
+        recv_invalid_psi_reject(tc, ngap, sess,
+                OGS_NAS_5GS_PDU_SESSION_RELEASE_REJECT,
+                invalid_psi[i], 12);
+    }
+
+    /* The PDU session is kept after all of these requests. */
 
     /* Send GTP-U ICMP Packet */
     rv = test_gtpu_send_ping(gtpu, qos_flow, TEST_PING_IPV4);

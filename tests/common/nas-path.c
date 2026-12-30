@@ -92,6 +92,7 @@ void testgsm_recv(test_sess_t *sess, ogs_pkbuf_t *pkbuf)
     sess->pti = message.gsm.h.procedure_transaction_identity;
 
     test_ue->gsm_message_type = message.gsm.h.message_type;
+    test_ue->gsm_psi = message.gsm.h.pdu_session_identity;
     switch (message.gsm.h.message_type) {
     case OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_ACCEPT:
         testgsm_handle_pdu_session_establishment_accept(sess,
@@ -105,7 +106,13 @@ void testgsm_recv(test_sess_t *sess, ogs_pkbuf_t *pkbuf)
         break;
     case OGS_NAS_5GS_PDU_SESSION_RELEASE_COMMAND:
         break;
+    case OGS_NAS_5GS_PDU_SESSION_MODIFICATION_REJECT:
+        test_ue->gsm_reject_cause =
+            message.gsm.pdu_session_modification_reject.gsm_cause;
+        break;
     case OGS_NAS_5GS_PDU_SESSION_RELEASE_REJECT:
+        test_ue->gsm_reject_cause =
+            message.gsm.pdu_session_release_reject.gsm_cause;
         break;
     case OGS_NAS_5GS_5GSM_STATUS:
         test_ue->gsm_status_cause = message.gsm.gsm_status.gsm_cause;

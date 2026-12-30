@@ -643,6 +643,46 @@ ogs_pkbuf_t *gsm_build_invalid_pti_status(smf_sess_t *sess)
     return ogs_nas_5gs_plain_encode(&message);
 }
 
+/*
+ * Issue #5402
+ *
+ * TS 24.501 7.3.2, 6.4.2.6 and 6.4.3.6: the answer to a PDU session
+ * modification or release request with an invalid PDU session identity is
+ * the matching reject, cause #43.
+ *
+ * The reject carries the PSI and PTI of the request. Those of the session
+ * selected by the AMF are not used, because the UE locally releases the
+ * PDU session that is rejected with this cause.
+ *
+ * The caller passes only a modification or release request.
+ */
+ogs_pkbuf_t *gsm_build_invalid_psi_reject(ogs_nas_5gsm_header_t *request)
+{
+    ogs_nas_5gs_message_t message;
+
+    ogs_assert(request);
+
+    memset(&message, 0, sizeof(message));
+    message.gsm.h.extended_protocol_discriminator =
+            OGS_NAS_EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM;
+    message.gsm.h.pdu_session_identity = request->pdu_session_identity;
+    message.gsm.h.procedure_transaction_identity =
+            request->procedure_transaction_identity;
+
+    if (request->message_type == OGS_NAS_5GS_PDU_SESSION_RELEASE_REQUEST) {
+        message.gsm.h.message_type = OGS_NAS_5GS_PDU_SESSION_RELEASE_REJECT;
+        message.gsm.pdu_session_release_reject.gsm_cause =
+                OGS_5GSM_CAUSE_INVALID_PDU_SESSION_IDENTITY;
+    } else {
+        message.gsm.h.message_type =
+                OGS_NAS_5GS_PDU_SESSION_MODIFICATION_REJECT;
+        message.gsm.pdu_session_modification_reject.gsm_cause =
+                OGS_5GSM_CAUSE_INVALID_PDU_SESSION_IDENTITY;
+    }
+
+    return ogs_nas_5gs_plain_encode(&message);
+}
+
 void gsm_encode_default_qos_rule(
         ogs_nas_qos_rule_t *qos_rule, smf_bearer_t *qos_flow)
 {

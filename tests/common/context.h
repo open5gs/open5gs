@@ -411,6 +411,8 @@ typedef struct test_ue_s {
     uint8_t dl_nas_transport_psi;
     uint8_t gsm_message_type;
     uint8_t gsm_status_cause;
+    uint8_t gsm_reject_cause;
+    uint8_t gsm_psi; /* PSI of the 5GSM header */
 
     /* EPC: Last received message */
     S1AP_ProcedureCode_t s1ap_procedure_code;

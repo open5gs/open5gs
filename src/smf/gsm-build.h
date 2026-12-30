@@ -42,6 +42,7 @@ ogs_pkbuf_t *gsm_build_pdu_session_release_reject(
         smf_sess_t *sess, ogs_nas_5gsm_cause_t gsm_cause);
 
 ogs_pkbuf_t *gsm_build_invalid_pti_status(smf_sess_t *sess);
+ogs_pkbuf_t *gsm_build_invalid_psi_reject(ogs_nas_5gsm_header_t *request);
 
 void gsm_encode_default_qos_rule(
         ogs_nas_qos_rule_t *qos_rule, smf_bearer_t *qos_flow);

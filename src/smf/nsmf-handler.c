@@ -623,6 +623,7 @@ bool smf_nsmf_handle_update_sm_context(
     OpenAPI_ref_to_binary_data_t *n2SmMsg = NULL;
 
     ogs_nas_5gsm_header_t *gsm_header = NULL;
+    uint8_t psi;
     ogs_pkbuf_t *n1smbuf = NULL;
     ogs_pkbuf_t *n2smbuf = NULL;
 
@@ -748,6 +749,55 @@ bool smf_nsmf_handle_update_sm_context(
                     OGS_SBI_HTTP_STATUS_FORBIDDEN,
                     OGS_SBI_APP_ERRNO_N1_SM_ERRNO,
                     "No PTI", NULL, n1smbuf, NULL,
+                    OpenAPI_n2_sm_info_type_NULL, OpenAPI_up_cnx_state_NULL);
+            return false;
+        }
+
+        /*
+         * Issue #5402
+         *
+         * The AMF selects this session with the PSI of the UL NAS TRANSPORT.
+         * Do not run a modification or release request on it if the 5GSM
+         * header has a different PSI. Check it before sess->pti is changed,
+         * so that a running procedure keeps its PTI.
+         */
+        psi = gsm_header->pdu_session_identity;
+        if (psi != sess->psi &&
+            (gsm_header->message_type ==
+                OGS_NAS_5GS_PDU_SESSION_MODIFICATION_REQUEST ||
+             gsm_header->message_type ==
+                OGS_NAS_5GS_PDU_SESSION_RELEASE_REQUEST)) {
+
+            /*
+             * The PSI belongs to another session of this UE. A reject with
+             * cause #43 would make the UE release a valid session, so ignore
+             * the message (TS 24.501 7.8). The AMF still needs an answer.
+             * It sends nothing to the UE for 204 No Content.
+             */
+            if (psi != OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED &&
+                smf_sess_find_by_psi(smf_ue, psi)) {
+                ogs_warn("[PSI:%d] Ignore 5GSM message [%d] for PSI [%d]",
+                        sess->psi, gsm_header->message_type, psi);
+                if (ogs_sbi_send_http_status_no_content(stream) == false)
+                    ogs_error("[PSI:%d] Cannot send 204 No Content",
+                            sess->psi);
+                return false;
+            }
+
+            /*
+             * The PSI is unassigned or reserved (TS 24.501 7.3.2), or its
+             * session is not active in this SMF (6.4.2.6 and 6.4.3.6).
+             */
+            ogs_warn("[PSI:%d] Invalid PSI [%d] in 5GSM message [%d]",
+                    sess->psi, psi, gsm_header->message_type);
+            n1smbuf = gsm_build_invalid_psi_reject(gsm_header);
+            if (!n1smbuf)
+                ogs_error("[PSI:%d] gsm_build_invalid_psi_reject() failed",
+                        sess->psi);
+            smf_sbi_send_sm_context_update_error(stream,
+                    OGS_SBI_HTTP_STATUS_FORBIDDEN,
+                    OGS_SBI_APP_ERRNO_N1_SM_ERRNO,
+                    "Invalid PDU session identity", NULL, n1smbuf, NULL,
                     OpenAPI_n2_sm_info_type_NULL, OpenAPI_up_cnx_state_NULL);
             return false;
         }
