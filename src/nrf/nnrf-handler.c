@@ -133,6 +133,17 @@ bool nrf_nnrf_handle_nf_register(ogs_sbi_nf_instance_t *nf_instance,
         return false;
     }
 
+    if (ogs_strcasecmp(nf_instance->id, NFProfile->nf_instance_id) != 0) {
+        ogs_error("NFInstanceId mismatch [%s:%s]",
+                nf_instance->id, NFProfile->nf_instance_id);
+        ogs_assert(true ==
+            ogs_sbi_server_send_error(
+                stream, OGS_SBI_HTTP_STATUS_BAD_REQUEST,
+                recvmsg, "NFInstanceId mismatch",
+                NFProfile->nf_instance_id, NULL));
+        return false;
+    }
+
     if (!NFProfile->nf_type) {
         ogs_error("No NFProfile.NFType");
         ogs_assert(true ==
