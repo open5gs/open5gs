@@ -1687,7 +1687,7 @@ out:
     }
 
     ogs_info("Downlink Data Notification Acknowledge%s%s",
-            s11_xact->data ? " bearer_id present" : "",
+            bearer_id != OGS_INVALID_POOL_ID ? " bearer_id present" : "",
             sgwc_ue ? " ue present" : "");
 
     if (sgwc_ue)

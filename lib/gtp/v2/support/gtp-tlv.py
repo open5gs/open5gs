@@ -566,6 +566,12 @@ type_list["Selection Mode"]["size"] = 1                 # Type : 128
 type_list["Node Type"]["size"] = 1                      # Type : 135
 type_list["Node Features"]["size"] = 1                  # Type : 152
 
+# Minimum length of an IE with a variable length. The parser ignores a shorter
+# IE, as if it were absent. Do not use it for an IE that is mandatory in a
+# Request, because the answer to a short one is "Invalid length"
+# (TS 29.274 7.7.7).
+type_list["Cause"]["min_size"] = 2                      # Type : 2
+
 f = open(outdir + 'message.h', 'w')
 output_header_to_file(f)
 f.write("""#if !defined(OGS_GTP_INSIDE) && !defined(OGS_GTP_COMPILATION)
@@ -772,6 +778,8 @@ for (k, v) in sorted_type_list:
         f.write("    OGS_GTP2_%s_TYPE,\n" % v_upper(k))
         if "size" in type_list[k]:
             f.write("    %d,\n" % type_list[k]["size"])
+        elif "min_size" in type_list[k]:
+            f.write("    %d,\n" % type_list[k]["min_size"])
         else:
             f.write("    0,\n")
         f.write("    %d,\n" % instance)

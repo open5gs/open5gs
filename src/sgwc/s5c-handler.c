@@ -87,6 +87,39 @@ static void bearer_timeout(ogs_gtp_xact_t *xact, void *data)
     }
 }
 
+/*
+ * Whether each Bearer Context of an accepted Modify Bearer Response has the
+ * mandatory Cause (TS 29.274 Table 7.2.8-2 and 7.2.8-3).
+ */
+static bool modify_bearer_response_has_bearer_causes(
+        ogs_gtp2_modify_bearer_response_t *rsp)
+{
+    int i;
+
+    ogs_assert(rsp);
+
+    for (i = 0; i < OGS_BEARER_PER_UE; i++) {
+        if (rsp->bearer_contexts_modified[i].presence == 0)
+            break;
+        if (ogs_gtp2_cause_value(&rsp->bearer_contexts_modified[i].cause) ==
+                OGS_GTP2_CAUSE_UNDEFINED_VALUE) {
+            ogs_error("No valid Cause in modified Bearer Context "
+                    "[bearer-index:%d]", i);
+            return false;
+        }
+    }
+
+    if (rsp->bearer_contexts_marked_for_removal.presence &&
+        ogs_gtp2_cause_value(
+                &rsp->bearer_contexts_marked_for_removal.cause) ==
+            OGS_GTP2_CAUSE_UNDEFINED_VALUE) {
+        ogs_error("No valid Cause in removed Bearer Context");
+        return false;
+    }
+
+    return true;
+}
+
 void sgwc_s5c_handle_create_session_response(
         sgwc_sess_t *sess, ogs_gtp_xact_t *s5c_xact,
         ogs_pkbuf_t *gtpbuf, ogs_gtp2_message_t *message)
@@ -146,11 +179,7 @@ void sgwc_s5c_handle_create_session_response(
     /************************
      * Getting Cause Value
      ************************/
-    if (rsp->cause.presence && rsp->cause.data) {
-        ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
-        session_cause = cause->value;
-    }
+    session_cause = ogs_gtp2_cause_value(&rsp->cause);
 
     /************************
      * Check Session Context
@@ -167,6 +196,25 @@ void sgwc_s5c_handle_create_session_response(
     if (!sess || sess != request_sess) {
         ogs_error("No matching session for TEID [Cause:%d]", session_cause);
         cause_value = OGS_GTP2_CAUSE_CONTEXT_NOT_FOUND;
+        goto cleanup;
+    }
+
+    /********************
+     * Check Session Cause
+     *
+     * A response that rejects the session may have only the Cause
+     * (TS 29.274 6.1.1). Check it before the IEs of an accepted session,
+     * so that the MME receives the Cause of the PGW.
+     ********************/
+    if (session_cause == OGS_GTP2_CAUSE_UNDEFINED_VALUE) {
+        /* Tell the MME that the PGW sent the error (TS 29.274 7.7.6). */
+        ogs_error("No valid Cause from PGW");
+        cause_value = OGS_GTP2_CAUSE_INVALID_REPLY_FROM_REMOTE_PEER;
+        goto cleanup;
+    }
+    if (!ogs_gtp2_create_session_is_accepted(session_cause)) {
+        ogs_error("GTP Cause [VALUE:%d]", session_cause);
+        cause_value = session_cause;
         goto cleanup;
     }
 
@@ -202,47 +250,35 @@ void sgwc_s5c_handle_create_session_response(
         }
     }
 
-    if (rsp->cause.presence == 0) {
-        ogs_error("No Cause [VALUE:%d]", session_cause);
-        cause_value = OGS_GTP2_CAUSE_CONDITIONAL_IE_MISSING;
-    }
-
     if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED)
         goto cleanup;
 
     /********************
-     * Check Cause Value
+     * Check Bearer Cause
      ********************/
     ogs_assert(cause_value == OGS_GTP2_CAUSE_REQUEST_ACCEPTED);
 
     for (i = 0; i < OGS_BEARER_PER_UE; i++) {
-        ogs_gtp2_cause_t *cause = NULL;
-        if (rsp->bearer_contexts_created[i].cause.presence == 0) {
+        if (rsp->bearer_contexts_created[i].presence == 0) {
             break;
         }
 
-        cause = rsp->bearer_contexts_created[i].cause.data;
-        if (cause == NULL) {
-            ogs_error("No Cause Data");
-            continue;
+        /*
+         * Cause is mandatory in the Bearer Context (TS 29.274 Table 7.2.2-2).
+         * Without it, do not activate the bearer.
+         */
+        bearer_cause = ogs_gtp2_cause_value(
+                &rsp->bearer_contexts_created[i].cause);
+        if (bearer_cause == OGS_GTP2_CAUSE_UNDEFINED_VALUE) {
+            ogs_error("No valid Bearer Cause from PGW [bearer-index:%d]", i);
+            cause_value = OGS_GTP2_CAUSE_INVALID_REPLY_FROM_REMOTE_PEER;
+            goto cleanup;
         }
-        bearer_cause = cause->value;
         if (bearer_cause != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
             ogs_error("GTP Bearer Cause [VALUE:%d]", bearer_cause);
             cause_value = bearer_cause;
             goto cleanup;
         }
-    }
-
-    if (session_cause != OGS_GTP2_CAUSE_REQUEST_ACCEPTED &&
-        session_cause != OGS_GTP2_CAUSE_REQUEST_ACCEPTED_PARTIALLY &&
-        session_cause !=
-            OGS_GTP2_CAUSE_NEW_PDN_TYPE_DUE_TO_NETWORK_PREFERENCE &&
-        session_cause !=
-            OGS_GTP2_CAUSE_NEW_PDN_TYPE_DUE_TO_SINGLE_ADDRESS_BEARER_ONLY) {
-        ogs_error("GTP Cause [VALUE:%d]", session_cause);
-        cause_value = session_cause;
-        goto cleanup;
     }
 
     /********************
@@ -393,6 +429,7 @@ void sgwc_s5c_handle_modify_bearer_response(
     uint8_t cause_value = OGS_GTP2_CAUSE_UNDEFINED_VALUE;
     uint8_t session_cause = OGS_GTP2_CAUSE_UNDEFINED_VALUE;
     int modify_action;
+    ogs_pool_id_t assoc_xact_id;
 
     sgwc_ue_t *sgwc_ue = NULL;
     ogs_pkbuf_t *pkbuf = NULL;
@@ -410,26 +447,24 @@ void sgwc_s5c_handle_modify_bearer_response(
      * Check Transaction
      ********************/
     ogs_assert(s5c_xact);
-    s11_xact = ogs_gtp_xact_find_by_id(s5c_xact->assoc_xact_id);
+
+    /* The commit releases s5c_xact. Read what is used below before it. */
+    assoc_xact_id = s5c_xact->assoc_xact_id;
+    modify_action = s5c_xact->modify_action;
+    s11_xact = ogs_gtp_xact_find_by_id(assoc_xact_id);
 
     rv = ogs_gtp_xact_commit(s5c_xact);
     ogs_expect(rv == OGS_OK);
 
     if (!s11_xact) {
-        ogs_error("No S11 Transaction (assoc_xact_id=%u)",
-                s5c_xact->assoc_xact_id);
+        ogs_error("No S11 Transaction (assoc_xact_id=%u)", assoc_xact_id);
         return;
     }
-    modify_action = s5c_xact->modify_action;
 
     /************************
      * Getting Cause Value
      ************************/
-    if (rsp->cause.presence && rsp->cause.data) {
-        ogs_gtp2_cause_t *cause = rsp->cause.data;
-        ogs_assert(cause);
-        session_cause = cause->value;
-    }
+    session_cause = ogs_gtp2_cause_value(&rsp->cause);
 
     /************************
      * Check Session Context
@@ -463,9 +498,10 @@ void sgwc_s5c_handle_modify_bearer_response(
      *****************************************/
     ogs_assert(cause_value == OGS_GTP2_CAUSE_REQUEST_ACCEPTED);
 
-    if (rsp->cause.presence == 0) {
-        ogs_error("No Cause [VALUE:%d]", session_cause);
-        cause_value = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+    if (session_cause == OGS_GTP2_CAUSE_UNDEFINED_VALUE) {
+        /* Tell the MME that the PGW sent the error (TS 29.274 7.7.6). */
+        ogs_error("No valid Cause from PGW");
+        cause_value = OGS_GTP2_CAUSE_INVALID_REPLY_FROM_REMOTE_PEER;
     }
 
     if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED) {
@@ -534,6 +570,19 @@ void sgwc_s5c_handle_modify_bearer_response(
         ogs_assert(OGS_OK ==
             sgwc_gtp_send_create_session_response(sess, s11_xact));
     } else {
+        /*
+         * Only the response that is forwarded to the MME is checked. For a
+         * Path Switch, the SGW-C builds its own response above, and the
+         * Open5GS SMF does not send the Bearer Cause then.
+         */
+        if (!modify_bearer_response_has_bearer_causes(rsp)) {
+            ogs_error("Invalid Modify Bearer Response from PGW");
+            ogs_gtp_send_error_message(s11_xact, sgwc_ue->mme_s11_teid,
+                    OGS_GTP2_MODIFY_BEARER_RESPONSE_TYPE,
+                    OGS_GTP2_CAUSE_INVALID_REPLY_FROM_REMOTE_PEER);
+            return;
+        }
+
         message->h.type = OGS_GTP2_MODIFY_BEARER_RESPONSE_TYPE;
         message->h.teid = sgwc_ue->mme_s11_teid;
 
@@ -561,6 +610,7 @@ void sgwc_s5c_handle_delete_session_response(
     int rv;
     uint8_t cause_value = OGS_GTP2_CAUSE_UNDEFINED_VALUE;
     uint8_t session_cause = OGS_GTP2_CAUSE_UNDEFINED_VALUE;
+    ogs_pool_id_t assoc_xact_id;
 
     sgwc_ue_t *sgwc_ue = NULL;
 
@@ -577,14 +627,16 @@ void sgwc_s5c_handle_delete_session_response(
      * Check Transaction
      ********************/
     ogs_assert(s5c_xact);
-    s11_xact = ogs_gtp_xact_find_by_id(s5c_xact->assoc_xact_id);
+
+    /* The commit releases s5c_xact. Read what is used below before it. */
+    assoc_xact_id = s5c_xact->assoc_xact_id;
+    s11_xact = ogs_gtp_xact_find_by_id(assoc_xact_id);
 
     rv = ogs_gtp_xact_commit(s5c_xact);
     ogs_expect(rv == OGS_OK);
 
     if (!s11_xact) {
-        ogs_error("No S11 Transaction (assoc_xact_id=%u)",
-                s5c_xact->assoc_xact_id);
+        ogs_error("No S11 Transaction (assoc_xact_id=%u)", assoc_xact_id);
         return;
     }
 
@@ -1084,6 +1136,7 @@ void sgwc_s5c_handle_bearer_resource_failure_indication(
 {
     int rv;
     uint8_t cause_value = 0;
+    ogs_pool_id_t assoc_xact_id;
     ogs_gtp_xact_t *s11_xact = NULL;
     ogs_gtp2_bearer_resource_failure_indication_t *ind = NULL;
 
@@ -1099,14 +1152,16 @@ void sgwc_s5c_handle_bearer_resource_failure_indication(
      * Check Transaction
      ********************/
     ogs_assert(s5c_xact);
-    s11_xact = ogs_gtp_xact_find_by_id(s5c_xact->assoc_xact_id);
+
+    /* The commit releases s5c_xact. Read what is used below before it. */
+    assoc_xact_id = s5c_xact->assoc_xact_id;
+    s11_xact = ogs_gtp_xact_find_by_id(assoc_xact_id);
 
     rv = ogs_gtp_xact_commit(s5c_xact);
     ogs_expect(rv == OGS_OK);
 
     if (!s11_xact) {
-        ogs_error("No S11 Transaction (assoc_xact_id=%u)",
-                s5c_xact->assoc_xact_id);
+        ogs_error("No S11 Transaction (assoc_xact_id=%u)", assoc_xact_id);
         return;
     }
 

@@ -630,6 +630,16 @@ static int tlv_parse_compound(void *msg, ogs_tlv_desc_t *parent_desc,
             }
 
             *presence_p = 1;
+        } else if (desc->ctype == OGS_TLV_VAR_STR &&
+                tlv->length < desc->length) {
+            /*
+             * The IE is too short for the structure that its readers use.
+             * Leave it absent, so that the check for a missing IE also covers
+             * this case. The other IEs of the message are still parsed.
+             */
+            ogs_warn("Ignore short TLV [%s] length %d. "
+                    "It should be at least %d",
+                    desc->name, tlv->length, desc->length);
         } else {
             ogs_trace("PARSE %sL#%d [%s] T:%d L:%d I:%d "
                     "(cls:%d vsz:%d) off:%p ",

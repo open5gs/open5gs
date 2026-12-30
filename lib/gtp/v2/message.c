@@ -42,7 +42,7 @@ ogs_tlv_desc_t ogs_gtp2_tlv_desc_cause_0 =
     OGS_TLV_VAR_STR,
     "Cause",
     OGS_GTP2_CAUSE_TYPE,
-    0,
+    2,
     0,
     sizeof(ogs_gtp2_tlv_cause_t),
     { NULL }

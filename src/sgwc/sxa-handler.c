@@ -465,6 +465,37 @@ void sgwc_sxa_handle_session_establishment_response(
     ogs_expect(rv == OGS_OK);
 }
 
+/*
+ * Whether the Delete Bearer Response for a dedicated bearer has the mandatory
+ * Causes (TS 29.274 Table 7.2.10.2-1 and 7.2.10.2-2).
+ */
+static bool delete_bearer_response_has_causes(
+        ogs_gtp2_delete_bearer_response_t *rsp)
+{
+    uint8_t cause_value;
+
+    ogs_assert(rsp);
+
+    cause_value = ogs_gtp2_cause_value(&rsp->cause);
+    if (cause_value == OGS_GTP2_CAUSE_UNDEFINED_VALUE) {
+        ogs_error("No valid Cause from MME");
+        return false;
+    }
+
+    /* A rejection may have no Bearer Context (TS 29.274 6.1.1). */
+    if (cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED &&
+        cause_value != OGS_GTP2_CAUSE_REQUEST_ACCEPTED_PARTIALLY)
+        return true;
+
+    if (ogs_gtp2_cause_value(&rsp->bearer_contexts.cause) ==
+            OGS_GTP2_CAUSE_UNDEFINED_VALUE) {
+        ogs_error("No valid Bearer Cause from MME");
+        return false;
+    }
+
+    return true;
+}
+
 void sgwc_sxa_handle_session_modification_response(
         sgwc_sess_t *sess, ogs_pfcp_xact_t *pfcp_xact,
         ogs_gtp2_message_t *recv_message,
@@ -845,20 +876,34 @@ void sgwc_sxa_handle_session_modification_response(
                 recv_message->h.type = OGS_GTP2_DELETE_BEARER_RESPONSE_TYPE;
                 recv_message->h.teid = sess->pgw_s5c_teid;
 
-                pkbuf = ogs_gtp2_build_msg(recv_message);
-                if (!pkbuf) {
-                    ogs_error("ogs_gtp2_build_msg() failed");
-                    return;
-                }
+                if (!delete_bearer_response_has_causes(
+                            &recv_message->delete_bearer_response)) {
+                    /*
+                     * Do not forward the response without a mandatory Cause
+                     * (TS 29.274 7.7.6). The bearer is removed below as usual.
+                     */
+                    ogs_error("Invalid Delete Bearer Response from MME "
+                            "[EBI:%d]", bearer->ebi);
+                    ogs_gtp_send_error_message(s5c_xact, sess->pgw_s5c_teid,
+                            OGS_GTP2_DELETE_BEARER_RESPONSE_TYPE,
+                            OGS_GTP2_CAUSE_INVALID_REPLY_FROM_REMOTE_PEER);
+                } else {
+                    pkbuf = ogs_gtp2_build_msg(recv_message);
+                    if (!pkbuf) {
+                        ogs_error("ogs_gtp2_build_msg() failed");
+                        return;
+                    }
 
-                rv = ogs_gtp_xact_update_tx(s5c_xact, &recv_message->h, pkbuf);
-                if (rv != OGS_OK) {
-                    ogs_error("ogs_gtp_xact_update_tx() failed");
-                    return;
-                }
+                    rv = ogs_gtp_xact_update_tx(
+                            s5c_xact, &recv_message->h, pkbuf);
+                    if (rv != OGS_OK) {
+                        ogs_error("ogs_gtp_xact_update_tx() failed");
+                        return;
+                    }
 
-                rv = ogs_gtp_xact_commit(s5c_xact);
-                ogs_expect(rv == OGS_OK);
+                    rv = ogs_gtp_xact_commit(s5c_xact);
+                    ogs_expect(rv == OGS_OK);
+                }
             }
 
             sgwc_bearer_remove(bearer);
@@ -1442,6 +1487,7 @@ void sgwc_sxa_handle_session_deletion_response(
     uint8_t cause_value = 0;
     uint32_t teid = 0;
     ogs_pool_id_t sess_id;
+    bool no_peer_cause = false;
 
     sgwc_ue_t *sgwc_ue = NULL;
 
@@ -1487,6 +1533,14 @@ void sgwc_sxa_handle_session_deletion_response(
          * 2. SGW-C sends Delete Session Response to MME.
          */
         gtp_message->h.type = OGS_GTP2_DELETE_SESSION_RESPONSE_TYPE;
+    } else if (gtp_message->h.type == OGS_GTP2_DELETE_SESSION_RESPONSE_TYPE) {
+        no_peer_cause = ogs_gtp2_cause_value(
+                &gtp_message->delete_session_response.cause) ==
+                    OGS_GTP2_CAUSE_UNDEFINED_VALUE;
+    } else if (gtp_message->h.type == OGS_GTP2_DELETE_BEARER_RESPONSE_TYPE) {
+        no_peer_cause = ogs_gtp2_cause_value(
+                &gtp_message->delete_bearer_response.cause) ==
+                    OGS_GTP2_CAUSE_UNDEFINED_VALUE;
     }
 
     switch (gtp_message->h.type) {
@@ -1531,7 +1585,17 @@ void sgwc_sxa_handle_session_deletion_response(
     sgwc_ue = sgwc_ue_find_by_id(sess->sgwc_ue_id);
     ogs_assert(sgwc_ue);
 
-    if (gtp_xact) {
+    if (gtp_xact && no_peer_cause) {
+        /*
+         * The Cause is mandatory. Do not forward the response without it
+         * (TS 29.274 7.7.6). If the Cause was the only IE, the message could
+         * not even be built, and the session would remain.
+         */
+        ogs_error("No valid Cause in GTP message type [%d]",
+                gtp_message->h.type);
+        ogs_gtp_send_error_message(gtp_xact, teid, gtp_message->h.type,
+                OGS_GTP2_CAUSE_INVALID_REPLY_FROM_REMOTE_PEER);
+    } else if (gtp_xact) {
         /*
          * If gtp_message->h.type == OGS_GTP2_DELETE_SESSION_RESPONSE_TYPE
          * Then gtp_xact is S11-XACT

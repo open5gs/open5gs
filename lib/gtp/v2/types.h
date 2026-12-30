@@ -183,6 +183,9 @@ ED4(uint8_t spare:5;,
     uint8_t cs:1;)
 } __attribute__ ((packed)) ogs_gtp2_cause_t;
 
+uint8_t ogs_gtp2_cause_value(ogs_gtp2_tlv_cause_t *octet);
+bool ogs_gtp2_create_session_is_accepted(uint8_t cause_value);
+
 /* 8.7 Aggregate Maximum Bit Rate (AMBR) */
 typedef struct ogs_gtp2_ambr_s {
     uint32_t uplink;
@@ -524,6 +527,8 @@ ED3(uint8_t       ipv4:1;,
         } both;
     };
 } __attribute__ ((packed)) ogs_gtp2_f_teid_t;
+
+int ogs_gtp2_f_teid_check(ogs_gtp2_tlv_f_teid_t *octet);
 
 /* 8.44 UE Time Zone */
 #define OGS_GTP2_UE_TIME_ZONE_NO_ADJUSTMENT_FOR_DAYLIGHT_SAVING_TIME 0

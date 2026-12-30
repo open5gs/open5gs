@@ -587,6 +587,105 @@ static void gtp2_f_teid_length_test(abts_case *tc, void *data)
     ogs_log_set_domain_level(id, level);
 }
 
+/* Parse the IEs of a Create Session Response. The caller frees the result. */
+static ogs_pkbuf_t *parse_create_session_response(abts_case *tc,
+        ogs_gtp2_create_session_response_t *rsp, const uint8_t *data, int len)
+{
+    ogs_pkbuf_t *pkbuf = NULL;
+
+    pkbuf = ogs_pkbuf_alloc(NULL, len);
+    ogs_assert(pkbuf);
+    ogs_pkbuf_put_data(pkbuf, data, len);
+
+    memset(rsp, 0, sizeof(*rsp));
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_tlv_parse_msg(rsp,
+                &ogs_gtp2_tlv_desc_create_session_response, pkbuf,
+                OGS_TLV_MODE_T1_L2_I1));
+
+    return pkbuf;
+}
+
+/*
+ * A Cause needs at least the cause value and the flags octet
+ * (TS 29.274 Figure 8.4-1). The parser leaves a shorter one absent.
+ *
+ * IE types: Cause (0x02), EPS Bearer ID (0x49), Bearer Context (0x5d)
+ */
+static void gtp2_cause_length_test(abts_case *tc, void *data)
+{
+    /* The octet after the empty Cause belongs to the next IE. */
+    const uint8_t empty[] = {
+        0x02, 0x00, 0x00, 0x00,
+        0x5d, 0x00, 0x05, 0x00,
+            0x49, 0x00, 0x01, 0x00, 0x05,
+    };
+    const uint8_t one_octet[] = {
+        0x02, 0x00, 0x01, 0x00, 0x10,
+    };
+    const uint8_t two_octets[] = {
+        0x02, 0x00, 0x02, 0x00, 0x10, 0x00,
+    };
+    /* Rejected, with the type and instance of the offending IE */
+    const uint8_t six_octets[] = {
+        0x02, 0x00, 0x06, 0x00, 0x46, 0x00, 0x57, 0x00, 0x00, 0x00,
+    };
+    /* Only the first of repeated IEs counts, even if it is too short. */
+    const uint8_t repeated[] = {
+        0x02, 0x00, 0x01, 0x00, 0x10,
+        0x02, 0x00, 0x02, 0x00, 0x10, 0x00,
+    };
+    /* The session Cause is valid, the Bearer Cause is too short. */
+    const uint8_t short_bearer_cause[] = {
+        0x02, 0x00, 0x02, 0x00, 0x10, 0x00,
+        0x5d, 0x00, 0x0a, 0x00,
+            0x02, 0x00, 0x01, 0x00, 0x49,
+            0x49, 0x00, 0x01, 0x00, 0x05,
+    };
+    ogs_gtp2_create_session_response_t rsp;
+    ogs_pkbuf_t *pkbuf = NULL;
+
+    pkbuf = parse_create_session_response(tc, &rsp, empty, sizeof(empty));
+    ABTS_INT_EQUAL(tc, 0, rsp.cause.presence);
+    ABTS_INT_EQUAL(tc, OGS_GTP2_CAUSE_UNDEFINED_VALUE,
+            ogs_gtp2_cause_value(&rsp.cause));
+    /* The IE after the short one is still parsed. */
+    ABTS_INT_EQUAL(tc, 1, rsp.bearer_contexts_created[0].presence);
+    ABTS_INT_EQUAL(tc, 5, rsp.bearer_contexts_created[0].eps_bearer_id.u8);
+    ogs_pkbuf_free(pkbuf);
+
+    pkbuf = parse_create_session_response(
+            tc, &rsp, one_octet, sizeof(one_octet));
+    ABTS_INT_EQUAL(tc, 0, rsp.cause.presence);
+    ogs_pkbuf_free(pkbuf);
+
+    pkbuf = parse_create_session_response(
+            tc, &rsp, two_octets, sizeof(two_octets));
+    ABTS_INT_EQUAL(tc, 1, rsp.cause.presence);
+    ABTS_INT_EQUAL(tc, OGS_GTP2_CAUSE_REQUEST_ACCEPTED,
+            ogs_gtp2_cause_value(&rsp.cause));
+    ogs_pkbuf_free(pkbuf);
+
+    pkbuf = parse_create_session_response(
+            tc, &rsp, six_octets, sizeof(six_octets));
+    ABTS_INT_EQUAL(tc, 1, rsp.cause.presence);
+    ABTS_INT_EQUAL(tc, OGS_GTP2_CAUSE_MANDATORY_IE_MISSING,
+            ogs_gtp2_cause_value(&rsp.cause));
+    ogs_pkbuf_free(pkbuf);
+
+    pkbuf = parse_create_session_response(
+            tc, &rsp, repeated, sizeof(repeated));
+    ABTS_INT_EQUAL(tc, 0, rsp.cause.presence);
+    ogs_pkbuf_free(pkbuf);
+
+    pkbuf = parse_create_session_response(
+            tc, &rsp, short_bearer_cause, sizeof(short_bearer_cause));
+    ABTS_INT_EQUAL(tc, 1, rsp.cause.presence);
+    ABTS_INT_EQUAL(tc, 1, rsp.bearer_contexts_created[0].presence);
+    ABTS_INT_EQUAL(tc, 0, rsp.bearer_contexts_created[0].cause.presence);
+    ABTS_INT_EQUAL(tc, 5, rsp.bearer_contexts_created[0].eps_bearer_id.u8);
+    ogs_pkbuf_free(pkbuf);
+}
+
 abts_suite *test_gtp_message(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
@@ -597,6 +696,7 @@ abts_suite *test_gtp_message(abts_suite *suite)
     abts_run_test(suite, gtp1_mm_context_test, NULL);
     abts_run_test(suite, gtp2_tft_ipv6_prefix_length_test, NULL);
     abts_run_test(suite, gtp2_f_teid_length_test, NULL);
+    abts_run_test(suite, gtp2_cause_length_test, NULL);
 
     return suite;
 }

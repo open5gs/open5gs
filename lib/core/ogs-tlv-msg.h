@@ -69,7 +69,7 @@ typedef struct ogs_tlv_desc_s {
     ogs_tlv_type_e ctype;
     const char *name;
     uint16_t type;
-    uint16_t length;
+    uint16_t length; /* Minimum length for OGS_TLV_VAR_STR, 0 if none */
     uint8_t  instance;
     uint16_t vsize;
     void *child_descs[OGS_TLV_MAX_CHILD_DESC];

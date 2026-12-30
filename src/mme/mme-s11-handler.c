@@ -219,20 +219,6 @@ static void mme_s11_create_session_fail(
         ogs_error("No S1 Context");
 }
 
-/* Whether the session Cause of Create Session Response accepts the session */
-static bool create_session_cause_is_accepted(uint8_t session_cause)
-{
-    switch (session_cause) {
-    case OGS_GTP2_CAUSE_REQUEST_ACCEPTED:
-    case OGS_GTP2_CAUSE_REQUEST_ACCEPTED_PARTIALLY:
-    case OGS_GTP2_CAUSE_NEW_PDN_TYPE_DUE_TO_NETWORK_PREFERENCE:
-    case OGS_GTP2_CAUSE_NEW_PDN_TYPE_DUE_TO_SINGLE_ADDRESS_BEARER_ONLY:
-        return true;
-    default:
-        return false;
-    }
-}
-
 /*
  * Reject an additional PDN connection of an attached UE.
  *
@@ -273,7 +259,7 @@ static void mme_s11_reject_additional_pdn(
      * rolling back the session and would forward the request to the PGW.
      * If no response came back, the timeout would release the whole UE.
      */
-    if (!create_session_cause_is_accepted(session_cause)) {
+    if (!ogs_gtp2_create_session_is_accepted(session_cause)) {
         MME_SESS_CLEAR(sess);
         return;
     }
@@ -422,6 +408,19 @@ void mme_s11_handle_create_session_response(
         goto fail;
     }
 
+    /********************
+     * Check Session Cause
+     *
+     * A response that rejects the session may have only the Cause
+     * (TS 29.274 6.1.1). Check it before the IEs of an accepted session.
+     ********************/
+    if (!ogs_gtp2_create_session_is_accepted(session_cause)) {
+        ogs_error("[%s] GTP Cause [VALUE:%d]", mme_ue->imsi_bcd, session_cause);
+        fail_cause = session_cause;
+        fail_reason = "Session Cause not accepted";
+        goto fail;
+    }
+
     /*****************************************
      * Check Mandatory/Conditional IE Missing
      *****************************************/
@@ -476,13 +475,24 @@ void mme_s11_handle_create_session_response(
     }
 
     /********************
-     * Check Cause Value
+     * Check Bearer Cause
      ********************/
     for (i = 0; i < OGS_BEARER_PER_UE; i++) {
         ogs_gtp2_cause_t *cause = NULL;
 
-        if (rsp->bearer_contexts_created[i].cause.presence == 0) {
+        if (rsp->bearer_contexts_created[i].presence == 0) {
             break;
+        }
+        /*
+         * Cause is mandatory in the Bearer Context (TS 29.274 Table 7.2.2-2).
+         * Without it, do not take the bearer as accepted.
+         */
+        if (rsp->bearer_contexts_created[i].cause.presence == 0) {
+            ogs_error("[%s] No Bearer Cause [bearer-index:%d]",
+                    mme_ue->imsi_bcd, i);
+            fail_cause = OGS_GTP2_CAUSE_MANDATORY_IE_MISSING;
+            fail_reason = "No Bearer Cause";
+            goto fail;
         }
         cause = rsp->bearer_contexts_created[i].cause.data;
         ogs_assert(cause);
@@ -495,13 +505,6 @@ void mme_s11_handle_create_session_response(
             fail_reason = "Bearer Context not accepted";
             goto fail;
         }
-    }
-
-    if (!create_session_cause_is_accepted(session_cause)) {
-        ogs_error("[%s] GTP Cause [VALUE:%d]", mme_ue->imsi_bcd, session_cause);
-        fail_cause = session_cause;
-        fail_reason = "Session Cause not accepted";
-        goto fail;
     }
 
     if (rsp->aggregate_maximum_bit_rate.presence &&
