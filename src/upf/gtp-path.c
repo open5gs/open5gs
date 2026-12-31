@@ -137,6 +137,12 @@ static void _gtpv1_tun_recv_common_one(ogs_socket_t fd, ogs_pkbuf_t *recvbuf, bo
                 ogs_pkbuf_put(replybuf, OGS_MAX_PKT_LEN-OGS_TUN_MAX_HEADROOM);
                 size = arp_reply(replybuf->data, recvbuf->data, recvbuf->len,
                     proxy_mac_addr);
+                if (!size) {
+                    /* No reply was built. Do not write an empty packet. */
+                    ogs_error("Cannot build ARP reply [len:%u]", recvbuf->len);
+                    ogs_pkbuf_free(replybuf);
+                    goto cleanup;
+                }
                 ogs_pkbuf_trim(replybuf, size);
                 ogs_info("[SEND] reply to ARP request: %u", size);
             } else {
@@ -150,6 +156,12 @@ static void _gtpv1_tun_recv_common_one(ogs_socket_t fd, ogs_pkbuf_t *recvbuf, bo
             ogs_pkbuf_put(replybuf, OGS_MAX_PKT_LEN-OGS_TUN_MAX_HEADROOM);
             size = nd_reply(replybuf->data, recvbuf->data, recvbuf->len,
                 proxy_mac_addr);
+            if (!size) {
+                /* No reply was built. Do not write an empty packet. */
+                ogs_error("Cannot build ND reply [len:%u]", recvbuf->len);
+                ogs_pkbuf_free(replybuf);
+                goto cleanup;
+            }
             ogs_pkbuf_trim(replybuf, size);
             ogs_info("[SEND] reply to ND solicit: %u", size);
         }
