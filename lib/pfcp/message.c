@@ -3271,6 +3271,28 @@ ogs_tlv_desc_t ogs_pfcp_tlv_desc_binding_indication =
     { NULL }
 };
 
+ogs_tlv_desc_t ogs_pfcp_tlv_desc_nullable_urr_id =
+{
+    OGS_TLV_NULLABLE_UINT32,
+    "URR ID",
+    OGS_PFCP_URR_ID_TYPE,
+    4,
+    0,
+    sizeof(ogs_pfcp_tlv_nullable_urr_id_t),
+    { NULL }
+};
+
+ogs_tlv_desc_t ogs_pfcp_tlv_desc_nullable_qer_id =
+{
+    OGS_TLV_NULLABLE_UINT32,
+    "QER ID",
+    OGS_PFCP_QER_ID_TYPE,
+    4,
+    0,
+    sizeof(ogs_pfcp_tlv_nullable_qer_id_t),
+    { NULL }
+};
+
 ogs_tlv_desc_t ogs_pfcp_tlv_desc_ethernet_packet_filter =
 {
     OGS_TLV_COMPOUND,
@@ -3976,8 +3998,8 @@ ogs_tlv_desc_t ogs_pfcp_tlv_desc_update_pdr =
         &ogs_pfcp_tlv_desc_precedence,
         &ogs_pfcp_tlv_desc_pdi,
         &ogs_pfcp_tlv_desc_far_id,
-        &ogs_pfcp_tlv_desc_urr_id,
-        &ogs_pfcp_tlv_desc_qer_id,
+        &ogs_pfcp_tlv_desc_nullable_urr_id,
+        &ogs_pfcp_tlv_desc_nullable_qer_id,
         &ogs_pfcp_tlv_desc_activate_predefined_rules,
         &ogs_pfcp_tlv_desc_deactivate_predefined_rules,
         &ogs_pfcp_tlv_desc_activation_time,

@@ -66,6 +66,7 @@ static uint8_t tlv_ctype2mode(ogs_tlv_type_e ctype, uint8_t msg_mode)
     case OGS_TLV_INT16:
     case OGS_TLV_INT24:
     case OGS_TLV_INT32:
+    case OGS_TLV_NULLABLE_UINT32:
     case OGS_TLV_FIXED_STR:
     case OGS_TLV_VAR_STR:
     case OGS_TLV_NULL:
@@ -146,6 +147,21 @@ static ogs_tlv_t *tlv_add_leaf(
     case OGS_TV_INT32:
     {
         ogs_tlv_uint32_t *v = (ogs_tlv_uint32_t *)msg;
+
+        v->u32 = htobe32(v->u32);
+        length = 4;
+        value = &v->u32;
+        break;
+    }
+    case OGS_TLV_NULLABLE_UINT32:
+    {
+        ogs_tlv_nullable_uint32_t *v = (ogs_tlv_nullable_uint32_t *)msg;
+
+        if (v->null_length) {
+            length = 0;
+            value = NULL;
+            break;
+        }
 
         v->u32 = htobe32(v->u32);
         length = 4;
@@ -464,6 +480,24 @@ static int tlv_parse_leaf(void *msg, ogs_tlv_desc_t *desc, ogs_tlv_t *tlv)
                ((((uint8_t*)tlv->value)[1]<<16)&0x00ff0000) |
                ((((uint8_t*)tlv->value)[2]<< 8)&0x0000ff00) |
                ((((uint8_t*)tlv->value)[3]    )&0x000000ff);
+        break;
+    }
+    case OGS_TLV_NULLABLE_UINT32:
+    {
+        ogs_tlv_nullable_uint32_t *v = (ogs_tlv_nullable_uint32_t *)msg;
+
+        /* Length 0 has a meaning of its own. Do not read it as value 0. */
+        v->null_length = (tlv->length == 0);
+        if (v->null_length)
+            break;
+
+        if (tlv->length != 4) {
+            ogs_error("Invalid TLV length %d. It should be 0 or 4",
+                    tlv->length);
+            return OGS_ERROR;
+        }
+        memcpy(&v->u32, tlv->value, sizeof(v->u32));
+        v->u32 = be32toh(v->u32);
         break;
     }
     case OGS_TV_FIXED_STR:

@@ -696,6 +696,81 @@ static void test_uint32_func(abts_case *tc, void *data)
     }
 }
 
+typedef struct {
+    ogs_tlv_nullable_uint32_t value;
+} tlv_nullable_uint32_message_t;
+
+static ogs_tlv_desc_t tlv_desc_nullable_uint32_value = {
+    OGS_TLV_NULLABLE_UINT32, "Nullable UInt32 Value", 1, 4, 0,
+    sizeof(ogs_tlv_nullable_uint32_t), { NULL }
+};
+
+static ogs_tlv_desc_t tlv_desc_nullable_uint32_message = {
+    OGS_TLV_MESSAGE, "Nullable UInt32 Message", 0, 0, 0, 0,
+    { &tlv_desc_nullable_uint32_value, NULL }
+};
+
+/* Length 0, the value 0 and an invalid length must not be mixed up. */
+static void test_nullable_uint32_func(abts_case *tc, void *data)
+{
+    static const struct {
+        uint8_t encoded[9];
+        int len;
+        int rv;
+        bool null_length;
+        uint32_t u32;
+    } t[] = {
+        { { 0, 1, 0, 0 }, 4, OGS_OK, true, 0 },
+        { { 0, 1, 0, 4, 0, 0, 0, 0 }, 8, OGS_OK, false, 0 },
+        { { 0, 1, 0, 4, 0x81, 0x22, 0x33, 0x44 }, 8,
+            OGS_OK, false, 0x81223344U },
+        { { 0, 1, 0, 1, 0 }, 5, OGS_ERROR, false, 0 },
+        { { 0, 1, 0, 3, 0, 0, 0 }, 7, OGS_ERROR, false, 0 },
+        { { 0, 1, 0, 5, 0, 0, 0, 0, 0 }, 9, OGS_ERROR, false, 0 },
+    };
+    ogs_log_level_e level = ogs_log_get_domain_level(OGS_LOG_DOMAIN);
+    tlv_nullable_uint32_message_t message;
+    ogs_pkbuf_t *pkbuf = NULL;
+    int i, rv;
+
+    for (i = 0; i < OGS_ARRAY_SIZE(t); i++) {
+        pkbuf = ogs_pkbuf_alloc(NULL, t[i].len);
+        ogs_assert(pkbuf);
+        ogs_pkbuf_put_data(pkbuf, t[i].encoded, t[i].len);
+
+        memset(&message, 0, sizeof(message));
+
+        /* An invalid length is expected to log errors. */
+        if (t[i].rv != OGS_OK &&
+            level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+            ogs_log_set_domain_level(OGS_LOG_DOMAIN, OGS_LOG_FATAL);
+        rv = ogs_tlv_parse_msg(&message, &tlv_desc_nullable_uint32_message,
+                pkbuf, OGS_TLV_MODE_T2_L2);
+        ogs_log_set_domain_level(OGS_LOG_DOMAIN, level);
+        ogs_pkbuf_free(pkbuf);
+
+        ABTS_INT_EQUAL(tc, t[i].rv, rv);
+        if (rv != OGS_OK)
+            continue;
+
+        ABTS_INT_EQUAL(tc, 1, message.value.presence);
+        ABTS_TRUE(tc, message.value.null_length == t[i].null_length);
+        ABTS_SIZE_EQUAL(tc, t[i].u32, message.value.u32);
+
+        /* Building the message again must give the same octets. */
+        pkbuf = ogs_tlv_build_msg(&tlv_desc_nullable_uint32_message,
+                &message, OGS_TLV_MODE_T2_L2);
+        ABTS_PTR_NOTNULL(tc, pkbuf);
+        if (pkbuf) {
+            ABTS_INT_EQUAL(tc, t[i].len, pkbuf->len);
+            if (pkbuf->len == t[i].len)
+                ABTS_TRUE(tc,
+                    memcmp(pkbuf->data, t[i].encoded, t[i].len) == 0);
+            ogs_pkbuf_free(pkbuf);
+        }
+    }
+}
+
 /* Sample header for tlv_msg */
 #define TLV_AUTHORIZATION_POLICY_SUPPORT_TYPE 21
 #define TLV_AUTHORIZATION_POLICY_SUPPORT_LEN 1
@@ -1240,6 +1315,7 @@ abts_suite *test_tlv(abts_suite *suite)
 
     abts_run_test(suite, test6_func, NULL);
     abts_run_test(suite, test_uint32_func, NULL);
+    abts_run_test(suite, test_nullable_uint32_func, NULL);
 
     abts_run_test(suite, test7_func, NULL);
     abts_run_test(suite, test8_func, NULL);

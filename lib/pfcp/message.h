@@ -787,6 +787,10 @@ extern ogs_tlv_desc_t ogs_pfcp_tlv_desc_local_n3_n9_tunnel_information;
 extern ogs_tlv_desc_t ogs_pfcp_tlv_desc_remote_n3_n9_tunnel_information;
 extern ogs_tlv_desc_t ogs_pfcp_tlv_desc_binding_indication;
 
+/* Information Element TLV Descriptor that accepts length 0 */
+extern ogs_tlv_desc_t ogs_pfcp_tlv_desc_nullable_urr_id;
+extern ogs_tlv_desc_t ogs_pfcp_tlv_desc_nullable_qer_id;
+
 /* Group Information Element TLV Descriptor */
 extern ogs_tlv_desc_t ogs_pfcp_tlv_desc_ethernet_packet_filter;
 extern ogs_tlv_desc_t ogs_pfcp_tlv_desc_redundant_transmission_parameters;
@@ -1216,6 +1220,8 @@ typedef ogs_tlv_octet_t ogs_pfcp_tlv_redundant_n3_n9_transmission_information_t;
 typedef ogs_tlv_octet_t ogs_pfcp_tlv_local_n3_n9_tunnel_information_t;
 typedef ogs_tlv_octet_t ogs_pfcp_tlv_remote_n3_n9_tunnel_information_t;
 typedef ogs_tlv_octet_t ogs_pfcp_tlv_binding_indication_t;
+typedef ogs_tlv_nullable_uint32_t ogs_pfcp_tlv_nullable_urr_id_t;
+typedef ogs_tlv_nullable_uint32_t ogs_pfcp_tlv_nullable_qer_id_t;
 
 /* Structure for Group Information Element */
 typedef struct ogs_pfcp_tlv_ethernet_packet_filter_s {
@@ -1593,8 +1599,8 @@ typedef struct ogs_pfcp_tlv_update_pdr_s {
     ogs_pfcp_tlv_precedence_t precedence;
     ogs_pfcp_tlv_pdi_t pdi;
     ogs_pfcp_tlv_far_id_t far_id;
-    ogs_pfcp_tlv_urr_id_t urr_id;
-    ogs_pfcp_tlv_qer_id_t qer_id;
+    ogs_pfcp_tlv_nullable_urr_id_t urr_id;
+    ogs_pfcp_tlv_nullable_qer_id_t qer_id;
     ogs_pfcp_tlv_activate_predefined_rules_t activate_predefined_rules;
     ogs_pfcp_tlv_deactivate_predefined_rules_t deactivate_predefined_rules;
     ogs_pfcp_tlv_activation_time_t activation_time;

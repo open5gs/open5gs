@@ -219,6 +219,22 @@ def unique_member_name(name, used):
     return "%s_%d" % (name, used[name])
 
 
+# TS 29.244 5.6.3: In these groups, an IE with length 0 requests the UP function
+# to stop applying the rules of that type. List only the IEs whose handler
+# supports it. An IE that is not listed is still rejected if its length is 0.
+nullable_ies = {
+    "Update PDR" : ["URR ID", "QER ID"],
+}
+
+def tlv_name(group, ie_type):
+    if ie_type in nullable_ies.get(group, []):
+        return "nullable_" + v_lower(ie_type)
+    return v_lower(ie_type)
+
+def sorted_nullable_ie_types():
+    return sorted(set(sum(nullable_ies.values(), [])),
+            key=lambda ie_type: int(type_list[ie_type]["type"]))
+
 def compact_row_cells(cells):
     compacted = []
     seen = set()
@@ -852,6 +868,11 @@ tmp = [(k, v["index"]) for k, v in group_list.items()]
 sorted_group_list = sorted(tmp, key=lambda tup: int(tup[1]), reverse=False)
 sorted_group_list = sorted_group_items_by_dependency(sorted_group_list)
 
+f.write("/* Information Element TLV Descriptor that accepts length 0 */\n")
+for k in sorted_nullable_ie_types():
+    f.write("extern ogs_tlv_desc_t ogs_pfcp_tlv_desc_nullable_" + v_lower(k) + ";\n")
+f.write("\n")
+
 f.write("/* Group Information Element TLV Descriptor */\n")
 for (k, v) in sorted_group_list:
     f.write("extern ogs_tlv_desc_t ogs_pfcp_tlv_desc_" + v_lower(k) + ";\n")
@@ -879,6 +900,9 @@ for (k, v) in sorted_type_list:
             assert False, "Unknown size = %d for key = %s" % (type_list[k]["size"], k)
     else:
         f.write("typedef ogs_tlv_octet_t ogs_pfcp_tlv_" + v_lower(k) + "_t;\n")
+for k in sorted_nullable_ie_types():
+    assert type_list[k]["size"] == 4, "Unsupported size for nullable " + k
+    f.write("typedef ogs_tlv_nullable_uint32_t ogs_pfcp_tlv_nullable_" + v_lower(k) + "_t;\n")
 f.write("\n")
 
 tmp = []
@@ -890,9 +914,9 @@ for (k, v) in sorted_group_list:
     for ies in group_list[k]["ies"]:
         member_name = unique_member_name(v_lower(ies["ie_value"]), used_member_names)
         if type_list[ies["ie_type"]]["max_tlv_more"] != "0" and ies["tlv_more"] != "0":
-            f.write("    ogs_pfcp_tlv_" + v_lower(ies["ie_type"]) + "_t " + member_name + "[" + str(int(ies["tlv_more"])+1) + "];\n")
+            f.write("    ogs_pfcp_tlv_" + tlv_name(k, ies["ie_type"]) + "_t " + member_name + "[" + str(int(ies["tlv_more"])+1) + "];\n")
         else:
-            f.write("    ogs_pfcp_tlv_" + v_lower(ies["ie_type"]) + "_t " + member_name + ";\n")
+            f.write("    ogs_pfcp_tlv_" + tlv_name(k, ies["ie_type"]) + "_t " + member_name + ";\n")
     f.write("} ogs_pfcp_tlv_" + v_lower(k) + "_t;\n")
     f.write("\n")
 
@@ -967,6 +991,18 @@ for (k, v) in sorted_type_list:
     f.write("    { NULL }\n")
     f.write("};\n\n")
 
+for k in sorted_nullable_ie_types():
+    f.write("ogs_tlv_desc_t ogs_pfcp_tlv_desc_nullable_%s =\n" % v_lower(k))
+    f.write("{\n")
+    f.write("    OGS_TLV_NULLABLE_UINT32,\n")
+    f.write("    \"%s\",\n" % k)
+    f.write("    OGS_PFCP_%s_TYPE,\n" % v_upper(k))
+    f.write("    %d,\n" % type_list[k]["size"])
+    f.write("    0,\n")
+    f.write("    sizeof(ogs_pfcp_tlv_nullable_%s_t),\n" % v_lower(k))
+    f.write("    { NULL }\n")
+    f.write("};\n\n")
+
 for (k, v) in sorted_group_list:
     f.write("ogs_tlv_desc_t ogs_pfcp_tlv_desc_%s =\n" % v_lower(k))
     f.write("{\n")
@@ -978,7 +1014,7 @@ for (k, v) in sorted_group_list:
     f.write("    sizeof(ogs_pfcp_tlv_%s_t),\n" % v_lower(k))
     f.write("    {\n")
     for ies in group_list[k]["ies"]:
-        f.write("        &ogs_pfcp_tlv_desc_%s,\n" % v_lower(ies["ie_type"]))
+        f.write("        &ogs_pfcp_tlv_desc_%s,\n" % tlv_name(k, ies["ie_type"]))
         if type_list[ies["ie_type"]]["max_tlv_more"] != "0" and ies["tlv_more"] != "0":
             f.write("        &ogs_tlv_desc_more" + str(int(ies["tlv_more"])+1) + ",\n")
     f.write("        NULL,\n")

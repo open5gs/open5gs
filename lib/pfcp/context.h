@@ -470,6 +470,8 @@ void ogs_pfcp_pdr_reorder_by_precedence(
 void ogs_pfcp_pdr_associate_far(ogs_pfcp_pdr_t *pdr, ogs_pfcp_far_t *far);
 void ogs_pfcp_pdr_associate_urr(ogs_pfcp_pdr_t *pdr, ogs_pfcp_urr_t *urr);
 void ogs_pfcp_pdr_associate_qer(ogs_pfcp_pdr_t *pdr, ogs_pfcp_qer_t *qer);
+void ogs_pfcp_pdr_deassociate_all_urrs(ogs_pfcp_pdr_t *pdr);
+void ogs_pfcp_pdr_deassociate_qer(ogs_pfcp_pdr_t *pdr);
 void ogs_pfcp_pdr_remove(ogs_pfcp_pdr_t *pdr);
 void ogs_pfcp_pdr_remove_all(ogs_pfcp_sess_t *sess);
 

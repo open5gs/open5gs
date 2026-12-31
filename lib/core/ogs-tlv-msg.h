@@ -45,6 +45,7 @@ typedef enum {
     OGS_TLV_INT16,
     OGS_TLV_INT24,
     OGS_TLV_INT32,
+    OGS_TLV_NULLABLE_UINT32,
     OGS_TLV_FIXED_STR,
     OGS_TLV_VAR_STR,
     OGS_TLV_NULL,
@@ -117,6 +118,18 @@ typedef struct ogs_tlv_uint32_s {
     ogs_tlv_presence_t presence;
     uint32_t u32;
 } ogs_tlv_uint32_t;
+
+/*
+ * 32-bit Unsigned integer that may also be sent with length 0
+ *
+ * With length 0, presence is 1, null_length is true and u32 has no value.
+ * This is not the same as the 4-octet value 0.
+ */
+typedef struct ogs_tlv_nullable_uint32_s {
+    ogs_tlv_presence_t presence;
+    uint32_t u32;
+    bool null_length;
+} ogs_tlv_nullable_uint32_t;
 
 /* 8-bit Signed integer */
 typedef struct ogs_tlv_int8_s {

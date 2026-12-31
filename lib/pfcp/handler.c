@@ -1332,6 +1332,18 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
                 pdr->outer_header_removal_len);
     }
 
+    /*
+     * TS 29.244 5.6.3: A URR ID or QER ID with length 0 requests to stop
+     * applying all URRs or QERs for this PDR.
+     *
+     * Associating other rules through a URR ID or QER ID with a value is not
+     * supported. ogs_pfcp_sess_clear_since_mark() relies on this.
+     */
+    if (message->urr_id.presence && message->urr_id.null_length)
+        ogs_pfcp_pdr_deassociate_all_urrs(pdr);
+    if (message->qer_id.presence && message->qer_id.null_length)
+        ogs_pfcp_pdr_deassociate_qer(pdr);
+
     ogs_info("Apply Update PDR: PDR-ID[%u]", pdr->id);
     return pdr;
 }

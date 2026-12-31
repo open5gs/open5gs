@@ -2111,6 +2111,26 @@ void ogs_pfcp_pdr_associate_qer(ogs_pfcp_pdr_t *pdr, ogs_pfcp_qer_t *qer)
     pdr->qer = qer;
 }
 
+/* The URRs stay in the session. Other PDRs may still use them. */
+void ogs_pfcp_pdr_deassociate_all_urrs(ogs_pfcp_pdr_t *pdr)
+{
+    int i;
+
+    ogs_assert(pdr);
+
+    for (i = 0; i < pdr->num_of_urr; i++)
+        pdr->urr[i] = NULL;
+    pdr->num_of_urr = 0;
+}
+
+/* The QER stays in the session. Other PDRs may still use it. */
+void ogs_pfcp_pdr_deassociate_qer(ogs_pfcp_pdr_t *pdr)
+{
+    ogs_assert(pdr);
+
+    pdr->qer = NULL;
+}
+
 void ogs_pfcp_pdr_remove(ogs_pfcp_pdr_t *pdr)
 {
     int i;

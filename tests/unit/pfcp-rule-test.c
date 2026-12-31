@@ -959,6 +959,100 @@ static void test_remove_referenced_rules(abts_case *tc, void *data)
     ogs_pfcp_pool_final(&sess);
 }
 
+/*
+ * TS 29.244 5.6.3: A URR ID or QER ID with length 0 in Update PDR removes the
+ * association with this PDR only. The other changes in the same request must
+ * still be decoded.
+ */
+static void test_update_pdr_null_length(abts_case *tc, void *data)
+{
+    static const uint8_t encoded[] = {
+        0, OGS_PFCP_UPDATE_PDR_TYPE, 0, 14,
+            0, OGS_PFCP_PDR_ID_TYPE, 0, 2, 0, 1,
+            0, OGS_PFCP_URR_ID_TYPE, 0, 0,
+            0, OGS_PFCP_QER_ID_TYPE, 0, 0,
+        0, OGS_PFCP_UPDATE_FAR_TYPE, 0, 8,
+            0, OGS_PFCP_FAR_ID_TYPE, 0, 4, 0, 0, 0, 2,
+    };
+    ogs_pfcp_session_modification_request_t *req = NULL;
+    ogs_pfcp_tlv_update_pdr_t update_pdr;
+    ogs_pfcp_sess_t sess;
+    ogs_pfcp_pdr_t *pdr = NULL, *other_pdr = NULL;
+    ogs_pfcp_urr_t *urr1 = NULL, *urr2 = NULL;
+    ogs_pfcp_qer_t *qer = NULL;
+    ogs_pkbuf_t *pkbuf = NULL;
+    uint8_t cause = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
+    uint8_t offending_ie = 0;
+
+    pkbuf = ogs_pkbuf_alloc(NULL, sizeof(encoded));
+    ogs_assert(pkbuf);
+    ogs_pkbuf_put_data(pkbuf, encoded, sizeof(encoded));
+
+    /* The decoded message is too large for the stack. */
+    req = ogs_calloc(1, sizeof(*req));
+    ogs_assert(req);
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_tlv_parse_msg(req,
+                &ogs_pfcp_msg_desc_pfcp_session_modification_request,
+                pkbuf, OGS_TLV_MODE_T2_L2));
+    ogs_pkbuf_free(pkbuf);
+
+    ABTS_INT_EQUAL(tc, 1, req->update_pdr[0].urr_id.presence);
+    ABTS_TRUE(tc, req->update_pdr[0].urr_id.null_length);
+    ABTS_INT_EQUAL(tc, 1, req->update_pdr[0].qer_id.presence);
+    ABTS_TRUE(tc, req->update_pdr[0].qer_id.null_length);
+    ABTS_INT_EQUAL(tc, 1, req->update_far[0].presence);
+    ABTS_INT_EQUAL(tc, 2, req->update_far[0].far_id.u32);
+    ogs_free(req);
+
+    memset(&sess, 0, sizeof(sess));
+    ogs_pfcp_pool_init(&sess);
+    pdr = ogs_pfcp_pdr_add(&sess);
+    other_pdr = ogs_pfcp_pdr_add(&sess);
+    urr1 = ogs_pfcp_urr_add(&sess);
+    urr2 = ogs_pfcp_urr_add(&sess);
+    qer = ogs_pfcp_qer_add(&sess);
+    ogs_pfcp_pdr_associate_urr(pdr, urr1);
+    ogs_pfcp_pdr_associate_urr(pdr, urr2);
+    ogs_pfcp_pdr_associate_qer(pdr, qer);
+    ogs_pfcp_pdr_associate_urr(other_pdr, urr1);
+    ogs_pfcp_pdr_associate_qer(other_pdr, qer);
+
+    /* Without these IEs, the associations are kept. */
+    memset(&update_pdr, 0, sizeof(update_pdr));
+    update_pdr.presence = update_pdr.pdr_id.presence = 1;
+    update_pdr.pdr_id.u16 = pdr->id;
+    ABTS_PTR_EQUAL(tc, pdr, ogs_pfcp_handle_update_pdr(OGS_PFCP_OBJ_SESS_TYPE,
+                &sess, &update_pdr, &cause, &offending_ie));
+    ABTS_INT_EQUAL(tc, 2, pdr->num_of_urr);
+    ABTS_PTR_EQUAL(tc, qer, pdr->qer);
+
+    /* One URR ID with length 0 removes all URRs, but not the QER. */
+    update_pdr.urr_id.presence = 1;
+    update_pdr.urr_id.null_length = true;
+    ABTS_PTR_EQUAL(tc, pdr, ogs_pfcp_handle_update_pdr(OGS_PFCP_OBJ_SESS_TYPE,
+                &sess, &update_pdr, &cause, &offending_ie));
+    ABTS_INT_EQUAL(tc, 0, pdr->num_of_urr);
+    ABTS_PTR_EQUAL(tc, qer, pdr->qer);
+
+    memset(&update_pdr.urr_id, 0, sizeof(update_pdr.urr_id));
+    update_pdr.qer_id.presence = 1;
+    update_pdr.qer_id.null_length = true;
+    ABTS_PTR_EQUAL(tc, pdr, ogs_pfcp_handle_update_pdr(OGS_PFCP_OBJ_SESS_TYPE,
+                &sess, &update_pdr, &cause, &offending_ie));
+    ABTS_PTR_EQUAL(tc, NULL, pdr->qer);
+
+    /* The rules and their associations with the other PDR are kept. */
+    ABTS_INT_EQUAL(tc, 1, other_pdr->num_of_urr);
+    ABTS_PTR_EQUAL(tc, urr1, other_pdr->urr[0]);
+    ABTS_PTR_EQUAL(tc, qer, other_pdr->qer);
+    ABTS_INT_EQUAL(tc, 2, ogs_list_count(&sess.urr_list));
+    ABTS_INT_EQUAL(tc, 1, ogs_list_count(&sess.qer_list));
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_REQUEST_ACCEPTED, cause);
+
+    ogs_pfcp_sess_clear(&sess);
+    ogs_pfcp_pool_final(&sess);
+}
+
 static void test_find_by_packet_address_family(abts_case *tc, void *data)
 {
     ogs_pfcp_sess_t sess;
@@ -1240,6 +1334,7 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
     abts_run_test(suite, test_far_find_by_remote_f_teid, NULL);
     abts_run_test(suite, test_far_rekey_collision, NULL);
     abts_run_test(suite, test_remove_referenced_rules, NULL);
+    abts_run_test(suite, test_update_pdr_null_length, NULL);
     abts_run_test(suite, test_find_by_packet_address_family, NULL);
     abts_run_test(suite, test_parse_f_seid, NULL);
     abts_run_test(suite, test_find_gtpu_resource, NULL);
