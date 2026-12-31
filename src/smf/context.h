@@ -576,7 +576,14 @@ typedef struct smf_sess_s {
 
     /* PDN Configuration */
     ogs_session_t session;
+#define SMF_UE_SESSION_TYPE_NOT_REQUESTED 0
     uint8_t ue_session_type;
+    /*
+     * Cause #50 or #51 to send in the PDU session establishment accept.
+     * It is 0 if the subscription and the SMF configuration allow both IPv4
+     * and IPv6, even when the UE gets only one of them.
+     */
+    ogs_nas_5gsm_cause_t ip_version_limited_gsm_cause;
     uint8_t ue_ssc_mode;
 
     /* PDN Address Allocation (PAA) */

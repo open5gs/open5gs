@@ -199,16 +199,10 @@ ogs_pkbuf_t *gsm_build_pdu_session_establishment_accept(smf_sess_t *sess)
         ogs_fatal("This should not be invoked from H-SMF during HR-Roaming");
         ogs_assert_if_reached();
     } else {
-        if (sess->ue_session_type == OGS_PDU_SESSION_TYPE_IPV4V6) {
-            if (pdu_address->pdn_type == OGS_PDU_SESSION_TYPE_IPV4) {
-                pdu_session_establishment_accept->presencemask |=
-                    OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_ACCEPT_5GSM_CAUSE_PRESENT;
-                *gsm_cause = OGS_5GSM_CAUSE_PDU_SESSION_TYPE_IPV4_ONLY_ALLOWED;
-            } else if (pdu_address->pdn_type == OGS_PDU_SESSION_TYPE_IPV6) {
-                pdu_session_establishment_accept->presencemask |=
-                    OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_ACCEPT_5GSM_CAUSE_PRESENT;
-                *gsm_cause = OGS_5GSM_CAUSE_PDU_SESSION_TYPE_IPV6_ONLY_ALLOWED;
-            }
+        if (sess->ip_version_limited_gsm_cause) {
+            pdu_session_establishment_accept->presencemask |=
+                OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_ACCEPT_5GSM_CAUSE_PRESENT;
+            *gsm_cause = sess->ip_version_limited_gsm_cause;
         }
     }
 

@@ -161,6 +161,46 @@ int gsm_parse_qos_rule_ie(ogs_nas_qos_rule_t *rule, const char *src)
     return OGS_OK;
 }
 
+/*
+ * Returns the PDU session type that the UE requested. The IE is optional, so
+ * returns SMF_UE_SESSION_TYPE_NOT_REQUESTED if the UE did not request a type.
+ */
+uint8_t gsm_get_requested_session_type(
+        ogs_nas_5gs_pdu_session_establishment_request_t *
+            pdu_session_establishment_request)
+{
+    uint8_t value = 0;
+
+    ogs_assert(pdu_session_establishment_request);
+
+    if (!(pdu_session_establishment_request->presencemask &
+        OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST_PDU_SESSION_TYPE_PRESENT))
+        return SMF_UE_SESSION_TYPE_NOT_REQUESTED;
+
+    value = pdu_session_establishment_request->pdu_session_type.value;
+
+    switch (value) {
+    case 0:
+    case 6:
+        /*
+         * TS 24.501 Table 9.11.4.11.1: the unused values shall be
+         * interpreted as IPv4v6.
+         */
+        return OGS_PDU_SESSION_TYPE_IPV4V6;
+    case 7:
+        /*
+         * TS 24.501 Table 9.11.4.11.1: 7 is reserved.
+         * TS 24.007 11.4.2: an IE with a reserved value is syntactically
+         * incorrect.
+         * TS 24.501 7.7.1: treat such an optional IE as not present.
+         */
+        ogs_warn("Ignore the reserved PDU session type [%d]", value);
+        return SMF_UE_SESSION_TYPE_NOT_REQUESTED;
+    default:
+        return value;
+    }
+}
+
 int gsm_handle_pdu_session_establishment_request(
         smf_sess_t *sess, ogs_sbi_stream_t *stream,
         ogs_nas_5gs_pdu_session_establishment_request_t *
@@ -170,7 +210,6 @@ int gsm_handle_pdu_session_establishment_request(
         integrity_protection_maximum_data_rate =
             &pdu_session_establishment_request->
                 integrity_protection_maximum_data_rate;
-    ogs_nas_pdu_session_type_t *pdu_session_type = NULL;
     ogs_nas_ssc_mode_t *ssc_mode = NULL;
     int r;
 
@@ -178,8 +217,6 @@ int gsm_handle_pdu_session_establishment_request(
     ogs_assert(stream);
     ogs_assert(pdu_session_establishment_request);
 
-    pdu_session_type = &pdu_session_establishment_request->pdu_session_type;
-    ogs_assert(pdu_session_type);
     ssc_mode = &pdu_session_establishment_request->ssc_mode;
 
     switch (integrity_protection_maximum_data_rate->dl) {
@@ -211,9 +248,8 @@ int gsm_handle_pdu_session_establishment_request(
         break;
     }
 
-    if (pdu_session_establishment_request->presencemask &
-        OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST_PDU_SESSION_TYPE_PRESENT)
-        sess->ue_session_type = pdu_session_type->value;
+    sess->ue_session_type =
+        gsm_get_requested_session_type(pdu_session_establishment_request);
 
     if (pdu_session_establishment_request->presencemask &
         OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST_SSC_MODE_PRESENT)

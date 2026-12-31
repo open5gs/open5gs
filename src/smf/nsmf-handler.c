@@ -1351,7 +1351,6 @@ bool smf_nsmf_handle_create_data_in_hsmf(
     int rv, r;
     ogs_nas_5gs_message_t nas_message;
     ogs_pkbuf_t *n1SmBufFromUe = NULL;
-    ogs_nas_pdu_session_type_t *pdu_session_type = NULL;
 
     ogs_nas_5gs_pdu_session_establishment_request_t
         *pdu_session_establishment_request = NULL;
@@ -1764,12 +1763,10 @@ bool smf_nsmf_handle_create_data_in_hsmf(
     /* Handle GSM Message from n1SmInfoFromUe */
     pdu_session_establishment_request =
         &nas_message.gsm.pdu_session_establishment_request;
-    pdu_session_type = &pdu_session_establishment_request->pdu_session_type;
     ssc_mode = &pdu_session_establishment_request->ssc_mode;
 
-    if (pdu_session_establishment_request->presencemask &
-        OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST_PDU_SESSION_TYPE_PRESENT)
-        sess->ue_session_type = pdu_session_type->value;
+    sess->ue_session_type =
+        gsm_get_requested_session_type(pdu_session_establishment_request);
 
     if (pdu_session_establishment_request->presencemask &
         OGS_NAS_5GS_PDU_SESSION_ESTABLISHMENT_REQUEST_SSC_MODE_PRESENT)

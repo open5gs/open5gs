@@ -37,6 +37,10 @@ int gsm_parse_qos_flow_description_ie(
         ogs_nas_qos_flow_description_t *description, const char *src);
 int gsm_parse_qos_rule_ie(ogs_nas_qos_rule_t *rule, const char *src);
 
+uint8_t gsm_get_requested_session_type(
+        ogs_nas_5gs_pdu_session_establishment_request_t *
+            pdu_session_establishment_request);
+
 int gsm_handle_pdu_session_establishment_request(
         smf_sess_t *sess, ogs_sbi_stream_t *stream,
         ogs_nas_5gs_pdu_session_establishment_request_t *
