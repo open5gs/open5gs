@@ -29,6 +29,48 @@
 #define OGS_LOG_DOMAIN __esm_log_domain
 
 /*
+ * Get the PDN type that the UE requested from the received value
+ * (TS 24.301 Table 9.9.4.10.1).
+ *
+ * Returns 0 and sets pdn_type to IPv4, IPv6 or IPv4v6, otherwise returns
+ * the ESM cause to be used in PDN CONNECTIVITY REJECT.
+ */
+static ogs_nas_esm_cause_t esm_get_requested_pdn_type(
+        uint8_t received, uint8_t *pdn_type)
+{
+    ogs_assert(pdn_type);
+
+    /* The PDN type value has 3 bits. Bit 4 is spare. */
+    received &= 0x7;
+
+    switch (received) {
+    case OGS_NAS_EPS_PDN_TYPE_IPV4:
+    case OGS_NAS_EPS_PDN_TYPE_IPV6:
+    case OGS_NAS_EPS_PDN_TYPE_IPV4V6:
+        *pdn_type = received;
+        return 0;
+    case 4:
+        /* Unused. The network shall interpret it as IPv6. */
+        *pdn_type = OGS_NAS_EPS_PDN_TYPE_IPV6;
+        return 0;
+    case 0:
+    case 7:
+        /*
+         * TS 24.007 11.4.2: an IE with a reserved value is syntactically
+         * incorrect.
+         * TS 24.301 7.5.3 e): the PDN type is a mandatory IE, so reject the
+         * request with cause #96.
+         */
+        ogs_error("Reserved PDN type [%d]", received);
+        return OGS_NAS_ESM_CAUSE_INVALID_MANDATORY_INFORMATION;
+    default:
+        /* Non-IP(5) and Ethernet(6) */
+        ogs_error("PDN type [%d] is not supported", received);
+        return OGS_NAS_ESM_CAUSE_UNKNOWN_PDN_TYPE;
+    }
+}
+
+/*
  * Check whether the PDN Type requested by the UE is compatible with
  * the PDN Type provided by the subscription (HSS).
  *
@@ -79,6 +121,7 @@ int esm_handle_pdn_connectivity_request(
     mme_ue_t *mme_ue = NULL;
     mme_sess_t *sess = NULL;
     ogs_nas_esm_cause_t esm_cause;
+    uint8_t requested_pdn_type = 0;
     uint8_t security_protected_required = 0;
     const char *emergency_dnn = mme_self()->emergency.dnn;
     bool emergency;
@@ -112,15 +155,13 @@ int esm_handle_pdn_connectivity_request(
         return OGS_ERROR;
     }
 
-    if (req->request_type.type == OGS_NAS_EPS_PDN_TYPE_IPV4 ||
-        req->request_type.type == OGS_NAS_EPS_PDN_TYPE_IPV6 ||
-        req->request_type.type == OGS_NAS_EPS_PDN_TYPE_IPV4V6) {
-        /* OK */
-    } else {
-        /* NOT-allowed PDN Type */
+    esm_cause = esm_get_requested_pdn_type(
+            req->request_type.type, &requested_pdn_type);
+    if (esm_cause) {
+        ogs_error("Reject PDN connectivity [PTI:%d, ESM cause:%d]",
+                sess->pti, esm_cause);
         r = nas_eps_send_pdn_connectivity_reject(
-                sess, OGS_NAS_ESM_CAUSE_UNKNOWN_PDN_TYPE,
-                create_action);
+                sess, esm_cause, create_action);
         ogs_expect(r == OGS_OK);
         ogs_assert(r != OGS_ERROR);
         return OGS_ERROR;
@@ -128,6 +169,7 @@ int esm_handle_pdn_connectivity_request(
 
     memcpy(&sess->ue_request_type,
             &req->request_type, sizeof(sess->ue_request_type));
+    sess->ue_request_type.type = requested_pdn_type;
 
     security_protected_required = 0;
     /*
