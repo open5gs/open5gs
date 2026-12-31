@@ -765,6 +765,41 @@ static void test8_func(abts_case *tc, void *data)
     ogs_pkbuf_free(enb_pkbuf);
 }
 
+static void test9_func(abts_case *tc, void *data)
+{
+    mme_vlr_t vlr;
+    ogs_pkbuf_t *pkbuf = NULL;
+    ogs_log_level_e mme_level = ogs_log_get_domain_level(__mme_log_domain);
+    ogs_log_level_e tlv_level = ogs_log_get_domain_level(__ogs_tlv_domain);
+
+    memset(&vlr, 0, sizeof(vlr));
+
+    /* Every rejection below deliberately logs an error. */
+    ogs_log_set_domain_level(__mme_log_domain, OGS_LOG_FATAL);
+    ogs_log_set_domain_level(__ogs_tlv_domain, OGS_LOG_FATAL);
+
+    /* A one-octet ALERT-REQUEST has no IMSI IE. It must not abort the MME. */
+    pkbuf = ogs_pkbuf_alloc(NULL, 64);
+    ABTS_PTR_NOTNULL(tc, pkbuf);
+    ogs_pkbuf_put_u8(pkbuf, SGSAP_ALERT_REQUEST);
+    sgsap_handle_alert_request(&vlr, pkbuf);
+    ogs_pkbuf_free(pkbuf);
+
+    /* A PAGING-REQUEST with a valid TLV block but no IMSI IE. */
+    pkbuf = ogs_pkbuf_alloc(NULL, 64);
+    ABTS_PTR_NOTNULL(tc, pkbuf);
+    ogs_pkbuf_put_u8(pkbuf, SGSAP_PAGING_REQUEST);
+    ogs_pkbuf_put_u8(pkbuf, 0x7f); /* unknown IE type */
+    ogs_pkbuf_put_u8(pkbuf, 0x00); /* zero length */
+    sgsap_handle_paging_request(&vlr, pkbuf);
+    ogs_pkbuf_free(pkbuf);
+
+    ogs_log_set_domain_level(__ogs_tlv_domain, tlv_level);
+    ogs_log_set_domain_level(__mme_log_domain, mme_level);
+
+    ABTS_TRUE(tc, 1);
+}
+
 abts_suite *test_crash(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
@@ -777,6 +812,7 @@ abts_suite *test_crash(abts_suite *suite)
     abts_run_test(suite, test6_func, NULL);
     abts_run_test(suite, test7_func, NULL);
     abts_run_test(suite, test8_func, NULL);
+    abts_run_test(suite, test9_func, NULL);
 
     return suite;
 }
