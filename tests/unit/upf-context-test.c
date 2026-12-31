@@ -19,6 +19,7 @@
 
 #include "upf/context.h"
 #include "upf/rule-match.h"
+#include "upf/arp-nd.h"
 #include "core/abts.h"
 
 /* How many of the index's stored keys are the klen bytes at key. */
@@ -227,6 +228,38 @@ static void test_sess_add_cause(abts_case *tc, void *data)
     ogs_log_set_domain_level(__ogs_pfcp_domain, pfcp_level);
 }
 
+static void test_malformed_arp_nd_packet(abts_case *tc, void *data)
+{
+    uint8_t arp[15];
+    uint8_t v6[60];
+    uint8_t reply[256];
+    const uint8_t mac[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x01 };
+
+    /* A 15-octet Ethernet frame with an ARP EtherType has no ARP header.
+     * The UPF TAP path accepts frames longer than the Ethernet header. */
+    memset(arp, 0, sizeof(arp));
+    arp[12] = 0x08;
+    arp[13] = 0x06;
+    ABTS_TRUE(tc, !is_arp_req(arp, sizeof(arp)));
+    ABTS_INT_EQUAL(tc, 0, arp_parse_target_addr(arp, sizeof(arp)));
+    ABTS_INT_EQUAL(tc, 0,
+            arp_reply(reply, arp, sizeof(arp), mac));
+
+    /* A standard minimum-size Ethernet frame carrying an IPv6 header whose
+     * ICMPv6 payload is shorter than the ICMPv6 header. */
+    memset(v6, 0, sizeof(v6));
+    v6[12] = 0x86;
+    v6[13] = 0xdd;
+    v6[14] = 0x60; /* IPv6 version */
+    v6[18] = 0x00;
+    v6[19] = 0x06; /* payload length 6 */
+    v6[20] = 58;   /* next header: ICMPv6 */
+    v6[21] = 255;  /* hop limit */
+    v6[54] = 135;  /* neighbour solicitation, but only 6 octets */
+    ABTS_TRUE(tc, !is_nd_req(v6, sizeof(v6)));
+    ABTS_INT_EQUAL(tc, 0, nd_reply(reply, v6, sizeof(v6), mac));
+}
+
 abts_suite *test_upf_context(abts_suite *suite)
 {
     ogs_log_level_e pfcp_level = ogs_log_get_domain_level(__ogs_pfcp_domain);
@@ -251,6 +284,7 @@ abts_suite *test_upf_context(abts_suite *suite)
     abts_run_test(suite, test_ue_ip_takeover, NULL);
     abts_run_test(suite, test_find_by_ue_ip_short_packet, NULL);
     abts_run_test(suite, test_sess_add_cause, NULL);
+    abts_run_test(suite, test_malformed_arp_nd_packet, NULL);
 
     upf_context_final();
     ogs_pfcp_context_final();
