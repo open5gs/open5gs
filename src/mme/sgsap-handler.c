@@ -450,6 +450,16 @@ void sgsap_handle_alert_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
     return;
 
 alert_reject:
+    /*
+     * sgsap_build_alert_reject() requires a complete IMSI IE. A malformed
+     * request without one must not reach it with a NULL or short identity.
+     */
+    if (!nas_mobile_identity_imsi ||
+            nas_mobile_identity_imsi_len != SGSAP_IE_IMSI_LEN) {
+        ogs_error("Ignore ALERT-REQUEST without a valid IMSI");
+        return;
+    }
+
     ogs_debug("[SGSAP] Tx ALERT-REJECT");
     ogs_debug("    IMSI[%s]", imsi_bcd);
 
@@ -740,6 +750,16 @@ void sgsap_handle_paging_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
     return;
 
 paging_reject:
+    /*
+     * sgsap_build_paging_reject() requires a complete IMSI IE. A malformed
+     * request without one must not reach it with a NULL or short identity.
+     */
+    if (!nas_mobile_identity_imsi ||
+            nas_mobile_identity_imsi_len != SGSAP_IE_IMSI_LEN) {
+        ogs_error("Ignore PAGING-REQUEST without a valid IMSI");
+        return;
+    }
+
     ogs_debug("[SGSAP] PAGING-REJECT");
     ogs_debug("    IMSI[%s]", imsi_bcd);
 
