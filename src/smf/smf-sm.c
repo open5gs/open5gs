@@ -746,6 +746,51 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
                             smf_sbi_send_sm_context_update_error_log(
                                     stream, OGS_SBI_HTTP_STATUS_NOT_FOUND,
                                     "Not found", sbi_message.h.uri);
+                        } else if (OGS_FSM_CHECK(&sess->sm,
+                                smf_gsm_state_wait_5gc_sm_policy_association) ||
+                            OGS_FSM_CHECK(&sess->sm,
+                                smf_gsm_state_wait_pfcp_establishment)) {
+                            /*
+                             * Issue #5419
+                             *
+                             * The AMF gets smContextRef before the PCF and
+                             * the UPF answer, so it can send a modify or
+                             * release while the session is still being set up.
+                             * These states cannot handle the request. Answer
+                             * it here, or the AMF waits until it times out.
+                             *
+                             * Do not add a PDU Session Release Reject. The UE
+                             * would release the session locally
+                             * (TS 24.501 6.4.3.4) while its setup continues.
+                             * Without an answer, the UE sends its release
+                             * request again (TS 24.501 6.4.3.5).
+                             */
+                            ogs_error("[PSI:%d] Session setup in progress [%s]",
+                                    sess->psi, sbi_message.h.uri);
+                            SWITCH(sbi_message.h.resource.component[2])
+                            CASE(OGS_SBI_RESOURCE_NAME_RELEASE)
+                                /*
+                                 * TS 29.502: the 503 of a release has only
+                                 * ProblemDetails. SmContextUpdateError is
+                                 * for a modify.
+                                 */
+                                ogs_assert(true ==
+                                    ogs_sbi_server_send_error(stream,
+                                        OGS_SBI_HTTP_STATUS_SERVICE_UNAVAILABLE,
+                                        &sbi_message,
+                                        "Session setup in progress",
+                                        sbi_message.h.uri, NULL));
+                                break;
+                            DEFAULT
+                                smf_sbi_send_sm_context_update_error_log(
+                                        stream,
+                                        OGS_SBI_HTTP_STATUS_SERVICE_UNAVAILABLE,
+                                        "Session setup in progress",
+                                        sbi_message.h.uri);
+                            END
+
+                            /* Already answered. Do not dispatch it below. */
+                            sess = NULL;
                         }
                         break;
 
