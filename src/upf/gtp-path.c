@@ -187,8 +187,13 @@ static void _gtpv1_tun_recv_common_one(ogs_socket_t fd, ogs_pkbuf_t *recvbuf, bo
         if (far->dst_if != OGS_PFCP_INTERFACE_ACCESS)
             continue;
 
-        /* Check if Outer header creation */
-        if (far->outer_header_creation.ip4 == 0 &&
+        /*
+         * Check if Outer header creation. A FAR that buffers need not
+         * carry Forwarding Parameters (TS 29.244 Table 7.5.2.3-1), so
+         * it must still take part in the precedence lookup (5.2.1).
+         */
+        if (!(far->apply_action & OGS_PFCP_APPLY_ACTION_BUFF) &&
+            far->outer_header_creation.ip4 == 0 &&
             far->outer_header_creation.ip6 == 0 &&
             far->outer_header_creation.udp4 == 0 &&
             far->outer_header_creation.udp6 == 0 &&
@@ -885,8 +890,13 @@ static void _gtpv1_u_recv_one(ogs_socket_t fd, ogs_sock_t *sock, ogs_pkbuf_t *pk
                     if (dl_far->dst_if != OGS_PFCP_INTERFACE_ACCESS)
                         continue;
 
-                    /* Check if Outer header creation */
-                    if (dl_far->outer_header_creation.gtpu4 == 0 &&
+                    /*
+                     * Check if Outer header creation. A FAR that buffers
+                     * need not carry Forwarding Parameters (TS 29.244
+                     * Table 7.5.2.3-1), so keep it in the lookup (5.2.1).
+                     */
+                    if (!(dl_far->apply_action & OGS_PFCP_APPLY_ACTION_BUFF) &&
+                        dl_far->outer_header_creation.gtpu4 == 0 &&
                         dl_far->outer_header_creation.gtpu6 == 0)
                         continue;
 
