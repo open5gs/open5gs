@@ -1333,6 +1333,17 @@ ogs_pfcp_pdr_t *ogs_pfcp_handle_update_pdr(
     }
 
     /*
+     * The packet lookup uses the first matching PDR in the list
+     * (TS 29.244 5.2.1), so move the PDR to its new position.
+     *
+     * If the value is the same, do not move the PDR. It would be placed
+     * after the other PDRs with this value, and they would match first.
+     */
+    if (message->precedence.presence &&
+        message->precedence.u32 != pdr->precedence)
+        ogs_pfcp_pdr_reorder_by_precedence(pdr, message->precedence.u32);
+
+    /*
      * TS 29.244 5.6.3: A URR ID or QER ID with length 0 requests to stop
      * applying all URRs or QERs for this PDR.
      *

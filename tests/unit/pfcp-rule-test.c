@@ -1053,6 +1053,70 @@ static void test_update_pdr_null_length(abts_case *tc, void *data)
     ogs_pfcp_pool_final(&sess);
 }
 
+/*
+ * TS 29.244 5.2.1: The packet lookup starts with the PDR of the highest
+ * precedence, which has the lowest value. Update PDR can change this order.
+ */
+static void test_update_pdr_precedence(abts_case *tc, void *data)
+{
+    ogs_pfcp_tlv_update_pdr_t update_pdr;
+    ogs_pfcp_sess_t sess;
+    ogs_pfcp_pdr_t *pdr1 = NULL, *pdr2 = NULL;
+    uint8_t cause = OGS_PFCP_CAUSE_REQUEST_ACCEPTED;
+    uint8_t offending_ie = 0;
+
+    memset(&sess, 0, sizeof(sess));
+    ogs_pfcp_pool_init(&sess);
+    pdr1 = ogs_pfcp_pdr_add(&sess);
+    pdr2 = ogs_pfcp_pdr_add(&sess);
+    ogs_pfcp_pdr_reorder_by_precedence(pdr1, 200);
+    ogs_pfcp_pdr_reorder_by_precedence(pdr2, 300);
+    ABTS_PTR_EQUAL(tc, pdr1, ogs_list_first(&sess.pdr_list));
+
+    /* Without this IE, the order is kept. */
+    memset(&update_pdr, 0, sizeof(update_pdr));
+    update_pdr.presence = update_pdr.pdr_id.presence = 1;
+    update_pdr.pdr_id.u16 = pdr2->id;
+    ABTS_PTR_EQUAL(tc, pdr2, ogs_pfcp_handle_update_pdr(
+                OGS_PFCP_OBJ_SESS_TYPE,
+                &sess, &update_pdr, &cause, &offending_ie));
+    ABTS_INT_EQUAL(tc, 300, pdr2->precedence);
+    ABTS_PTR_EQUAL(tc, pdr1, ogs_list_first(&sess.pdr_list));
+
+    update_pdr.precedence.presence = 1;
+    update_pdr.precedence.u32 = 50;
+    ABTS_PTR_EQUAL(tc, pdr2, ogs_pfcp_handle_update_pdr(
+                OGS_PFCP_OBJ_SESS_TYPE,
+                &sess, &update_pdr, &cause, &offending_ie));
+    ABTS_INT_EQUAL(tc, 50, pdr2->precedence);
+    ABTS_PTR_EQUAL(tc, pdr2, ogs_list_first(&sess.pdr_list));
+    ABTS_PTR_EQUAL(tc, pdr1, ogs_list_next(pdr2));
+
+    /* The same value again keeps the order of PDRs with equal precedence. */
+    ogs_pfcp_pdr_reorder_by_precedence(pdr1, 50);
+    ABTS_PTR_EQUAL(tc, pdr2, ogs_list_first(&sess.pdr_list));
+    ABTS_PTR_EQUAL(tc, pdr2, ogs_pfcp_handle_update_pdr(
+                OGS_PFCP_OBJ_SESS_TYPE,
+                &sess, &update_pdr, &cause, &offending_ie));
+    ABTS_PTR_EQUAL(tc, pdr2, ogs_list_first(&sess.pdr_list));
+    ABTS_PTR_EQUAL(tc, pdr1, ogs_list_next(pdr2));
+
+    /* The value 0 is the highest precedence, not a missing IE. */
+    update_pdr.pdr_id.u16 = pdr1->id;
+    update_pdr.precedence.u32 = 0;
+    ABTS_PTR_EQUAL(tc, pdr1, ogs_pfcp_handle_update_pdr(
+                OGS_PFCP_OBJ_SESS_TYPE,
+                &sess, &update_pdr, &cause, &offending_ie));
+    ABTS_INT_EQUAL(tc, 0, pdr1->precedence);
+    ABTS_PTR_EQUAL(tc, pdr1, ogs_list_first(&sess.pdr_list));
+
+    ABTS_INT_EQUAL(tc, 2, ogs_list_count(&sess.pdr_list));
+    ABTS_INT_EQUAL(tc, OGS_PFCP_CAUSE_REQUEST_ACCEPTED, cause);
+
+    ogs_pfcp_sess_clear(&sess);
+    ogs_pfcp_pool_final(&sess);
+}
+
 static void test_find_by_packet_address_family(abts_case *tc, void *data)
 {
     ogs_pfcp_sess_t sess;
@@ -1335,6 +1399,7 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
     abts_run_test(suite, test_far_rekey_collision, NULL);
     abts_run_test(suite, test_remove_referenced_rules, NULL);
     abts_run_test(suite, test_update_pdr_null_length, NULL);
+    abts_run_test(suite, test_update_pdr_precedence, NULL);
     abts_run_test(suite, test_find_by_packet_address_family, NULL);
     abts_run_test(suite, test_parse_f_seid, NULL);
     abts_run_test(suite, test_find_gtpu_resource, NULL);
