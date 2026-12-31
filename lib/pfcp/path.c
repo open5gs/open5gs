@@ -486,6 +486,25 @@ void ogs_pfcp_send_buffered_gtpu(ogs_pfcp_pdr_t *pdr)
     }
 }
 
+/*
+ * Drop all packets that are buffered for the session. The next buffered
+ * packet of a FAR is then the first one again and is reported to the CP
+ * function.
+ */
+void ogs_pfcp_drop_buffered_gtpu(ogs_pfcp_sess_t *sess)
+{
+    ogs_pfcp_far_t *far = NULL;
+    int i;
+
+    ogs_assert(sess);
+
+    ogs_list_for_each(&sess->far_list, far) {
+        for (i = 0; i < far->num_of_buffered_gtpu; i++)
+            ogs_pkbuf_free(far->buffered_gtpu[i]);
+        far->num_of_buffered_gtpu = 0;
+    }
+}
+
 int ogs_pfcp_send_end_marker(ogs_pfcp_pdr_t *pdr)
 {
     ogs_pkbuf_t *sendbuf = NULL;

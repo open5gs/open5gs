@@ -80,6 +80,7 @@ int ogs_pfcp_up_send_association_setup_response(ogs_pfcp_xact_t *xact,
 
 void ogs_pfcp_send_gtpu(ogs_pfcp_pdr_t *pdr, ogs_pkbuf_t *sendbuf);
 void ogs_pfcp_send_buffered_gtpu(ogs_pfcp_pdr_t *pdr);
+void ogs_pfcp_drop_buffered_gtpu(ogs_pfcp_sess_t *sess);
 
 int ogs_pfcp_send_end_marker(ogs_pfcp_pdr_t *pdr);
 

@@ -1117,6 +1117,39 @@ static void test_update_pdr_precedence(abts_case *tc, void *data)
     ogs_pfcp_pool_final(&sess);
 }
 
+/* TS 29.244 8.2.31: DROBU drops the packets of every FAR in the session. */
+static void test_drop_buffered_gtpu(abts_case *tc, void *data)
+{
+    ogs_pfcp_sess_t sess;
+    ogs_pfcp_far_t *far[2];
+    int i, j;
+
+    memset(&sess, 0, sizeof(sess));
+    ogs_pfcp_pool_init(&sess);
+
+    for (i = 0; i < OGS_ARRAY_SIZE(far); i++) {
+        far[i] = ogs_pfcp_far_add(&sess);
+        for (j = 0; j < 3; j++) {
+            far[i]->buffered_gtpu[j] = ogs_pkbuf_alloc(NULL, 1);
+            ogs_assert(far[i]->buffered_gtpu[j]);
+            far[i]->num_of_buffered_gtpu++;
+        }
+    }
+
+    ogs_pfcp_drop_buffered_gtpu(&sess);
+
+    /* The FARs stay in the session, and can buffer again. */
+    ABTS_INT_EQUAL(tc, 2, ogs_list_count(&sess.far_list));
+    for (i = 0; i < OGS_ARRAY_SIZE(far); i++)
+        ABTS_INT_EQUAL(tc, 0, far[i]->num_of_buffered_gtpu);
+
+    /* Without buffered packets, there is nothing to free. */
+    ogs_pfcp_drop_buffered_gtpu(&sess);
+
+    ogs_pfcp_sess_clear(&sess);
+    ogs_pfcp_pool_final(&sess);
+}
+
 static void test_find_by_packet_address_family(abts_case *tc, void *data)
 {
     ogs_pfcp_sess_t sess;
@@ -1400,6 +1433,7 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
     abts_run_test(suite, test_remove_referenced_rules, NULL);
     abts_run_test(suite, test_update_pdr_null_length, NULL);
     abts_run_test(suite, test_update_pdr_precedence, NULL);
+    abts_run_test(suite, test_drop_buffered_gtpu, NULL);
     abts_run_test(suite, test_find_by_packet_address_family, NULL);
     abts_run_test(suite, test_parse_f_seid, NULL);
     abts_run_test(suite, test_find_gtpu_resource, NULL);

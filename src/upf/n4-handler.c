@@ -334,6 +334,7 @@ void upf_n4_handle_session_modification_request(
     ogs_pfcp_pdr_t *created_pdr[OGS_MAX_NUM_OF_PDR];
     int num_of_created_pdr = 0;
     ogs_pfcp_sess_mark_t mark;
+    ogs_pfcp_smreq_flags_t smreq_flags;
     uint8_t failed_rule_type = 0;
     uint32_t failed_rule_id = 0;
     uint8_t cause_value = 0;
@@ -558,6 +559,17 @@ void upf_n4_handle_session_modification_request(
 
     upf_n4_setup_urr_timers(sess, &req->create_urr[0]);
     upf_n4_update_qer_metrics(sess, mark.num_of_qer);
+
+    /*
+     * TS 29.244 8.2.31: Drop the buffered packets before the new Apply Action
+     * is applied. Do this only here, because a rejected request must not
+     * lose them.
+     */
+    memset(&smreq_flags, 0, sizeof(smreq_flags));
+    if (req->pfcpsmreq_flags.presence)
+        smreq_flags.value = req->pfcpsmreq_flags.u8;
+    if (smreq_flags.drop_buffered_packets)
+        ogs_pfcp_drop_buffered_gtpu(&sess->pfcp);
 
     /* Send Buffered Packet to gNB/SGW */
     ogs_list_for_each(&sess->pfcp.pdr_list, pdr) {
