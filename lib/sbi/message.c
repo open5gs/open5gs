@@ -3424,25 +3424,41 @@ static int on_part_data(
             size_t offset = 0;
 
             if (data->part[data->num_of_part].content == NULL) {
-                data->part[data->num_of_part].content_length = length;
-                data->part[data->num_of_part].content =
-                    (char *)ogs_malloc(length + 1);
-                ogs_assert(data->part[data->num_of_part].content);
-            } else {
-                offset = data->part[data->num_of_part].content_length;
-                if ((data->part[data->num_of_part].content_length + length) >
-                        OGS_MAX_SDU_LEN) {
-                    ogs_error("Overflow length [%d:%d]",
-                        (int)data->part[data->num_of_part].content_length,
-                        (int)length);
+                char *buf = NULL;
+
+                if (length > OGS_MAX_SDU_LEN) {
+                    ogs_error("Overflow length [0:%zu]", length);
                     data->parse_error = true;
                     return 0;
                 }
-                data->part[data->num_of_part].content_length += length;
-                data->part[data->num_of_part].content = (char *)ogs_realloc(
+                buf = (char *)ogs_malloc(length + 1);
+                if (!buf) {
+                    ogs_error("ogs_malloc() failed [%zu]", length + 1);
+                    data->parse_error = true;
+                    return 0;
+                }
+                data->part[data->num_of_part].content_length = length;
+                data->part[data->num_of_part].content = buf;
+            } else {
+                char *buf = NULL;
+
+                offset = data->part[data->num_of_part].content_length;
+                if (length > OGS_MAX_SDU_LEN - offset) {
+                    ogs_error("Overflow length [%zu:%zu]", offset, length);
+                    data->parse_error = true;
+                    return 0;
+                }
+                buf = (char *)ogs_realloc(
                     data->part[data->num_of_part].content,
-                    data->part[data->num_of_part].content_length + 1);
-                ogs_assert(data->part[data->num_of_part].content);
+                    offset + length + 1);
+                if (!buf) {
+                    ogs_error("ogs_realloc() failed [%zu]",
+                        offset + length + 1);
+                    data->parse_error = true;
+                    return 0;
+                }
+                data->part[data->num_of_part].content_length = offset + length;
+                data->part[data->num_of_part].content = buf;
             }
             memcpy(data->part[data->num_of_part].content + offset, at, length);
             data->part[data->num_of_part].content[
@@ -3521,8 +3537,16 @@ static int parse_multipart(
         return OGS_ERROR;
     }
 
+    if ((i - preamble) > 256) {
+        ogs_error("Multipart boundary too long [%d]", i - preamble);
+        return OGS_ERROR;
+    }
+
     boundary = ogs_strndup(http->content+preamble, i-preamble);
-    ogs_assert(boundary);
+    if (!boundary) {
+        ogs_error("ogs_strndup() failed for multipart boundary");
+        return OGS_ERROR;
+    }
 
     if (!boundary[0]) {
         ogs_error("Empty multipart boundary");
@@ -3531,7 +3555,11 @@ static int parse_multipart(
     }
 
     parser = multipart_parser_init(boundary, &settings);
-    ogs_assert(parser);
+    if (!parser) {
+        ogs_error("multipart_parser_init() failed");
+        ogs_free(boundary);
+        return OGS_ERROR;
+    }
 
     memset(&data, 0, sizeof(data));
     multipart_parser_set_data(parser, &data);
@@ -3586,6 +3614,25 @@ cleanup:
 
         CASE(OGS_SBI_CONTENT_5GNAS_TYPE)
         CASE(OGS_SBI_CONTENT_NGAP_TYPE)
+            if (!data.part[i].content || !data.part[i].content_length ||
+                    data.part[i].content_length > OGS_MAX_SDU_LEN) {
+                ogs_error("Invalid multipart part length [%zu]",
+                    data.part[i].content_length);
+
+                for (; i < data.num_of_part; i++) {
+                    if (data.part[i].content_id)
+                        ogs_free(data.part[i].content_id);
+                    if (data.part[i].content_type)
+                        ogs_free(data.part[i].content_type);
+                    if (data.part[i].content)
+                        ogs_free(data.part[i].content);
+                }
+                if (data.header_field)
+                    ogs_free(data.header_field);
+
+                return OGS_ERROR;
+            }
+
             http->part[http->num_of_part].content_id =
                 data.part[i].content_id;
             http->part[http->num_of_part].content_type =
@@ -3593,15 +3640,19 @@ cleanup:
             http->part[http->num_of_part].pkbuf =
                 ogs_pkbuf_alloc(NULL, data.part[i].content_length);
             if (!(http->part[http->num_of_part].pkbuf)) {
-                ogs_error("ogs_pkbuf_copy() failed");
+                ogs_error("ogs_pkbuf_alloc() failed");
 
-                if (data.part[i].content_id)
-                    ogs_free(data.part[i].content_id);
-                if (data.part[i].content_type)
-                    ogs_free(data.part[i].content_type);
-                if (data.part[i].content)
-                    ogs_free(data.part[i].content);
+                http->part[http->num_of_part].content_id = NULL;
+                http->part[http->num_of_part].content_type = NULL;
 
+                for (; i < data.num_of_part; i++) {
+                    if (data.part[i].content_id)
+                        ogs_free(data.part[i].content_id);
+                    if (data.part[i].content_type)
+                        ogs_free(data.part[i].content_type);
+                    if (data.part[i].content)
+                        ogs_free(data.part[i].content);
+                }
                 if (data.header_field)
                     ogs_free(data.header_field);
 
@@ -3616,21 +3667,27 @@ cleanup:
                 http->part[http->num_of_part].content_type;
             message->part[message->num_of_part].pkbuf =
                 ogs_pkbuf_copy(http->part[http->num_of_part].pkbuf);
-            if (!(message->part[http->num_of_part].pkbuf)) {
+            if (!(message->part[message->num_of_part].pkbuf)) {
                 ogs_error("ogs_pkbuf_copy() failed");
-
-                if (data.part[i].content_id)
-                    ogs_free(data.part[i].content_id);
-                if (data.part[i].content_type)
-                    ogs_free(data.part[i].content_type);
-                if (data.part[i].content)
-                    ogs_free(data.part[i].content);
-
-                if (data.header_field)
-                    ogs_free(data.header_field);
 
                 if (http->part[http->num_of_part].pkbuf)
                     ogs_pkbuf_free(http->part[http->num_of_part].pkbuf);
+                http->part[http->num_of_part].pkbuf = NULL;
+                http->part[http->num_of_part].content_id = NULL;
+                http->part[http->num_of_part].content_type = NULL;
+                message->part[message->num_of_part].content_id = NULL;
+                message->part[message->num_of_part].content_type = NULL;
+
+                for (; i < data.num_of_part; i++) {
+                    if (data.part[i].content_id)
+                        ogs_free(data.part[i].content_id);
+                    if (data.part[i].content_type)
+                        ogs_free(data.part[i].content_type);
+                    if (data.part[i].content)
+                        ogs_free(data.part[i].content);
+                }
+                if (data.header_field)
+                    ogs_free(data.header_field);
 
                 return OGS_ERROR;
             }
