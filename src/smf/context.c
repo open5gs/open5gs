@@ -1989,7 +1989,7 @@ smf_sess_t *smf_sess_add_by_psi(smf_ue_t *smf_ue, uint8_t psi)
     smf_sess_t *sess = NULL;
 
     ogs_assert(smf_ue);
-    ogs_assert(psi != OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED);
+    ogs_assert(psi != OGS_PDU_SESSION_ID_UNASSIGNED);
 
     ogs_pool_id_calloc(&smf_sess_pool, &sess);
     if (!sess) {
@@ -2577,7 +2577,7 @@ smf_sess_t *smf_sess_find_by_psi(smf_ue_t *smf_ue, uint8_t psi)
     smf_sess_t *sess = NULL;
 
     ogs_assert(smf_ue);
-    ogs_assert(psi != OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED);
+    ogs_assert(psi != OGS_PDU_SESSION_ID_UNASSIGNED);
 
     ogs_list_reverse_for_each(&smf_ue->sess_list, sess) {
         if (sess->psi == psi)

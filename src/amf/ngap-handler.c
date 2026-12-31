@@ -1107,7 +1107,7 @@ void ngap_handle_initial_context_setup_response(
         }
 
         if (PDUSessionItem->pDUSessionID ==
-                OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED) {
+                OGS_PDU_SESSION_ID_UNASSIGNED) {
             ogs_error("PDU Session Identity is unassigned");
             r = ngap_send_error_indication2(ran_ue,
                     NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
@@ -2050,7 +2050,7 @@ void ngap_handle_pdu_session_resource_setup_response(
             }
 
             if (PDUSessionItem->pDUSessionID ==
-                    OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED) {
+                    OGS_PDU_SESSION_ID_UNASSIGNED) {
                 ogs_error("PDU Session Identity is unassigned");
                 r = ngap_send_error_indication2(
                         ran_ue,
@@ -2149,7 +2149,7 @@ void ngap_handle_pdu_session_resource_setup_response(
             }
 
             if (PDUSessionFailedItem->pDUSessionID ==
-                    OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED) {
+                    OGS_PDU_SESSION_ID_UNASSIGNED) {
                 ogs_error("PDU Session Identity is unassigned");
                 r = ngap_send_error_indication2(
                         ran_ue,
@@ -2368,7 +2368,7 @@ void ngap_handle_pdu_session_resource_modify_response(
         }
 
         if (PDUSessionItem->pDUSessionID ==
-                OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED) {
+                OGS_PDU_SESSION_ID_UNASSIGNED) {
             ogs_error("PDU Session Identity is unassigned");
             r = ngap_send_error_indication2(ran_ue,
                     NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
@@ -2531,7 +2531,7 @@ void ngap_handle_pdu_session_resource_release_response(
         }
 
         if (PDUSessionItem->pDUSessionID ==
-                OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED) {
+                OGS_PDU_SESSION_ID_UNASSIGNED) {
             ogs_error("PDU Session Identity is unassigned");
             r = ngap_send_error_indication2(ran_ue,
                     NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
@@ -3214,7 +3214,7 @@ void ngap_handle_path_switch_request(
         }
 
         if (PDUSessionItem->pDUSessionID ==
-                OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED) {
+                OGS_PDU_SESSION_ID_UNASSIGNED) {
             ogs_error("PDU Session Identity is unassigned");
             r = ngap_send_error_indication2(ran_ue,
                     NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
@@ -3554,14 +3554,12 @@ void ngap_handle_handover_required(
          * above 15 cannot be represented there, so it is rejected here
          * together with the unassigned value 0.
          */
-        if (PDUSessionItem->pDUSessionID ==
-                OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED ||
-            PDUSessionItem->pDUSessionID >
-                OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX) {
+        if (ogs_pdu_session_id_is_valid(
+                PDUSessionItem->pDUSessionID) == false) {
             ogs_error("[%s] Invalid PDU Session Identity [%ld] "
                     "in Handover Required (allowed 1-%d)",
                     amf_ue->supi, (long)PDUSessionItem->pDUSessionID,
-                    OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX);
+                    OGS_PDU_SESSION_ID_MAX);
             r = ngap_send_error_indication2(source_ue,
                     NGAP_Cause_PR_protocol, NGAP_CauseProtocol_semantic_error);
             ogs_expect(r == OGS_OK);
@@ -3964,7 +3962,7 @@ void ngap_handle_handover_request_ack(
         }
 
         if (PDUSessionItem->pDUSessionID ==
-                OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED) {
+                OGS_PDU_SESSION_ID_UNASSIGNED) {
             ogs_error("PDU Session Identity is unassigned");
             r = ngap_send_error_indication(gnb,
                     (uint64_t *)RAN_UE_NGAP_ID, &amf_ue_ngap_id,
@@ -4240,20 +4238,6 @@ void ngap_handle_handover_failure(
                 "FAILURE)", amf_ue->supi);
 
     ogs_list_for_each(&amf_ue->sess_list, sess) {
-        if (sess->psi > OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX) {
-            /*
-             * The UE may hold a session whose PSI is above 15 (NAS accepts
-             * any non-zero value). It cannot be in the 16-bit mask, since
-             * Handover Required rejects such a PSI, and shifting by it is
-             * undefined, so skip it before testing the bit.
-             */
-            ogs_warn("[%s:%d] PSI out of 5GS NAS range (1-%d); "
-                    "not part of handover, skip cancel",
-                    amf_ue->supi, sess->psi,
-                    OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX);
-            continue;
-        }
-
         if (!(requested_psi_mask & (1U << sess->psi))) {
             /*
              * Not part of this handover: CANCELLED would clear its

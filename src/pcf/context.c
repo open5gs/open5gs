@@ -453,7 +453,7 @@ pcf_sess_t *pcf_sess_add(pcf_ue_sm_t *pcf_ue_sm, uint8_t psi)
     pcf_sess_t *sess = NULL;
 
     ogs_assert(pcf_ue_sm);
-    ogs_assert(psi != OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED);
+    ogs_assert(psi != OGS_PDU_SESSION_ID_UNASSIGNED);
 
     ogs_pool_id_calloc(&pcf_sess_pool, &sess);
     if (!sess) {

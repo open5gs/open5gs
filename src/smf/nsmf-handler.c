@@ -774,7 +774,7 @@ bool smf_nsmf_handle_update_sm_context(
              * the message (TS 24.501 7.8). The AMF still needs an answer.
              * It sends nothing to the UE for 204 No Content.
              */
-            if (psi != OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED &&
+            if (psi != OGS_PDU_SESSION_ID_UNASSIGNED &&
                 smf_sess_find_by_psi(smf_ue, psi)) {
                 ogs_warn("[PSI:%d] Ignore 5GSM message [%d] for PSI [%d]",
                         sess->psi, gsm_header->message_type, psi);

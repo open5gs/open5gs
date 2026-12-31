@@ -41,7 +41,7 @@ void udm_state_operational(ogs_fsm_t *s, udm_event_t *e)
     const char *api_version = NULL;
     char *supi = NULL;
     bool ue_allocation_failed = false;
-    int psi = OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED;
+    int psi = OGS_PDU_SESSION_ID_UNASSIGNED;
 
     ogs_sbi_stream_t *stream = NULL;
     ogs_pool_id_t stream_id = OGS_INVALID_POOL_ID;
@@ -284,7 +284,8 @@ void udm_state_operational(ogs_fsm_t *s, udm_event_t *e)
 
                 psi = ogs_pdu_session_id_from_string(
                         message.h.resource.component[3]);
-                if (ogs_pdu_session_id_is_valid(psi) == false) {
+                if (ogs_pdu_session_id_is_valid(psi) == false &&
+                    ogs_pdu_session_id_is_for_4g_only_ue(psi) == false) {
                     ogs_error("Invalid PDU Session Identity [%s]",
                             message.h.resource.component[3]);
                     ogs_assert(true ==

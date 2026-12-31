@@ -573,8 +573,6 @@ extern "C" {
 #define OGS_NAS_EXTENDED_PROTOCOL_DISCRIMINATOR_5GSM 0x2e
 #define OGS_NAS_EXTENDED_PROTOCOL_DISCRIMINATOR_5GMM 0x7e
 
-#define OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED 0
-
 typedef struct ogs_nas_5gmm_header_s {
     uint8_t extended_protocol_discriminator;
     uint8_t security_header_type;

@@ -867,6 +867,8 @@ bool udm_nudr_dr_handle_smf_registration(
             }
 
             if (ogs_pdu_session_id_is_valid(
+                    SmfRegistration->pdu_session_id) == false &&
+                ogs_pdu_session_id_is_for_4g_only_ue(
                     SmfRegistration->pdu_session_id) == false) {
                 ogs_error("[%s:%d] Invalid pduSessionId [%d]",
                         udm_ue->supi, sess->psi,

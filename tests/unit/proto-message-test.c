@@ -533,13 +533,25 @@ static void pdu_session_id_test(abts_case *tc, void *data)
     ABTS_INT_EQUAL(tc, 17, ogs_pdu_session_id_from_string("017"));
     ABTS_INT_EQUAL(tc, 255, ogs_pdu_session_id_from_string("255"));
     ogs_log_set_domain_level(core, OGS_LOG_FATAL);
-    ABTS_INT_EQUAL(tc, OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED,
+    ABTS_INT_EQUAL(tc, OGS_PDU_SESSION_ID_UNASSIGNED,
             ogs_pdu_session_id_from_string("256"));
-    ABTS_INT_EQUAL(tc, OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED,
+    ABTS_INT_EQUAL(tc, OGS_PDU_SESSION_ID_UNASSIGNED,
             ogs_pdu_session_id_from_string("17tail"));
-    ABTS_INT_EQUAL(tc, OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED,
+    ABTS_INT_EQUAL(tc, OGS_PDU_SESSION_ID_UNASSIGNED,
             ogs_pdu_session_id_from_string("18446744073709551633"));
     ogs_log_set_domain_level(core, level);
+
+    /* 1 to 15: assigned by the UE */
+    ABTS_TRUE(tc, !ogs_pdu_session_id_is_valid(0));
+    ABTS_TRUE(tc, ogs_pdu_session_id_is_valid(1));
+    ABTS_TRUE(tc, ogs_pdu_session_id_is_valid(15));
+    ABTS_TRUE(tc, !ogs_pdu_session_id_is_valid(16));
+
+    /* 64 to 95: assigned by the SMF+PGW-C for a 4G-only UE */
+    ABTS_TRUE(tc, !ogs_pdu_session_id_is_for_4g_only_ue(63));
+    ABTS_TRUE(tc, ogs_pdu_session_id_is_for_4g_only_ue(64));
+    ABTS_TRUE(tc, ogs_pdu_session_id_is_for_4g_only_ue(95));
+    ABTS_TRUE(tc, !ogs_pdu_session_id_is_for_4g_only_ue(96));
 }
 
 abts_suite *test_proto_message(abts_suite *suite)

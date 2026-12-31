@@ -238,6 +238,9 @@ void pcf_state_operational(ogs_fsm_t *s, pcf_event_t *e)
 
                         if (ogs_pdu_session_id_is_valid(
                                 message.SmPolicyContextData->
+                                    pdu_session_id) == false &&
+                            ogs_pdu_session_id_is_for_4g_only_ue(
+                                message.SmPolicyContextData->
                                     pdu_session_id) == false) {
                             ogs_error("[%s:%d] Invalid PDU session identity",
                                     message.SmPolicyContextData->supi,

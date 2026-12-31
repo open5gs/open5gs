@@ -149,20 +149,27 @@ extern "C" {
 /* 3GPP TS 24.007 Table 11.6: */
 #define OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_UNASSIGNED 0
 #define OGS_NAS_PROCEDURE_TRANSACTION_IDENTITY_RESERVED 255
-/* 3GPP TS 24.007 Table 11.2.3.1c.1: */
-#define OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED 0
-#define OGS_NAS_PDU_SESSION_IDENTITY_MAX 255
 /*
- * TS 24.007 Table 11.2.3.1c.1: PDU session identity values 1 to 15 are
- * assigned by the UE in 5GS NAS; 16 to 255 are reserved or core network
- * only. OGS_NAS_PDU_SESSION_IDENTITY_MAX above stays 255 because it checks
- * the SBI PduSessionId range (TS 29.571) before narrowing to uint8_t.
- * Use this one where a PSI must fit a 16-bit PSI mask.
+ * PDU session ID (PSI)
+ *
+ * 1 to 15: assigned by the UE (TS 24.007 Table 11.2.3.1c.1).
+ *
+ * 64 to 95: a 4G-only UE, which means a UE without N1 mode, cannot assign a
+ * PSI. The SMF+PGW-C assigns it instead (TS 29.571), and sends it to the PCF
+ * and the UDM (TS 29.512 Annex B). The SMF of Open5GS does not do this, but
+ * the one of another vendor can.
  */
-#define OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX 15
+#define OGS_PDU_SESSION_ID_UNASSIGNED 0
+#define OGS_PDU_SESSION_ID_MAX 15
+#define OGS_PDU_SESSION_ID_FOR_4G_ONLY_UE_MIN 64
+#define OGS_PDU_SESSION_ID_FOR_4G_ONLY_UE_MAX 95
 
 bool ogs_pdu_session_id_is_valid(int psi);
-/* Return unassigned for malformed or out-of-range decimal input. */
+bool ogs_pdu_session_id_is_for_4g_only_ue(int psi);
+/*
+ * Return 1 to 255, or unassigned for malformed or out-of-range decimal input.
+ * The caller has to check the range with the functions above.
+ */
 int ogs_pdu_session_id_from_string(const char *str);
 
 #define OGS_ACCESS_TYPE_3GPP 1

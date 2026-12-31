@@ -2886,7 +2886,7 @@ amf_sess_t *amf_sess_add(amf_ue_t *amf_ue, uint8_t psi)
     amf_sess_t *sess = NULL;
 
     ogs_assert(amf_ue);
-    ogs_assert(psi != OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED);
+    ogs_assert(psi != OGS_PDU_SESSION_ID_UNASSIGNED);
 
     ogs_pool_id_calloc(&amf_sess_pool, &sess);
     ogs_assert(sess);

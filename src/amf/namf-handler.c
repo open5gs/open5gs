@@ -41,7 +41,7 @@ int amf_namf_comm_handle_n1_n2_message_transfer(
 
     char *supi = NULL;
     char *failure_uri = NULL;
-    uint8_t pdu_session_id = OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED;
+    uint8_t pdu_session_id = OGS_PDU_SESSION_ID_UNASSIGNED;
 
     ogs_sbi_message_t sendmsg;
     ogs_sbi_response_t *response = NULL;

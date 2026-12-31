@@ -488,8 +488,14 @@ bool ogs_pei_is_valid(const char *pei)
 
 bool ogs_pdu_session_id_is_valid(int psi)
 {
-    return psi > OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED &&
-           psi <= OGS_NAS_PDU_SESSION_IDENTITY_MAX;
+    return psi > OGS_PDU_SESSION_ID_UNASSIGNED &&
+           psi <= OGS_PDU_SESSION_ID_MAX;
+}
+
+bool ogs_pdu_session_id_is_for_4g_only_ue(int psi)
+{
+    return psi >= OGS_PDU_SESSION_ID_FOR_4G_ONLY_UE_MIN &&
+           psi <= OGS_PDU_SESSION_ID_FOR_4G_ONLY_UE_MAX;
 }
 
 int ogs_pdu_session_id_from_string(const char *str)
@@ -499,12 +505,12 @@ int ogs_pdu_session_id_from_string(const char *str)
     if (ogs_uint64_from_string_decimal(&psi, str) == false) {
         ogs_error("PDU Session ID is not a decimal number [%s]",
                 str ? str : "NULL");
-        return OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED;
+        return OGS_PDU_SESSION_ID_UNASSIGNED;
     }
 
-    if (psi > OGS_NAS_PDU_SESSION_IDENTITY_MAX) {
+    if (psi > UINT8_MAX) {
         ogs_error("PDU Session ID is out of range [%s]", str);
-        return OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED;
+        return OGS_PDU_SESSION_ID_UNASSIGNED;
     }
 
     return (int)psi;

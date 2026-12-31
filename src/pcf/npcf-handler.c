@@ -447,6 +447,8 @@ bool pcf_npcf_smpolicycontrol_handle_create(pcf_sess_t *sess,
     }
 
     if (ogs_pdu_session_id_is_valid(
+            SmPolicyContextData->pdu_session_id) == false &&
+        ogs_pdu_session_id_is_for_4g_only_ue(
             SmPolicyContextData->pdu_session_id) == false) {
         strerror = ogs_msprintf("[%s:%d] Invalid pduSessionId [%d]",
                 pcf_ue_sm->supi, sess->psi,

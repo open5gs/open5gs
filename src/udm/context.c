@@ -339,7 +339,7 @@ udm_sess_t *udm_sess_add(udm_ue_t *udm_ue, uint8_t psi)
     udm_sess_t *sess = NULL;
 
     ogs_assert(udm_ue);
-    ogs_assert(psi != OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED);
+    ogs_assert(psi != OGS_PDU_SESSION_ID_UNASSIGNED);
 
     ogs_pool_id_calloc(&udm_sess_pool, &sess);
     if (!sess) {

@@ -1400,8 +1400,7 @@ int gmm_handle_ul_nas_transport(ran_ue_t *ran_ue, amf_ue_t *amf_ue,
          * session lists in NAS have no bit for a higher ID, so the AMF
          * would release such a session at the next Service request.
          */
-        if (*pdu_session_id == OGS_NAS_PDU_SESSION_IDENTITY_UNASSIGNED ||
-            *pdu_session_id > OGS_NAS_5GS_PDU_SESSION_IDENTITY_MAX) {
+        if (ogs_pdu_session_id_is_valid(*pdu_session_id) == false) {
             ogs_warn("[%s] Invalid PDU session identity [%d]",
                     amf_ue->supi, *pdu_session_id);
             send_back_received_gsm_message(
