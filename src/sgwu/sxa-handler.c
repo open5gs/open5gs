@@ -69,6 +69,24 @@ void sgwu_sxa_handle_session_establishment_request(
         return;
     }
 
+    /*
+     * TS 29.244 Table 7.5.2.1-1: At least one Create PDR and one Create FAR
+     * are mandatory. Check this before any rule is created. A Create PDR adds
+     * an empty FAR for its FAR ID, which would hide a missing Create FAR.
+     */
+    if (!req->create_pdr[0].presence) {
+        ogs_error("No Create PDR");
+        cause_value = OGS_PFCP_CAUSE_MANDATORY_IE_MISSING;
+        offending_ie_value = OGS_PFCP_CREATE_PDR_TYPE;
+        goto cleanup;
+    }
+    if (!req->create_far[0].presence) {
+        ogs_error("No Create FAR");
+        cause_value = OGS_PFCP_CAUSE_MANDATORY_IE_MISSING;
+        offending_ie_value = OGS_PFCP_CREATE_FAR_TYPE;
+        goto cleanup;
+    }
+
     /* PFCPSEReq-Flags */
     memset(&sereq_flags, 0, sizeof(sereq_flags));
     if (req->pfcpsereq_flags.presence == 1) {
