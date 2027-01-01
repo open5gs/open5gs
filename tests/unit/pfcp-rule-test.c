@@ -1150,6 +1150,131 @@ static void test_drop_buffered_gtpu(abts_case *tc, void *data)
     ogs_pfcp_pool_final(&sess);
 }
 
+/*
+ * A Response goes to the port from which the Request came. The same Sequence
+ * Number from another port is a new Request (TS 29.244 4.2.3 and 6.4).
+ *
+ * Our own Request goes to the port in the configuration file, or to 8805
+ * (TS 29.244 4.2.2).
+ */
+static void test_xact_peer_addr(abts_case *tc, void *data)
+{
+    ogs_timer_mgr_t *saved_timer_mgr = ogs_runtime()->timer_mgr;
+    uint64_t saved_pool_xact = ogs_runtime()->pool.xact;
+    uint32_t saved_pfcp_port = ogs_pfcp_self()->pfcp_port;
+    ogs_time_t saved_duration =
+        ogs_local_conf()->time.message.pfcp.t1_holding_duration;
+    ogs_sockaddr_t *addr = NULL, from[2];
+    ogs_pfcp_node_t *node = NULL;
+    ogs_pfcp_xact_t *xact[2] = { NULL, NULL }, *duplicated = NULL;
+    ogs_pfcp_xact_t *request = NULL;
+    ogs_pfcp_node_id_t node_id;
+    const char *peer_ip[2] = { "127.0.0.1", "127.0.0.2" };
+    char buf[OGS_ADDRSTRLEN];
+    ogs_pfcp_header_t h;
+    int i;
+
+    ogs_runtime()->pool.xact = 8;
+    /* Our own port is not the port of the peer. */
+    ogs_pfcp_self()->pfcp_port = 9001;
+    ogs_runtime()->timer_mgr = ogs_timer_mgr_create(32);
+    ogs_assert(ogs_runtime()->timer_mgr);
+    ogs_local_conf()->time.message.pfcp.t1_holding_duration =
+        ogs_time_from_sec(10);
+    ogs_pfcp_xact_init();
+
+    ogs_assert(OGS_OK == ogs_getaddrinfo(
+                &addr, AF_INET, "127.0.0.1", OGS_PFCP_UDP_PORT, 0));
+    node = ogs_pfcp_node_new(addr);
+    ogs_assert(node);
+
+    memset(&h, 0, sizeof(h));
+    h.type = OGS_PFCP_SESSION_DELETION_REQUEST_TYPE;
+    h.sqn = OGS_PFCP_XID_TO_SQN(100);
+
+    for (i = 0; i < OGS_ARRAY_SIZE(from); i++) {
+        memcpy(&from[i], addr, sizeof(from[i]));
+        from[i].next = NULL;
+        from[i].hostname = NULL;
+        from[i].ogs_sin_port = htobe16(i == 0 ? 56844 : OGS_PFCP_UDP_PORT);
+
+        ABTS_INT_EQUAL(tc, OGS_OK,
+                ogs_pfcp_xact_receive(node, &h, &from[i], &xact[i]));
+        ABTS_PTR_NOTNULL(tc, xact[i]);
+    }
+
+    /* Each transaction keeps the port to which its response is sent. */
+    ABTS_INT_EQUAL(tc, 2, ogs_list_count(&node->remote_list));
+    for (i = 0; i < OGS_ARRAY_SIZE(from); i++) {
+        if (xact[i])
+            ABTS_TRUE(tc,
+                ogs_sockaddr_is_equal(&xact[i]->peer_addr, &from[i]));
+
+        ABTS_INT_EQUAL(tc, OGS_RETRY,
+                ogs_pfcp_xact_receive(node, &h, &from[i], &duplicated));
+        ABTS_PTR_EQUAL(tc, NULL, duplicated);
+    }
+    ABTS_INT_EQUAL(tc, 2, ogs_list_count(&node->remote_list));
+
+    ogs_pfcp_node_free(node);
+
+    /*
+     * The peer is not in the configuration file, and it has two addresses.
+     * Both were learned with port 56844. Our Requests take turns between the
+     * addresses, but they always go to port 8805.
+     */
+    node = ogs_pfcp_node_new(NULL);
+    ogs_assert(node);
+    for (i = 0; i < OGS_ARRAY_SIZE(peer_ip); i++) {
+        addr = NULL;
+        ogs_assert(OGS_OK == ogs_getaddrinfo(
+                    &addr, AF_INET, peer_ip[i], 56844, 0));
+        ABTS_INT_EQUAL(tc, OGS_OK, ogs_pfcp_node_merge(node, NULL, addr));
+        ogs_freeaddrinfo(addr);
+    }
+    for (i = 0; i < 3; i++) {
+        request = ogs_pfcp_xact_local_create(node, NULL, NULL);
+        ABTS_PTR_NOTNULL(tc, request);
+        if (request) {
+            ABTS_STR_EQUAL(tc, peer_ip[i % 2],
+                    OGS_ADDR(&request->peer_addr, buf));
+            ABTS_INT_EQUAL(tc, OGS_PFCP_UDP_PORT,
+                    OGS_PORT(&request->peer_addr));
+        }
+    }
+    ogs_pfcp_node_free(node);
+
+    /*
+     * The peer is in the configuration file with port 9000. The Node ID adds
+     * the same address with port 8805, but our Requests still go to 9000.
+     */
+    addr = NULL;
+    ogs_assert(OGS_OK == ogs_getaddrinfo(
+                &addr, AF_INET, peer_ip[0], 9000, 0));
+    node = ogs_pfcp_node_new(addr);
+    ogs_assert(node);
+
+    memset(&node_id, 0, sizeof(node_id));
+    node_id.type = OGS_PFCP_NODE_ID_IPV4;
+    node_id.addr = addr->sin.sin_addr.s_addr;
+    ABTS_INT_EQUAL(tc, OGS_OK, ogs_pfcp_node_merge(node, &node_id, addr));
+    for (i = 0; i < 2; i++) {
+        request = ogs_pfcp_xact_local_create(node, NULL, NULL);
+        ABTS_PTR_NOTNULL(tc, request);
+        if (request)
+            ABTS_INT_EQUAL(tc, 9000, OGS_PORT(&request->peer_addr));
+    }
+
+    ogs_pfcp_node_free(node);
+    ogs_pfcp_xact_final();
+
+    ogs_timer_mgr_destroy(ogs_runtime()->timer_mgr);
+    ogs_runtime()->timer_mgr = saved_timer_mgr;
+    ogs_runtime()->pool.xact = saved_pool_xact;
+    ogs_pfcp_self()->pfcp_port = saved_pfcp_port;
+    ogs_local_conf()->time.message.pfcp.t1_holding_duration = saved_duration;
+}
+
 static void test_find_by_packet_address_family(abts_case *tc, void *data)
 {
     ogs_pfcp_sess_t sess;
@@ -1434,6 +1559,7 @@ abts_suite *test_pfcp_rule(abts_suite *suite)
     abts_run_test(suite, test_update_pdr_null_length, NULL);
     abts_run_test(suite, test_update_pdr_precedence, NULL);
     abts_run_test(suite, test_drop_buffered_gtpu, NULL);
+    abts_run_test(suite, test_xact_peer_addr, NULL);
     abts_run_test(suite, test_find_by_packet_address_family, NULL);
     abts_run_test(suite, test_parse_f_seid, NULL);
     abts_run_test(suite, test_find_gtpu_resource, NULL);

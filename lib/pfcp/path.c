@@ -121,24 +121,15 @@ ogs_pkbuf_t *ogs_pfcp_recvfrom(ogs_socket_t fd, ogs_sockaddr_t *from)
     return pkbuf;
 }
 
-int ogs_pfcp_sendto(ogs_pfcp_node_t *node, ogs_pkbuf_t *pkbuf)
+int ogs_pfcp_sendto(ogs_pkbuf_t *pkbuf, ogs_sockaddr_t *to)
 {
     ssize_t sent;
     ogs_sock_t *sock = NULL;
-    ogs_sockaddr_t *addr = NULL;
 
-    ogs_assert(node);
     ogs_assert(pkbuf);
-    ogs_assert(node->addr_list);
+    ogs_assert(to);
 
-    /* Initialize round-robin iterator if needed */
-    if (node->current_addr == NULL) {
-        node->current_addr = node->addr_list;
-    }
-    addr = node->current_addr;
-    ogs_assert(addr);
-
-    if (addr->ogs_sa_family == AF_INET) {
+    if (to->ogs_sa_family == AF_INET) {
         sock = ogs_pfcp_self()->pfcp_sock;
         if (!sock) {
             ogs_error("IPv4 socket (pfcp_sock) is not available. "
@@ -146,7 +137,7 @@ int ogs_pfcp_sendto(ogs_pfcp_node_t *node, ogs_pkbuf_t *pkbuf)
                     "is set in the YAML configuration file.");
             return OGS_ERROR;
         }
-    } else if (addr->ogs_sa_family == AF_INET6) {
+    } else if (to->ogs_sa_family == AF_INET6) {
         sock = ogs_pfcp_self()->pfcp_sock6;
         if (!sock) {
             ogs_error("IPv6 socket (pfcp_sock) is not available. "
@@ -157,7 +148,7 @@ int ogs_pfcp_sendto(ogs_pfcp_node_t *node, ogs_pkbuf_t *pkbuf)
     } else
         ogs_assert_if_reached();
 
-    sent = ogs_sendto(sock->fd, pkbuf->data, pkbuf->len, 0, addr);
+    sent = ogs_sendto(sock->fd, pkbuf->data, pkbuf->len, 0, to);
     if (sent < 0 || sent != pkbuf->len) {
         if (ogs_socket_errno != OGS_EAGAIN) {
             char buf[OGS_ADDRSTRLEN];
@@ -165,17 +156,10 @@ int ogs_pfcp_sendto(ogs_pfcp_node_t *node, ogs_pkbuf_t *pkbuf)
             ogs_log_message(OGS_LOG_ERROR, err,
                     "ogs_sendto(%u, %p, %u, 0, %s:%u) failed",
                     sock->fd, pkbuf->data, pkbuf->len,
-                    OGS_ADDR(addr, buf), OGS_PORT(addr));
+                    OGS_ADDR(to, buf), OGS_PORT(to));
         }
         return OGS_ERROR;
     }
-
-    /* Move to next address in round-robin sequence */
-    if (node->current_addr->next)
-        node->current_addr = node->current_addr->next;
-    else
-        /* If end of list reached, wrap around to the start */
-        node->current_addr = node->addr_list;
 
     return OGS_OK;
 }

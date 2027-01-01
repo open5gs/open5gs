@@ -136,8 +136,8 @@ extern int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size)
     if (message) {
         if (peer) {
             xact = NULL;
-            if (ogs_pfcp_xact_receive(peer, &message->h, &xact) == OGS_OK &&
-                    xact)
+            if (ogs_pfcp_xact_receive(peer, &message->h,
+                        &message->from, &xact) == OGS_OK && xact)
                 ogs_pfcp_xact_delete(xact);
         }
         install_rules(message);

@@ -2550,6 +2550,7 @@ typedef struct ogs_pfcp_session_report_response_s {
 
 typedef struct ogs_pfcp_message_s {
    ogs_pfcp_header_t h;
+   ogs_sockaddr_t from; /* Source address of a received message */
    union {
         ogs_pfcp_heartbeat_request_t pfcp_heartbeat_request;
         ogs_pfcp_heartbeat_response_t pfcp_heartbeat_response;

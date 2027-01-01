@@ -47,6 +47,18 @@ typedef struct ogs_pfcp_xact_s {
     uint32_t        xid;            /**< Transaction ID */
     ogs_pfcp_node_t *node;          /**< Relevant PFCP node context */
 
+    /*
+     * Address of the peer for this transaction. It is set only once, and all
+     * messages of the transaction are sent to it:
+     *
+     * - Request from the peer : the address from which the Request came
+     *                           (TS 29.244 4.2.3 and 4.3.3)
+     * - Request from us       : the port in the configuration file, or 8805.
+     *                           Also for a retransmission
+     *                           (TS 29.244 4.2.2 and 6.4)
+     */
+    ogs_sockaddr_t  peer_addr;
+
     /**< Local timer expiration handler & Data*/
     void (*cb)(ogs_pfcp_xact_t *, void *);
     void            *data;
@@ -154,7 +166,7 @@ void ogs_pfcp_xact_delayed_commit(ogs_pfcp_xact_t *xact, ogs_time_t duration);
 int ogs_pfcp_xact_delete(ogs_pfcp_xact_t *xact);
 
 int ogs_pfcp_xact_receive(ogs_pfcp_node_t *node,
-        ogs_pfcp_header_t *h, ogs_pfcp_xact_t **xact);
+        ogs_pfcp_header_t *h, ogs_sockaddr_t *from, ogs_pfcp_xact_t **xact);
 
 #ifdef __cplusplus
 }

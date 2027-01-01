@@ -573,7 +573,8 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
         ogs_assert(pfcp_node);
         ogs_assert(OGS_FSM_STATE(&pfcp_node->sm));
 
-        rv = ogs_pfcp_xact_receive(pfcp_node, &pfcp_message->h, &pfcp_xact);
+        rv = ogs_pfcp_xact_receive(pfcp_node,
+                &pfcp_message->h, &pfcp_message->from, &pfcp_xact);
         if (rv != OGS_OK)
             goto n4_message_done;
 

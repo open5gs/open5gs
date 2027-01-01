@@ -84,7 +84,11 @@ typedef struct ogs_pfcp_context_s {
 typedef struct ogs_pfcp_node_s {
     ogs_lnode_t     lnode;          /* A node of list_t */
 
-    ogs_sockaddr_t  *config_addr; /* Configured addresses */
+    /*
+     * Addresses of the peer in the configuration file.
+     * NULL if the peer is not there, and we learned it from its packet.
+     */
+    ogs_sockaddr_t  *config_addr;
     ogs_pfcp_node_id_t node_id;     /* PFCP node ID */
 
     /* List of addresses:: final merged address list */
@@ -434,6 +438,7 @@ ogs_pfcp_node_t *ogs_pfcp_node_find(ogs_list_t *list,
     ogs_pfcp_node_id_t *node_id, ogs_sockaddr_t *from);
 int ogs_pfcp_node_merge(ogs_pfcp_node_t *node,
     ogs_pfcp_node_id_t *node_id, ogs_sockaddr_t *from);
+ogs_sockaddr_t *ogs_pfcp_node_next_addr(ogs_pfcp_node_t *node);
 void ogs_pfcp_node_remove(ogs_list_t *list, ogs_pfcp_node_t *node);
 void ogs_pfcp_node_remove_all(ogs_list_t *list);
 bool ogs_pfcp_node_id_compare(

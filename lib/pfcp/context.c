@@ -1285,6 +1285,24 @@ int ogs_pfcp_node_merge(ogs_pfcp_node_t *node,
     return OGS_OK;
 }
 
+/* Take the next address of the node in round-robin sequence. */
+ogs_sockaddr_t *ogs_pfcp_node_next_addr(ogs_pfcp_node_t *node)
+{
+    ogs_sockaddr_t *addr = NULL;
+
+    ogs_assert(node);
+    ogs_assert(node->addr_list);
+
+    addr = node->current_addr;
+    if (!addr)
+        addr = node->addr_list;
+
+    /* At the end of the list, NULL starts again from the first address. */
+    node->current_addr = addr->next;
+
+    return addr;
+}
+
 void ogs_pfcp_node_remove(ogs_list_t *list, ogs_pfcp_node_t *node)
 {
     ogs_assert(list);

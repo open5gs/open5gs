@@ -36,7 +36,7 @@ static uint32_t g_xact_id = 0;
 static OGS_POOL(pool, ogs_pfcp_xact_t);
 
 static ogs_pfcp_xact_t *ogs_pfcp_xact_remote_create(
-        ogs_pfcp_node_t *node, uint32_t sqn);
+        ogs_pfcp_node_t *node, uint32_t sqn, ogs_sockaddr_t *from);
 static ogs_pfcp_xact_stage_t ogs_pfcp_xact_get_stage(
         uint8_t type, uint32_t xid);
 static bool ogs_pfcp_xact_response_matches_request(
@@ -73,6 +73,7 @@ ogs_pfcp_xact_t *ogs_pfcp_xact_local_create(ogs_pfcp_node_t *node,
         void (*cb)(ogs_pfcp_xact_t *xact, void *data), void *data)
 {
     ogs_pfcp_xact_t *xact = NULL;
+    ogs_sockaddr_t *addr = NULL;
 
     ogs_assert(node);
 
@@ -89,6 +90,22 @@ ogs_pfcp_xact_t *ogs_pfcp_xact_local_create(ogs_pfcp_node_t *node,
     xact->node = node;
     xact->cb = cb;
     xact->data = data;
+
+    /* A node always has at least one address. If it has more, take turns. */
+    addr = ogs_pfcp_node_next_addr(node);
+    ogs_assert(addr);
+    memcpy(&xact->peer_addr, addr, sizeof(xact->peer_addr));
+
+    /*
+     * Do not use the port in the list. It can be the source port of a Request
+     * from the peer, where the peer does not receive our Request.
+     */
+    if (node->config_addr)
+        /* The peer is in the configuration file. Use the port there. */
+        xact->peer_addr.ogs_sin_port = node->config_addr->ogs_sin_port;
+    else
+        /* We know the peer only from its packet. Use 8805 (TS 29.244 4.2.2). */
+        xact->peer_addr.ogs_sin_port = htobe16(OGS_PFCP_UDP_PORT);
 
     /* Link before allocating timers so failure cleanup can unlink safely. */
     ogs_list_add(xact->org == OGS_PFCP_LOCAL_ORIGINATOR ?
@@ -139,7 +156,7 @@ ogs_pfcp_xact_t *ogs_pfcp_xact_local_create(ogs_pfcp_node_t *node,
 }
 
 static ogs_pfcp_xact_t *ogs_pfcp_xact_remote_create(
-        ogs_pfcp_node_t *node, uint32_t sqn)
+        ogs_pfcp_node_t *node, uint32_t sqn, ogs_sockaddr_t *from)
 {
     ogs_pfcp_xact_t *xact = NULL;
 
@@ -156,6 +173,9 @@ static ogs_pfcp_xact_t *ogs_pfcp_xact_remote_create(
     xact->org = OGS_PFCP_REMOTE_ORIGINATOR;
     xact->xid = OGS_PFCP_SQN_TO_XID(sqn);
     xact->node = node;
+
+    /* The peer sent the Request from this address. Send the Response to it. */
+    memcpy(&xact->peer_addr, from, sizeof(xact->peer_addr));
 
     /* Link before allocating timers so failure cleanup can unlink safely. */
     ogs_list_add(xact->org == OGS_PFCP_LOCAL_ORIGINATOR ?
@@ -366,7 +386,8 @@ static int ogs_pfcp_xact_update_rx(ogs_pfcp_xact_t *xact, uint8_t type)
                             xact->step, type,
                             ogs_sockaddr_to_string_static(
                                 xact->node->addr_list));
-                    ogs_expect(OGS_OK == ogs_pfcp_sendto(xact->node, pkbuf));
+                    ogs_expect(OGS_OK ==
+                            ogs_pfcp_sendto(pkbuf, &xact->peer_addr));
                 } else {
                     ogs_warn("[%d] %s Request Duplicated. Discard!"
                             " for step %d type %d peer %s",
@@ -430,7 +451,8 @@ static int ogs_pfcp_xact_update_rx(ogs_pfcp_xact_t *xact, uint8_t type)
                             xact->step, type,
                             ogs_sockaddr_to_string_static(
                                 xact->node->addr_list));
-                    ogs_expect(OGS_OK == ogs_pfcp_sendto(xact->node, pkbuf));
+                    ogs_expect(OGS_OK ==
+                            ogs_pfcp_sendto(pkbuf, &xact->peer_addr));
                 } else {
                     ogs_warn("[%d] %s Request Duplicated. Discard!"
                             " for step %d type %d peer %s",
@@ -592,7 +614,7 @@ int ogs_pfcp_xact_commit(ogs_pfcp_xact_t *xact)
     pkbuf = xact->seq[xact->step-1].pkbuf;
     ogs_assert(pkbuf);
 
-    ogs_expect(OGS_OK == ogs_pfcp_sendto(xact->node, pkbuf));
+    ogs_expect(OGS_OK == ogs_pfcp_sendto(pkbuf, &xact->peer_addr));
 
     return OGS_OK;
 }
@@ -639,7 +661,7 @@ static void response_timeout(void *data)
         pkbuf = xact->seq[xact->step-1].pkbuf;
         ogs_assert(pkbuf);
 
-        ogs_expect(OGS_OK == ogs_pfcp_sendto(xact->node, pkbuf));
+        ogs_expect(OGS_OK == ogs_pfcp_sendto(pkbuf, &xact->peer_addr));
     } else {
         ogs_warn("[%d] %s No Reponse. Give up! "
                 "for step %d type %d peer %s",
@@ -719,19 +741,53 @@ static void delayed_commit_timeout(void *data)
     ogs_pfcp_xact_commit(xact);
 }
 
+/*
+ * Find a Request that the peer sent to us.
+ *
+ * TS 29.244 6.4: Each address and port of the peer has its own Sequence
+ * Numbers. The same number from another port is another Request.
+ */
+static ogs_pfcp_xact_t *find_request_from_peer(
+        ogs_pfcp_node_t *node, uint32_t xid, ogs_sockaddr_t *from)
+{
+    ogs_pfcp_xact_t *xact = NULL;
+
+    ogs_list_for_each(&node->remote_list, xact) {
+        if (xact->xid == xid && ogs_sockaddr_is_equal(&xact->peer_addr, from))
+            return xact;
+    }
+
+    return NULL;
+}
+
+/* Find a Request that we sent to the peer. */
+static ogs_pfcp_xact_t *find_request_to_peer(
+        ogs_pfcp_node_t *node, uint32_t xid)
+{
+    ogs_pfcp_xact_t *xact = NULL;
+
+    ogs_list_for_each(&node->local_list, xact) {
+        if (xact->xid == xid)
+            return xact;
+    }
+
+    return NULL;
+}
+
 int ogs_pfcp_xact_receive(
-        ogs_pfcp_node_t *node, ogs_pfcp_header_t *h, ogs_pfcp_xact_t **xact)
+        ogs_pfcp_node_t *node, ogs_pfcp_header_t *h,
+        ogs_sockaddr_t *from, ogs_pfcp_xact_t **xact)
 {
     int rv;
 
     uint8_t type;
     uint32_t sqn, xid;
     ogs_pfcp_xact_stage_t stage;
-    ogs_list_t *list = NULL;
     ogs_pfcp_xact_t *new = NULL;
 
     ogs_assert(node);
     ogs_assert(h);
+    ogs_assert(from);
 
     type = h->type;
     sqn = h->sqn;
@@ -740,13 +796,11 @@ int ogs_pfcp_xact_receive(
 
     switch (stage) {
     case PFCP_XACT_INITIAL_STAGE:
-        list = &node->remote_list;
+        new = find_request_from_peer(node, xid, from);
         break;
     case PFCP_XACT_INTERMEDIATE_STAGE:
-        list = &node->local_list;
-        break;
     case PFCP_XACT_FINAL_STAGE:
-        list = &node->local_list;
+        new = find_request_to_peer(node, xid);
         break;
     default:
         ogs_error("[%d] Unexpected type %u from PFCP peer %s",
@@ -754,16 +808,11 @@ int ogs_pfcp_xact_receive(
         return OGS_ERROR;
     }
 
-    ogs_assert(list);
-    ogs_list_for_each(list, new) {
-        if (new->xid == xid) {
-            ogs_debug("[%d] %s Find    peer %s",
-                new->xid,
-                new->org == OGS_PFCP_LOCAL_ORIGINATOR ? "LOCAL " : "REMOTE",
-                ogs_sockaddr_to_string_static(node->addr_list));
-            break;
-        }
-    }
+    if (new)
+        ogs_debug("[%d] %s Find    peer %s",
+            new->xid,
+            new->org == OGS_PFCP_LOCAL_ORIGINATOR ? "LOCAL " : "REMOTE",
+            ogs_sockaddr_to_string_static(node->addr_list));
 
     /*
      * 3GPP TS 29.244 7.6.5: an unexpected response shall be discarded.
@@ -808,7 +857,7 @@ int ogs_pfcp_xact_receive(
     if (!new) {
         ogs_debug("[%d] Cannot find new type %u from PFCP peer %s",
                 xid, type, ogs_sockaddr_to_string_static(node->addr_list));
-        new = ogs_pfcp_xact_remote_create(node, sqn);
+        new = ogs_pfcp_xact_remote_create(node, sqn, from);
         if (!new) {
             ogs_error("[%d] No PFCP transaction resource for type %u "
                     "from peer %s", xid, type,

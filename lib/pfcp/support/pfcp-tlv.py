@@ -937,6 +937,7 @@ for (k, v) in sorted_msg_list:
 
 f.write("typedef struct ogs_pfcp_message_s {\n")
 f.write("   ogs_pfcp_header_t h;\n")
+f.write("   ogs_sockaddr_t from; /* Source address of a received message */\n")
 f.write("   union {\n")
 for (k, v) in sorted_msg_list:
     if "ies" in msg_list[k]:

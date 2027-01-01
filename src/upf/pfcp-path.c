@@ -173,6 +173,7 @@ static void pfcp_recv_cb(short when, ogs_socket_t fd, void *data)
     e->pfcp_node = node;
     e->pkbuf = pkbuf;
     e->pfcp_message = message;
+    memcpy(&message->from, &from, sizeof(message->from));
 
     rv = ogs_queue_push(ogs_runtime()->queue, e);
     if (rv != OGS_OK) {

@@ -216,7 +216,8 @@ ogs_sockaddr_t *ogs_pfcp_node_id_to_addrinfo(const ogs_pfcp_node_id_t *node_id)
 {
     ogs_sockaddr_t *p;
     int ret;
-    uint16_t port = ogs_pfcp_self()->pfcp_port;
+    /* The Node ID has no port. The peer uses 8805 (TS 29.244 4.2.2). */
+    uint16_t port = OGS_PFCP_UDP_PORT;
     char fqdn[OGS_MAX_FQDN_LEN+1];
 
     ogs_assert(node_id);

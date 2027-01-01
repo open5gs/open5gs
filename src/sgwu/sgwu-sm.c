@@ -64,7 +64,8 @@ void sgwu_state_operational(ogs_fsm_t *s, sgwu_event_t *e)
         ogs_assert(node);
         ogs_assert(OGS_FSM_STATE(&node->sm));
 
-        rv = ogs_pfcp_xact_receive(node, &pfcp_message->h, &xact);
+        rv = ogs_pfcp_xact_receive(node,
+                &pfcp_message->h, &pfcp_message->from, &xact);
         if (rv != OGS_OK) {
             ogs_pkbuf_free(recvbuf);
             ogs_pfcp_message_free(pfcp_message);
