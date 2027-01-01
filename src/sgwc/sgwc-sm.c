@@ -184,8 +184,11 @@ void sgwc_state_operational(ogs_fsm_t *s, sgwc_event_t *e)
             if (gtp_message.h.teid == 0) {
                 ogs_expect(!sgwc_ue);
                 sgwc_ue = sgwc_ue_add_by_message(&gtp_message);
-                if (sgwc_ue)
+                if (sgwc_ue) {
+                    gnode = ogs_gtp2_node_for_request(
+                            &sgwc_self()->mme_s11_list, gnode);
                     OGS_SETUP_GTP_NODE(sgwc_ue, gnode);
+                }
             }
             sgwc_s11_handle_create_session_request(
                     sgwc_ue, gtp_xact, recvbuf, &gtp_message);

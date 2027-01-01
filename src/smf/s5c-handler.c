@@ -665,6 +665,7 @@ void smf_s5c_handle_modify_bearer_request(
 
     smf_ue_t *smf_ue = NULL;
     smf_bearer_t *bearer = NULL;
+    ogs_gtp_node_t *gnode = NULL;
 
     ogs_debug("Modify Bearer Request");
 
@@ -738,7 +739,9 @@ void smf_s5c_handle_modify_bearer_request(
         rv = ogs_gtp2_f_teid_to_ip(sgw_s5c_teid, &sess->sgw_s5c_ip);
         ogs_assert(rv == OGS_OK);
 
-        OGS_SETUP_GTP_NODE(sess, gtp_xact->gnode);
+        gnode = ogs_gtp2_node_for_request(
+                &smf_self()->sgw_s5c_list, gtp_xact->gnode);
+        OGS_SETUP_GTP_NODE(sess, gnode);
 
         ogs_debug("    SGW_S5C_TEID[0x%x] SMF_N4_TEID[0x%x]",
                 sess->sgw_s5c_teid, sess->smf_n4_teid);

@@ -858,6 +858,41 @@ ogs_gtp_node_t *ogs_gtp_node_find_by_addr(
     return node;
 }
 
+/*
+ * Get the node to which we send our own GTPv2 Request.
+ *
+ * gnode is the port from which the peer sent its Request, for example 50000.
+ * Our Response goes back to 50000, but our own Request shall go to port 2123
+ * of the same peer (TS 29.274 4.2.1.1 and 4.2.1.2).
+ */
+ogs_gtp_node_t *ogs_gtp2_node_for_request(
+        ogs_list_t *list, ogs_gtp_node_t *gnode)
+{
+    ogs_gtp_node_t *node = NULL;
+    ogs_sockaddr_t addr;
+
+    ogs_assert(list);
+    ogs_assert(gnode);
+
+    memcpy(&addr, &gnode->addr, sizeof(addr));
+    addr.ogs_sin_port = htobe16(OGS_GTPV2_C_UDP_PORT);
+
+    node = ogs_gtp_node_find_by_addr(list, &addr);
+    if (node)
+        return node;
+
+    node = ogs_gtp_node_add_by_addr(list, &addr);
+    if (!node) {
+        /* The caller needs a node. Use the port of the Request instead. */
+        ogs_error("ogs_gtp_node_add_by_addr() failed [%s]",
+                ogs_sockaddr_to_string_static(&addr));
+        return gnode;
+    }
+    node->sock = gnode->sock;
+
+    return node;
+}
+
 ogs_gtp_node_t *ogs_gtp_node_find_by_f_teid(
         ogs_list_t *list, ogs_gtp2_f_teid_t *f_teid)
 {

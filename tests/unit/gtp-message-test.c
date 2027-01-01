@@ -686,6 +686,44 @@ static void gtp2_cause_length_test(abts_case *tc, void *data)
     ogs_pkbuf_free(pkbuf);
 }
 
+/*
+ * The peer sends a Request from port 50000. Our Response goes back to 50000,
+ * but our own Request goes to port 2123 (TS 29.274 4.2.1.1 and 4.2.1.2).
+ */
+static void gtp2_request_port_test(abts_case *tc, void *data)
+{
+    uint64_t saved_pool = ogs_runtime()->pool.gtp_node;
+    ogs_list_t list;
+    ogs_sockaddr_t *addr = NULL;
+    ogs_gtp_node_t *source = NULL, *node = NULL;
+
+    ogs_runtime()->pool.gtp_node = 2;
+    ogs_gtp_context_init(1);
+    ogs_list_init(&list);
+
+    ogs_assert(OGS_OK == ogs_getaddrinfo(
+                &addr, AF_INET, "127.0.0.3", 50000, 0));
+    source = ogs_gtp_node_add_by_addr(&list, addr);
+    ogs_assert(source);
+
+    node = ogs_gtp2_node_for_request(&list, source);
+    ABTS_INT_EQUAL(tc, 50000, OGS_PORT(&source->addr));
+    ABTS_INT_EQUAL(tc, OGS_GTPV2_C_UDP_PORT, OGS_PORT(&node->addr));
+    ABTS_TRUE(tc, ogs_sockaddr_is_equal_addr(&node->addr, addr));
+
+    /* The next Request uses the same node. */
+    ABTS_PTR_EQUAL(tc, node, ogs_gtp2_node_for_request(&list, source));
+
+    /* If the peer sends from port 2123, one node is enough. */
+    ABTS_PTR_EQUAL(tc, node, ogs_gtp2_node_for_request(&list, node));
+    ABTS_INT_EQUAL(tc, 2, ogs_list_count(&list));
+
+    ogs_gtp_node_remove_all(&list);
+    ogs_freeaddrinfo(addr);
+    ogs_gtp_context_final();
+    ogs_runtime()->pool.gtp_node = saved_pool;
+}
+
 abts_suite *test_gtp_message(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
@@ -697,6 +735,7 @@ abts_suite *test_gtp_message(abts_suite *suite)
     abts_run_test(suite, gtp2_tft_ipv6_prefix_length_test, NULL);
     abts_run_test(suite, gtp2_f_teid_length_test, NULL);
     abts_run_test(suite, gtp2_cause_length_test, NULL);
+    abts_run_test(suite, gtp2_request_port_test, NULL);
 
     return suite;
 }

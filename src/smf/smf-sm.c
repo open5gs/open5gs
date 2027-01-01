@@ -289,8 +289,11 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
             if (gtp2_message.h.teid == 0) {
                 ogs_expect(!sess);
                 sess = smf_sess_add_by_gtp2_message(&gtp2_message);
-                if (sess)
+                if (sess) {
+                    gnode = ogs_gtp2_node_for_request(
+                            &smf_self()->sgw_s5c_list, gnode);
                     OGS_SETUP_GTP_NODE(sess, gnode);
+                }
             }
             if (!sess) {
                 ogs_error("No Session");
