@@ -724,6 +724,45 @@ static void gtp2_request_port_test(abts_case *tc, void *data)
     ogs_runtime()->pool.gtp_node = saved_pool;
 }
 
+/* There is no room for the node with port 2123. */
+static void gtp2_request_port_pool_full_test(abts_case *tc, void *data)
+{
+    uint64_t saved_pool = ogs_runtime()->pool.gtp_node;
+    ogs_log_level_e level;
+    int id;
+    ogs_list_t list;
+    ogs_sockaddr_t *addr = NULL;
+    ogs_gtp_node_t *source = NULL;
+
+    ogs_runtime()->pool.gtp_node = 1;
+    ogs_gtp_context_init(1);
+    ogs_list_init(&list);
+
+    ogs_assert(OGS_OK == ogs_getaddrinfo(
+                &addr, AF_INET, "127.0.0.3", 50000, 0));
+    source = ogs_gtp_node_add_by_addr(&list, addr);
+    ogs_assert(source);
+
+    /* Suppress only the errors deliberately triggered by this test. */
+    id = ogs_log_get_domain_id("gtp");
+    level = ogs_log_get_domain_level(id);
+    if (level >= OGS_LOG_ERROR && level < OGS_LOG_DEBUG)
+        ogs_log_set_domain_level(id, OGS_LOG_FATAL);
+
+    ABTS_PTR_EQUAL(tc, NULL, ogs_gtp2_node_for_request(&list, source));
+
+    ogs_log_set_domain_level(id, level);
+
+    /* The node for our Response is not changed. */
+    ABTS_INT_EQUAL(tc, 50000, OGS_PORT(&source->addr));
+    ABTS_INT_EQUAL(tc, 1, ogs_list_count(&list));
+
+    ogs_gtp_node_remove_all(&list);
+    ogs_freeaddrinfo(addr);
+    ogs_gtp_context_final();
+    ogs_runtime()->pool.gtp_node = saved_pool;
+}
+
 abts_suite *test_gtp_message(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
@@ -736,6 +775,7 @@ abts_suite *test_gtp_message(abts_suite *suite)
     abts_run_test(suite, gtp2_f_teid_length_test, NULL);
     abts_run_test(suite, gtp2_cause_length_test, NULL);
     abts_run_test(suite, gtp2_request_port_test, NULL);
+    abts_run_test(suite, gtp2_request_port_pool_full_test, NULL);
 
     return suite;
 }

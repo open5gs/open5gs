@@ -735,13 +735,23 @@ void smf_s5c_handle_modify_bearer_request(
         ogs_gtp2_f_teid_t *sgw_s5c_teid =
             req->sender_f_teid_for_control_plane.data;
         ogs_assert(sgw_s5c_teid);
-        sess->sgw_s5c_teid = be32toh(sgw_s5c_teid->teid);
-        rv = ogs_gtp2_f_teid_to_ip(sgw_s5c_teid, &sess->sgw_s5c_ip);
-        ogs_assert(rv == OGS_OK);
 
         gnode = ogs_gtp2_node_for_request(
                 &smf_self()->sgw_s5c_list, gtp_xact->gnode);
+        if (!gnode) {
+            /* The session still has the old SGW. Reject the new one. */
+            ogs_error("ogs_gtp2_node_for_request() failed");
+            ogs_gtp2_send_error_message(
+                    gtp_xact, be32toh(sgw_s5c_teid->teid),
+                    OGS_GTP2_MODIFY_BEARER_RESPONSE_TYPE,
+                    OGS_GTP2_CAUSE_NO_RESOURCES_AVAILABLE);
+            return;
+        }
         OGS_SETUP_GTP_NODE(sess, gnode);
+
+        sess->sgw_s5c_teid = be32toh(sgw_s5c_teid->teid);
+        rv = ogs_gtp2_f_teid_to_ip(sgw_s5c_teid, &sess->sgw_s5c_ip);
+        ogs_assert(rv == OGS_OK);
 
         ogs_debug("    SGW_S5C_TEID[0x%x] SMF_N4_TEID[0x%x]",
                 sess->sgw_s5c_teid, sess->smf_n4_teid);

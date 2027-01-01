@@ -864,6 +864,8 @@ ogs_gtp_node_t *ogs_gtp_node_find_by_addr(
  * gnode is the port from which the peer sent its Request, for example 50000.
  * Our Response goes back to 50000, but our own Request shall go to port 2123
  * of the same peer (TS 29.274 4.2.1.1 and 4.2.1.2).
+ *
+ * Return NULL if there is no room for a new node.
  */
 ogs_gtp_node_t *ogs_gtp2_node_for_request(
         ogs_list_t *list, ogs_gtp_node_t *gnode)
@@ -883,10 +885,9 @@ ogs_gtp_node_t *ogs_gtp2_node_for_request(
 
     node = ogs_gtp_node_add_by_addr(list, &addr);
     if (!node) {
-        /* The caller needs a node. Use the port of the Request instead. */
         ogs_error("ogs_gtp_node_add_by_addr() failed [%s]",
                 ogs_sockaddr_to_string_static(&addr));
-        return gnode;
+        return NULL;
     }
     node->sock = gnode->sock;
 

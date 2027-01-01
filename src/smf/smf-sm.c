@@ -288,12 +288,22 @@ void smf_state_operational(ogs_fsm_t *s, smf_event_t *e)
             smf_metrics_inst_gtp_node_inc(gnode, SMF_METR_GTP_NODE_CTR_S5C_RX_CREATESESSIONREQ);
             if (gtp2_message.h.teid == 0) {
                 ogs_expect(!sess);
-                sess = smf_sess_add_by_gtp2_message(&gtp2_message);
-                if (sess) {
-                    gnode = ogs_gtp2_node_for_request(
-                            &smf_self()->sgw_s5c_list, gnode);
-                    OGS_SETUP_GTP_NODE(sess, gnode);
+
+                /* Without a node for our Requests, do not add a session. */
+                gnode = ogs_gtp2_node_for_request(
+                        &smf_self()->sgw_s5c_list, gnode);
+                if (!gnode) {
+                    ogs_error("ogs_gtp2_node_for_request() failed");
+                    ogs_gtp2_send_error_message(
+                            gtp_xact, gtp2_sender_f_teid.teid,
+                            OGS_GTP2_CREATE_SESSION_RESPONSE_TYPE,
+                            OGS_GTP2_CAUSE_NO_RESOURCES_AVAILABLE);
+                    break;
                 }
+
+                sess = smf_sess_add_by_gtp2_message(&gtp2_message);
+                if (sess)
+                    OGS_SETUP_GTP_NODE(sess, gnode);
             }
             if (!sess) {
                 ogs_error("No Session");
