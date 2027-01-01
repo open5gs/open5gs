@@ -1,6 +1,6 @@
 name: Daily submission limit
 
-# Post a notice when an author opens many issues in a short time.
+# Post a notice when an author opens many issues.
 
 on:
   issues:
@@ -20,10 +20,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/github-script@v7
+      env:
+        # Read-only access to the maintainers' list of authors who were
+        # already given the notice.
+        LIST_TOKEN: ${{ secrets.DAILY_LIMIT_LIST_TOKEN }}
+        LIST_URL: https://api.github.com/repos/acetcom/open5gs-maint/contents/moderation/watch-list.md
       with:
         script: |
-          const WINDOW_HOURS = 2;
-          const NOTICE_AT_COUNT = 4;
+          const HOUR = 60 * 60 * 1000;
+          // [hours, count]: post the notice when the author opened at
+          // least this many issues within this many hours.
+          const LIMITS = [
+            [2, 4],
+            [14 * 24, 10],
+          ];
           const MARKER = '<!-- open5gs-daily-limit-warning -->';
           const EXEMPT_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
@@ -32,54 +42,73 @@ jobs:
           const owner = context.repo.owner;
           const repo = context.repo.repo;
 
-          // Maintainers and bots are skipped.
-          if (EXEMPT_ASSOCIATIONS.includes(issue.author_association)) {
-            core.info(`${author} is ${issue.author_association}; skipping.`);
-            return;
-          }
-          if (issue.user.type === 'Bot') {
-            core.info(`${author} is a bot; skipping.`);
+          // The run log is public, so it names no one.
+          if (EXEMPT_ASSOCIATIONS.includes(issue.author_association) ||
+              issue.user.type === 'Bot') {
+            core.info('No notice.');
             return;
           }
 
-          // List the author's issues opened in the window. The issues
-          // endpoint also returns pull requests, so drop them. "since"
-          // filters on the update time, so the creation time is checked
-          // again below.
-          const windowStart = new Date(Date.now() - WINDOW_HOURS * 60 * 60 * 1000);
+          // List all of the author's issues. The issues endpoint also
+          // returns pull requests, so drop them.
+          const now = Date.now();
           const listed = await github.paginate(github.rest.issues.listForRepo, {
             owner,
             repo,
             creator: author,
             state: 'all',
-            since: windowStart.toISOString(),
             per_page: 100,
           });
-          const recentIssues = listed.filter(
-            (recent) => !recent.pull_request &&
-                        new Date(recent.created_at) >= windowStart);
+          const authorIssues = listed.filter((listedIssue) => !listedIssue.pull_request);
 
           // The list may not include the issue that was just opened yet.
-          if (!recentIssues.some((recent) => recent.number === issue.number)) {
-            recentIssues.push(issue);
+          if (!authorIssues.some((listedIssue) => listedIssue.number === issue.number)) {
+            authorIssues.push(issue);
           }
 
-          if (recentIssues.length < NOTICE_AT_COUNT) {
-            core.info(`${author}: ${recentIssues.length} issue(s); nothing to do.`);
+          const openedWithin = (hours) => authorIssues.filter(
+            (listedIssue) => new Date(listedIssue.created_at) >= new Date(now - hours * HOUR)).length;
+
+          // Either limit is enough.
+          const overLimit = LIMITS.some(([hours, count]) => openedWithin(hours) >= count);
+          if (!overLimit) {
+            core.info('No notice.');
             return;
           }
 
-          // Post the notice only once: skip if any of these issues
-          // already has it.
-          for (const recent of recentIssues) {
+          // Skip authors on the maintainers' list. If the list cannot be
+          // read, fail the run rather than risk a second notice.
+          const response = await fetch(process.env.LIST_URL, {
+            headers: {
+              Authorization: `Bearer ${process.env.LIST_TOKEN}`,
+              Accept: 'application/vnd.github.raw',
+            },
+          });
+          if (!response.ok) {
+            core.setFailed(`Could not read the list (HTTP ${response.status}).`);
+            return;
+          }
+          // Each table row starts with "| login |".
+          const listedAuthors = (await response.text())
+            .split('\n')
+            .filter((line) => line.startsWith('| '))
+            .map((line) => line.split('|')[1].trim().toLowerCase());
+          if (listedAuthors.includes(author.toLowerCase())) {
+            core.info('No notice.');
+            return;
+          }
+
+          // The list is updated every few hours, so also skip an author
+          // whose issues already carry a notice from this workflow.
+          for (const listedIssue of authorIssues) {
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner,
               repo,
-              issue_number: recent.number,
+              issue_number: listedIssue.number,
               per_page: 100,
             });
             if (comments.some((comment) => comment.body && comment.body.includes(MARKER))) {
-              core.info(`${author} already has the notice on #${recent.number}; skipping.`);
+              core.info('No notice.');
               return;
             }
           }
@@ -99,4 +128,4 @@ jobs:
             issue_number: issue.number,
             body,
           });
-          core.info(`Posted the notice for ${author} on #${issue.number}.`);
+          core.info(`Posted the notice on #${issue.number}.`);
