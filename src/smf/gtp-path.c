@@ -84,7 +84,6 @@ static void _gtpv1v2_c_recv_cb(short when, ogs_socket_t fd, void *data)
             return;
         }
         gnode->sock = data;
-        smf_gtp_node_new(gnode);
         smf_metrics_inst_global_inc(SMF_METR_GLOB_GAUGE_GTP_PEERS_ACTIVE);
     }
 
@@ -102,7 +101,7 @@ static void _gtpv1v2_c_recv_cb(short when, ogs_socket_t fd, void *data)
         return;
     }
     ogs_assert(e);
-    e->gnode = gnode->data_ptr; /* smf_gtp_node_t */
+    e->gnode = gnode;
     e->pkbuf = pkbuf;
 
     rv = ogs_queue_push(ogs_runtime()->queue, e);

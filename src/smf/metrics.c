@@ -160,6 +160,7 @@ const char *labels_gtp_node[] = {
         .labels = labels_gtp_node, \
     },
 ogs_metrics_spec_t *smf_metrics_spec_gtp_node[_SMF_METR_GTP_NODE_MAX];
+ogs_hash_t *metrics_hash_gtp_node = NULL;   /* hash table for ADDR label */
 smf_metrics_spec_def_t smf_metrics_spec_def_gtp_node[_SMF_METR_GTP_NODE_MAX] = {
 /* Global Counters: */
 SMF_METR_GTP_NODE_CTR_ENTRY(
@@ -187,15 +188,51 @@ SMF_METR_GTP_NODE_CTR_ENTRY(
     "gtp_node_s5c_rx_deletesession",
     "Received GTPv2C DeleteSessionRequest messages")
 };
-int smf_metrics_init_inst_gtp_node(ogs_metrics_inst_t **inst, const char *addr)
+void smf_metrics_init_gtp_node(void);
+typedef struct smf_metric_key_gtp_node_s {
+    char                        addr[OGS_ADDRSTRLEN];
+    smf_metric_type_gtp_node_t  t;
+} smf_metric_key_gtp_node_t;
+
+void smf_metrics_init_gtp_node(void)
 {
-    return smf_metrics_init_inst(inst,
-                smf_metrics_spec_gtp_node, _SMF_METR_GTP_NODE_MAX,
-                smf_metrics_spec_def_gtp_node->num_labels, (const char *[]){ addr });
+    metrics_hash_gtp_node = ogs_hash_make();
+    ogs_assert(metrics_hash_gtp_node);
 }
-int smf_metrics_free_inst_gtp_node(ogs_metrics_inst_t **inst)
+
+/*
+ * Count a message from a GTP-C peer. The label is the IP address of the peer,
+ * so all ports of the same peer are counted together.
+ *
+ * The pool of ogs_gtp_node_t limits the number of addresses.
+ */
+void smf_metrics_inst_gtp_node_inc(
+    ogs_gtp_node_t *gnode, smf_metric_type_gtp_node_t t)
 {
-    return smf_metrics_free_inst(inst, _SMF_METR_GTP_NODE_MAX);
+    ogs_metrics_inst_t *metrics = NULL;
+    smf_metric_key_gtp_node_t gtp_node_key;
+
+    ogs_assert(gnode);
+
+    memset(&gtp_node_key, 0, sizeof(gtp_node_key));
+
+    OGS_ADDR(&gnode->addr, gtp_node_key.addr);
+    gtp_node_key.t = t;
+
+    metrics = ogs_hash_get(metrics_hash_gtp_node,
+            &gtp_node_key, sizeof(gtp_node_key));
+
+    if (!metrics) {
+        metrics = ogs_metrics_inst_new(smf_metrics_spec_gtp_node[t],
+                smf_metrics_spec_def_gtp_node->num_labels,
+                (const char *[]){ gtp_node_key.addr });
+
+        ogs_assert(metrics);
+        ogs_hash_set(metrics_hash_gtp_node,
+                &gtp_node_key, sizeof(gtp_node_key), metrics);
+    }
+
+    ogs_metrics_inst_inc(metrics);
 }
 
 /* BY SLICE */
@@ -548,6 +585,7 @@ void smf_metrics_init(void)
             smf_metrics_spec_def_by_cause, _SMF_METR_BY_CAUSE_MAX);
 
     smf_metrics_init_inst_global();
+    smf_metrics_init_gtp_node();
     smf_metrics_init_by_slice();
     smf_metrics_init_by_5qi();
     smf_metrics_init_by_cause();
@@ -559,6 +597,8 @@ void smf_metrics_final(void)
      * The hashes release their own keys. Their values, the metrics,
      * are freed by ogs_metrics_context_final().
      */
+    if (metrics_hash_gtp_node)
+        ogs_hash_destroy(metrics_hash_gtp_node);
     if (metrics_hash_by_slice)
         ogs_hash_destroy(metrics_hash_by_slice);
     if (metrics_hash_by_5qi)

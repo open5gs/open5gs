@@ -23,6 +23,8 @@
 #define MAX_NUM_OF_TEST_UE      2
 #define MAX_NUM_OF_TEST_SESS    2
 
+extern ogs_hash_t *metrics_hash_gtp_node;    /* src/smf/metrics.c */
+
 /* Handle a GTPv1 Create PDP Context Request. */
 static smf_sess_t *add_by_gtp1(const char *imsi_bcd, const char *name)
 {
@@ -155,6 +157,36 @@ static void test_gtp2_sess_pool_full(abts_case *tc, void *data)
     test_sess_pool_full(tc, add_by_gtp2);
 }
 
+/* All ports of a GTP-C peer share one metric for each type. */
+static void test_gtp_node_metrics(abts_case *tc, void *data)
+{
+    ogs_gtp_node_t gnode;
+
+    memset(&gnode, 0, sizeof(gnode));
+    gnode.addr.sin.sin_family = AF_INET;
+    gnode.addr.sin.sin_addr.s_addr = htobe32(0x7f000003);
+
+    gnode.addr.sin.sin_port = htobe16(2123);
+    smf_metrics_inst_gtp_node_inc(
+            &gnode, SMF_METR_GTP_NODE_CTR_S5C_RX_CREATESESSIONREQ);
+    ABTS_INT_EQUAL(tc, 1, ogs_hash_count(metrics_hash_gtp_node));
+
+    gnode.addr.sin.sin_port = htobe16(50000);
+    smf_metrics_inst_gtp_node_inc(
+            &gnode, SMF_METR_GTP_NODE_CTR_S5C_RX_CREATESESSIONREQ);
+    ABTS_INT_EQUAL(tc, 1, ogs_hash_count(metrics_hash_gtp_node));
+
+    /* Another type and another peer have their own metric. */
+    smf_metrics_inst_gtp_node_inc(
+            &gnode, SMF_METR_GTP_NODE_CTR_S5C_RX_DELETESESSIONREQ);
+    ABTS_INT_EQUAL(tc, 2, ogs_hash_count(metrics_hash_gtp_node));
+
+    gnode.addr.sin.sin_addr.s_addr = htobe32(0x7f000004);
+    smf_metrics_inst_gtp_node_inc(
+            &gnode, SMF_METR_GTP_NODE_CTR_S5C_RX_DELETESESSIONREQ);
+    ABTS_INT_EQUAL(tc, 3, ogs_hash_count(metrics_hash_gtp_node));
+}
+
 abts_suite *test_smf_context(abts_suite *suite)
 {
     ogs_log_level_e level = ogs_log_get_domain_level(__smf_log_domain);
@@ -176,6 +208,7 @@ abts_suite *test_smf_context(abts_suite *suite)
 
     abts_run_test(suite, test_gtp1_sess_pool_full, NULL);
     abts_run_test(suite, test_gtp2_sess_pool_full, NULL);
+    abts_run_test(suite, test_gtp_node_metrics, NULL);
 
     smf_context_final();
     ogs_pfcp_context_final();

@@ -27,7 +27,6 @@ static ogs_diam_config_t g_diam_conf;
 int __smf_log_domain;
 int __gsm_log_domain;
 
-static OGS_POOL(smf_gtp_node_pool, smf_gtp_node_t);
 static OGS_POOL(smf_ue_pool, smf_ue_t);
 static OGS_POOL(smf_bearer_pool, smf_bearer_t);
 static OGS_POOL(smf_pf_pool, smf_pf_t);
@@ -83,7 +82,6 @@ void smf_context_init(void)
     ogs_log_install_domain(&__smf_log_domain, "smf", ogs_core()->log.level);
     ogs_log_install_domain(&__gsm_log_domain, "gsm", ogs_core()->log.level);
 
-    ogs_pool_init(&smf_gtp_node_pool, ogs_runtime()->pool.nf);
     ogs_pool_init(&smf_ue_pool, ogs_global_conf()->max.ue);
     ogs_pool_init(&smf_bearer_pool, ogs_runtime()->pool.bearer);
     ogs_pool_init(&smf_pf_pool,
@@ -113,7 +111,6 @@ void smf_context_final(void)
 {
     int i;
 
-    ogs_gtp_node_t *gnode = NULL, *next_gnode = NULL;
     ogs_assert(context_initialized == 1);
 
     smf_ue_remove_all();
@@ -138,19 +135,12 @@ void smf_context_final(void)
     ogs_pool_final(&smf_sess_pool);
     ogs_pool_final(&smf_n4_seid_pool);
 
-    ogs_list_for_each_entry_safe(&self.sgw_s5c_list, next_gnode, gnode, node) {
-        smf_gtp_node_t *smf_gnode = gnode->data_ptr;
-        ogs_assert(smf_gnode);
-        smf_gtp_node_free(smf_gnode);
-        ogs_gtp_node_remove(&self.sgw_s5c_list, gnode);
-    }
+    ogs_gtp_node_remove_all(&self.sgw_s5c_list);
 
     for (i = 0; i < self.num_of_p_cscf; i++)
         ogs_free(self.p_cscf[i]);
     for (i = 0; i < self.num_of_p_cscf6; i++)
         ogs_free(self.p_cscf6[i]);
-
-    ogs_pool_final(&smf_gtp_node_pool);
 
     context_initialized = 0;
 }
@@ -1184,38 +1174,6 @@ int smf_context_parse_config(void)
     if (rv != OGS_OK) return rv;
 
     return OGS_OK;
-}
-
-smf_gtp_node_t *smf_gtp_node_new(ogs_gtp_node_t *gnode)
-{
-    smf_gtp_node_t *smf_gnode = NULL;
-    char addr[OGS_ADDRSTRLEN];
-
-    ogs_pool_alloc(&smf_gtp_node_pool, &smf_gnode);
-    if (!smf_gnode) {
-        ogs_error("ogs_pool_alloc() failed");
-        return NULL;
-    }
-    memset(smf_gnode, 0, sizeof(smf_gtp_node_t));
-
-    addr[0] = '\0';
-    ogs_assert(gnode->sa_list);
-    ogs_inet_ntop(&gnode->sa_list[0].sa, addr, sizeof(addr));
-    ogs_assert(smf_metrics_init_inst_gtp_node(smf_gnode->metrics, addr)
-        == OGS_OK);
-
-    smf_gnode->gnode = gnode;
-    gnode->data_ptr = smf_gnode; /* Set backpointer */
-    return smf_gnode;
-}
-
-void smf_gtp_node_free(smf_gtp_node_t *smf_gnode)
-{
-    ogs_assert(smf_gnode);
-    if (smf_gnode->gnode)
-        smf_gnode->gnode->data_ptr = NULL; /* Drop backpointer */
-    smf_metrics_free_inst_gtp_node(smf_gnode->metrics);
-    ogs_pool_free(&smf_gtp_node_pool, smf_gnode);
 }
 
 static smf_ue_t *smf_ue_add(void)

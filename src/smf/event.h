@@ -38,7 +38,7 @@ typedef struct ogs_diam_gy_message_s ogs_diam_gy_message_t;
 typedef struct ogs_diam_s6b_message_s ogs_diam_s6b_message_t;
 typedef struct smf_sess_s smf_sess_t;
 typedef struct smf_upf_s smf_upf_t;
-typedef struct smf_gtp_node_s smf_gtp_node_t;
+typedef struct ogs_gtp_node_s ogs_gtp_node_t;
 typedef struct ogs_nas_5gs_message_s ogs_nas_5gs_message_t;
 typedef struct NGAP_NGAP_PDU ogs_ngap_message_t;
 typedef long NGAP_ProcedureCode_t;
@@ -73,7 +73,7 @@ typedef struct smf_event_s {
 
     ogs_pkbuf_t *pkbuf;
 
-    smf_gtp_node_t *gnode;
+    ogs_gtp_node_t *gnode;
     ogs_pool_id_t gtp_xact_id;
 
     ogs_pfcp_node_t *pfcp_node;

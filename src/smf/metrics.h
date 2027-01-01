@@ -1,6 +1,7 @@
 #ifndef SMF_METRICS_H
 #define SMF_METRICS_H
 
+#include "ogs-gtp.h"
 #include "ogs-metrics.h"
 
 #ifdef __cplusplus
@@ -51,21 +52,9 @@ typedef enum smf_metric_type_gtp_node_s {
     SMF_METR_GTP_NODE_CTR_S5C_RX_DELETESESSIONREQ,
     _SMF_METR_GTP_NODE_MAX,
 } smf_metric_type_gtp_node_t;
-int smf_metrics_init_inst_gtp_node(ogs_metrics_inst_t **inst, const char *addr);
-int smf_metrics_free_inst_gtp_node(ogs_metrics_inst_t **inst);
 
-static inline void smf_metrics_inst_gtp_node_set(
-        ogs_metrics_inst_t **inst, smf_metric_type_gtp_node_t t, int val)
-{ ogs_metrics_inst_set(inst[t], val); }
-static inline void smf_metrics_inst_gtp_node_add(
-        ogs_metrics_inst_t **inst, smf_metric_type_gtp_node_t t, int val)
-{ ogs_metrics_inst_add(inst[t], val); }
-static inline void smf_metrics_inst_gtp_node_inc(
-    ogs_metrics_inst_t **inst, smf_metric_type_gtp_node_t t)
-{ ogs_metrics_inst_inc(inst[t]); }
-static inline void smf_metrics_inst_gtp_node_dec(
-    ogs_metrics_inst_t **inst, smf_metric_type_gtp_node_t t)
-{ ogs_metrics_inst_dec(inst[t]); }
+void smf_metrics_inst_gtp_node_inc(
+    ogs_gtp_node_t *gnode, smf_metric_type_gtp_node_t t);
 
 /* BY SLICE */
 typedef enum smf_metric_type_by_slice_s {
