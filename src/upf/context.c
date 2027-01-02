@@ -232,6 +232,31 @@ upf_sess_t *upf_sess_add(ogs_pfcp_f_seid_t *cp_f_seid)
     return sess;
 }
 
+/*
+ * Replaces the CP F-SEID of an established session. The caller must have
+ * checked that no other session uses the new CP F-SEID.
+ */
+void upf_sess_change_smf_n4_f_seid(
+        upf_sess_t *sess, ogs_pfcp_f_seid_t *cp_f_seid)
+{
+    ogs_assert(sess);
+    ogs_assert(cp_f_seid);
+
+    /*
+     * The hash refers to the key stored in the session. Remove the old entry
+     * before the key changes, or it could no longer be found and removed.
+     */
+    ogs_hash_set(self.smf_n4_f_seid_hash, &sess->smf_n4_f_seid,
+            sizeof(sess->smf_n4_f_seid), NULL);
+
+    sess->smf_n4_f_seid.seid = cp_f_seid->seid;
+    ogs_assert(OGS_OK ==
+            ogs_pfcp_f_seid_to_ip(cp_f_seid, &sess->smf_n4_f_seid.ip));
+
+    ogs_hash_set(self.smf_n4_f_seid_hash, &sess->smf_n4_f_seid,
+            sizeof(sess->smf_n4_f_seid), sess);
+}
+
 int upf_sess_remove(upf_sess_t *sess)
 {
     ogs_assert(sess);

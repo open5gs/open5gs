@@ -138,6 +138,8 @@ upf_sess_t *upf_sess_add_by_message(
         ogs_pfcp_message_t *message, bool *created, uint8_t *cause_value);
 
 upf_sess_t *upf_sess_add(ogs_pfcp_f_seid_t *f_seid);
+void upf_sess_change_smf_n4_f_seid(
+        upf_sess_t *sess, ogs_pfcp_f_seid_t *cp_f_seid);
 int upf_sess_remove(upf_sess_t *sess);
 void upf_sess_remove_all(void);
 upf_sess_t *upf_sess_find_by_smf_n4_f_seid(ogs_pfcp_f_seid_t *f_seid);

@@ -335,6 +335,8 @@ void upf_n4_handle_session_modification_request(
     int num_of_created_pdr = 0;
     ogs_pfcp_sess_mark_t mark;
     ogs_pfcp_smreq_flags_t smreq_flags;
+    ogs_pfcp_f_seid_t new_cp_f_seid;
+    upf_sess_t *f_seid_owner = NULL;
     uint8_t failed_rule_type = 0;
     uint32_t failed_rule_id = 0;
     uint8_t cause_value = 0;
@@ -384,6 +386,47 @@ void upf_n4_handle_session_modification_request(
         ogs_pfcp_send_session_modification_rule_error(xact,
                 sess->smf_n4_f_seid.seid, failed_rule_type, failed_rule_id);
         return;
+    }
+
+    /*
+     * Check a new CP F-SEID before mutation as well. It must not belong to
+     * another session, because the CP F-SEID identifies a single session.
+     */
+    if (req->cp_f_seid.presence) {
+        /*
+         * TS 29.244 7.2.2.4.2: SEID 0 in the PFCP header means that the SEID
+         * of the peer is not available. It cannot identify this session.
+         */
+        if (ogs_pfcp_parse_f_seid(&new_cp_f_seid, &req->cp_f_seid) == 0 ||
+            new_cp_f_seid.seid == 0) {
+            ogs_error("Invalid new CP F-SEID [xid:%u] "
+                    "[UP-SEID:0x%llx CP-SEID:0x%llx]",
+                    xact->xid,
+                    (unsigned long long)sess->upf_n4_seid,
+                    (unsigned long long)sess->smf_n4_f_seid.seid);
+            ogs_pfcp_send_error_message(xact, sess->smf_n4_f_seid.seid,
+                    OGS_PFCP_SESSION_MODIFICATION_RESPONSE_TYPE,
+                    OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT,
+                    OGS_PFCP_F_SEID_TYPE);
+            return;
+        }
+
+        f_seid_owner = upf_sess_find_by_smf_n4_f_seid(&new_cp_f_seid);
+        if (f_seid_owner && f_seid_owner != sess) {
+            ogs_error("New CP F-SEID is used by another session [xid:%u] "
+                    "[UP-SEID:0x%llx CP-SEID:0x%llx] "
+                    "[New CP-SEID:0x%llx Owner UP-SEID:0x%llx]",
+                    xact->xid,
+                    (unsigned long long)sess->upf_n4_seid,
+                    (unsigned long long)sess->smf_n4_f_seid.seid,
+                    (unsigned long long)new_cp_f_seid.seid,
+                    (unsigned long long)f_seid_owner->upf_n4_seid);
+            ogs_pfcp_send_error_message(xact, sess->smf_n4_f_seid.seid,
+                    OGS_PFCP_SESSION_MODIFICATION_RESPONSE_TYPE,
+                    OGS_PFCP_CAUSE_MANDATORY_IE_INCORRECT,
+                    OGS_PFCP_F_SEID_TYPE);
+            return;
+        }
     }
 
     ogs_pfcp_sess_mark(&sess->pfcp, &mark);
@@ -559,6 +602,14 @@ void upf_n4_handle_session_modification_request(
 
     upf_n4_setup_urr_timers(sess, &req->create_urr[0]);
     upf_n4_update_qer_metrics(sess, mark.num_of_qer);
+
+    /*
+     * TS 29.244 Table 7.5.4.1-1: Use the new CP F-SEID for the subsequent
+     * messages of the session, starting with the response to this request.
+     * Change it only here, because a rejected request must keep the old one.
+     */
+    if (req->cp_f_seid.presence)
+        upf_sess_change_smf_n4_f_seid(sess, &new_cp_f_seid);
 
     /*
      * TS 29.244 8.2.31: Drop the buffered packets before the new Apply Action
