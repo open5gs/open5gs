@@ -800,6 +800,33 @@ static void test9_func(abts_case *tc, void *data)
     ABTS_TRUE(tc, 1);
 }
 
+/* A rejected PAGING-REQUEST must give its TLVs back to the pool. */
+static void test10_func(abts_case *tc, void *data)
+{
+    mme_vlr_t vlr;
+    ogs_pkbuf_t *pkbuf = NULL;
+    uint32_t avail = ogs_tlv_pool_avail();
+    ogs_log_level_e mme_level = ogs_log_get_domain_level(__mme_log_domain);
+
+    memset(&vlr, 0, sizeof(vlr));
+
+    /* The rejection below deliberately logs an error. */
+    ogs_log_set_domain_level(__mme_log_domain, OGS_LOG_FATAL);
+
+    /* An empty VLR-Name is invalid. */
+    pkbuf = ogs_pkbuf_alloc(NULL, 64);
+    ABTS_PTR_NOTNULL(tc, pkbuf);
+    ogs_pkbuf_put_u8(pkbuf, SGSAP_PAGING_REQUEST);
+    ogs_pkbuf_put_u8(pkbuf, SGSAP_IE_VLR_NAME_TYPE);
+    ogs_pkbuf_put_u8(pkbuf, 0x00); /* zero length */
+    sgsap_handle_paging_request(&vlr, pkbuf);
+    ogs_pkbuf_free(pkbuf);
+
+    ogs_log_set_domain_level(__mme_log_domain, mme_level);
+
+    ABTS_INT_EQUAL(tc, avail, ogs_tlv_pool_avail());
+}
+
 abts_suite *test_crash(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
@@ -813,6 +840,7 @@ abts_suite *test_crash(abts_suite *suite)
     abts_run_test(suite, test7_func, NULL);
     abts_run_test(suite, test8_func, NULL);
     abts_run_test(suite, test9_func, NULL);
+    abts_run_test(suite, test10_func, NULL);
 
     return suite;
 }

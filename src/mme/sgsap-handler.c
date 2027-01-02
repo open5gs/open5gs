@@ -625,6 +625,8 @@ void sgsap_handle_paging_request(mme_vlr_t *vlr, ogs_pkbuf_t *pkbuf)
                 ogs_min(iter->length, SGSAP_IE_VLR_NAME_LEN)) <= 0) {
                 ogs_error("Invalid VLR-Name");
                 sgs_cause = SGSAP_SGS_CAUSE_INVALID_MANDATORY_IE;
+                /* The IMSI points into pkbuf, so it stays valid. */
+                ogs_tlv_free_all(root);
                 goto paging_reject;
             }
             break;
