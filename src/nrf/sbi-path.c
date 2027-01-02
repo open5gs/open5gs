@@ -108,7 +108,8 @@ bool nrf_nnrf_nfm_send_nf_status_notify_all(
             &ogs_sbi_self()->subscription_data_list, subscription_data) {
 
         if (subscription_data->req_nf_instance_id &&
-            strcmp(subscription_data->req_nf_instance_id, nf_instance->id) == 0)
+            ogs_strcasecmp(subscription_data->req_nf_instance_id,
+                nf_instance->id) == 0)
             continue;
 
     /* Issue #2630 : The format of subscrCond is invalid. Must be 'oneOf'. */
@@ -129,7 +130,8 @@ bool nrf_nnrf_nfm_send_nf_status_notify_all(
                     nf_service, subscription_data->req_nf_type) == false)
                 continue;
         } else if (subscription_data->subscr_cond.nf_instance_id) {
-            if (strcmp(subscription_data->subscr_cond.nf_instance_id, nf_instance->id) != 0)
+            if (ogs_strcasecmp(subscription_data->subscr_cond.nf_instance_id,
+                    nf_instance->id) != 0)
                 continue;
         }
 

@@ -430,6 +430,51 @@ static void nrf_discovery_test13(abts_case *tc, void *data)
     test_nf_instance_free(nf);
 }
 
+/* ----------------------------------------------------------------
+ * Test 14 – the same NF instance ID in another letter case -> same NF
+ * (TS 29.510 Table 6.1.6.1-2)
+ * ---------------------------------------------------------------- */
+static void nrf_discovery_test14(abts_case *tc, void *data)
+{
+    char *lower = (char *)"4947a69a-f61b-4bc1-b9da-47c9c5d14b64";
+    char *upper = (char *)"4947A69A-F61B-4BC1-B9DA-47C9C5D14B64";
+    char *other = (char *)"4947a69a-f61b-4bc1-b9da-47c9c5d14b65";
+    ogs_sbi_nf_instance_t *self = ogs_sbi_self()->nf_instance;
+    ogs_sbi_nf_instance_t *nf;
+    ogs_sbi_discovery_option_t *opt;
+    bool result;
+
+    nf = test_nf_instance_new(OpenAPI_nf_type_UDR);
+    nf->id = lower;
+
+    /* Lookup */
+    ogs_list_add(&ogs_sbi_self()->nf_instance_list, nf);
+    ABTS_PTR_EQUAL(tc, nf, ogs_sbi_nf_instance_find(upper));
+    ABTS_PTR_EQUAL(tc, NULL, ogs_sbi_nf_instance_find(other));
+    ogs_list_remove(&ogs_sbi_self()->nf_instance_list, nf);
+
+    /* Self-identification */
+    ogs_sbi_self()->nf_instance = nf;
+    result = NF_INSTANCE_ID_IS_SELF(upper);
+    ABTS_TRUE(tc, result == true);
+    result = NF_INSTANCE_ID_IS_OTHERS(upper);
+    ABTS_TRUE(tc, result == false);
+    result = NF_INSTANCE_ID_IS_OTHERS(other);
+    ABTS_TRUE(tc, result == true);
+    ogs_sbi_self()->nf_instance = self;
+
+    /* Discovery by target-nf-instance-id */
+    opt = ogs_sbi_discovery_option_new();
+    ogs_assert(opt);
+    ogs_sbi_discovery_option_set_target_nf_instance_id(opt, upper);
+    result = ogs_sbi_discovery_option_is_matched(
+                nf, OpenAPI_nf_type_AMF, opt);
+    ABTS_TRUE(tc, result == true);
+
+    ogs_sbi_discovery_option_free(opt);
+    test_nf_instance_free(nf);
+}
+
 abts_suite *test_nrf_discovery(abts_suite *suite)
 {
     suite = ADD_SUITE(suite)
@@ -447,6 +492,7 @@ abts_suite *test_nrf_discovery(abts_suite *suite)
     abts_run_test(suite, nrf_discovery_test11, NULL);
     abts_run_test(suite, nrf_discovery_test12, NULL);
     abts_run_test(suite, nrf_discovery_test13, NULL);
+    abts_run_test(suite, nrf_discovery_test14, NULL);
 
     return suite;
 }

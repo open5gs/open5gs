@@ -1653,8 +1653,13 @@ ogs_sbi_nf_instance_t *ogs_sbi_nf_instance_find(char *id)
      */
     if (!id) return NULL;
 
+    /*
+     * TS 29.510, Table 6.1.6.1-2: the hexadecimal letters of NfInstanceId
+     * shall be handled as case-insensitive by the receiver. Otherwise one NF
+     * could be registered twice.
+     */
     ogs_list_for_each(&ogs_sbi_self()->nf_instance_list, nf_instance) {
-        if (nf_instance->id && strcmp(nf_instance->id, id) == 0)
+        if (nf_instance->id && ogs_strcasecmp(nf_instance->id, id) == 0)
             break;
     }
 
@@ -2419,7 +2424,7 @@ bool ogs_sbi_discovery_option_is_matched(
      * -------------------------------------------------------------- */
     if (discovery_option->target_nf_instance_id &&
         nf_instance->id &&
-        strcmp(nf_instance->id,
+        ogs_strcasecmp(nf_instance->id,
            discovery_option->target_nf_instance_id) != 0)
         return false;
 
@@ -3157,7 +3162,7 @@ void ogs_sbi_subscription_data_remove_all_by_nf_instance_id(
     ogs_list_for_each_safe(&ogs_sbi_self()->subscription_data_list,
             next_subscription_data, subscription_data) {
         if (subscription_data->req_nf_instance_id &&
-            strcmp(subscription_data->req_nf_instance_id,
+            ogs_strcasecmp(subscription_data->req_nf_instance_id,
                 nf_instance_id) == 0) {
             ogs_sbi_subscription_data_remove(subscription_data);
         }

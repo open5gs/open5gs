@@ -143,12 +143,13 @@ typedef struct ogs_sbi_nf_instance_s {
 
 #define NF_INSTANCE_ID(__nFInstance) \
     ((__nFInstance) ? ((__nFInstance)->id) : NULL)
+/* NfInstanceId is case-insensitive (TS 29.510 Table 6.1.6.1-2). */
 #define NF_INSTANCE_ID_IS_SELF(_iD) \
     (_iD) && ogs_sbi_self()->nf_instance && \
-        strcmp((_iD), ogs_sbi_self()->nf_instance->id) == 0
+        ogs_strcasecmp((_iD), ogs_sbi_self()->nf_instance->id) == 0
 #define NF_INSTANCE_ID_IS_OTHERS(_iD) \
     (_iD) && ogs_sbi_self()->nf_instance && \
-        strcmp((_iD), ogs_sbi_self()->nf_instance->id) != 0
+        ogs_strcasecmp((_iD), ogs_sbi_self()->nf_instance->id) != 0
     char *id;
 
 #define NF_INSTANCE_TYPE(__nFInstance) \
