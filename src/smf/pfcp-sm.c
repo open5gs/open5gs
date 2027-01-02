@@ -147,9 +147,10 @@ void smf_pfcp_state_will_associate(ogs_fsm_t *s, smf_event_t *e)
                     &message->pfcp_heartbeat_response));
             break;
         case OGS_PFCP_ASSOCIATION_SETUP_REQUEST_TYPE:
-            ogs_pfcp_cp_handle_association_setup_request(node, xact,
-                    &message->pfcp_association_setup_request);
-            OGS_FSM_TRAN(s, smf_pfcp_state_associated);
+            /* Stay unassociated if the request was rejected. */
+            if (ogs_pfcp_cp_handle_association_setup_request(node, xact,
+                    &message->pfcp_association_setup_request) == true)
+                OGS_FSM_TRAN(s, smf_pfcp_state_associated);
             break;
         case OGS_PFCP_ASSOCIATION_SETUP_RESPONSE_TYPE:
             ogs_pfcp_cp_handle_association_setup_response(node, xact,

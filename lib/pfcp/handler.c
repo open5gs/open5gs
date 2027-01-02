@@ -107,6 +107,20 @@ bool ogs_pfcp_cp_handle_association_setup_request(
     ogs_assert(node);
     ogs_assert(req);
 
+    /*
+     * TS 29.244 7.6.6: Reject a request without a mandatory IE. The response
+     * has no IE for the type of the missing IE (Table 7.4.4.2-1). A request
+     * without the Node ID is discarded before it gets here.
+     */
+    if (req->recovery_time_stamp.presence == 0) {
+        ogs_error("No Recovery Time Stamp in Association Setup Request "
+                "from %s", ogs_sockaddr_to_string_static(node->addr_list));
+        ogs_pfcp_send_error_message(xact, 0,
+                OGS_PFCP_ASSOCIATION_SETUP_RESPONSE_TYPE,
+                OGS_PFCP_CAUSE_MANDATORY_IE_MISSING, 0);
+        return false;
+    }
+
     ogs_pfcp_cp_send_association_setup_response(
             xact, OGS_PFCP_CAUSE_REQUEST_ACCEPTED);
 
@@ -159,6 +173,23 @@ bool ogs_pfcp_up_handle_association_setup_request(
         ogs_pfcp_association_setup_request_t *req)
 {
     ogs_assert(xact);
+    ogs_assert(node);
+    ogs_assert(req);
+
+    /*
+     * TS 29.244 7.6.6: Reject a request without a mandatory IE. The response
+     * has no IE for the type of the missing IE (Table 7.4.4.2-1). A request
+     * without the Node ID is discarded before it gets here.
+     */
+    if (req->recovery_time_stamp.presence == 0) {
+        ogs_error("No Recovery Time Stamp in Association Setup Request "
+                "from %s", ogs_sockaddr_to_string_static(node->addr_list));
+        ogs_pfcp_send_error_message(xact, 0,
+                OGS_PFCP_ASSOCIATION_SETUP_RESPONSE_TYPE,
+                OGS_PFCP_CAUSE_MANDATORY_IE_MISSING, 0);
+        return false;
+    }
+
     ogs_pfcp_up_send_association_setup_response(
             xact, OGS_PFCP_CAUSE_REQUEST_ACCEPTED);
 
